@@ -80,7 +80,7 @@
     let n = (await all()).reduce((m, r) => Math.max(m, num(r.id)), 0);
     for (const file of files) {
       if (C.tooBig(file.size)) {
-        errors.push(`${file.name} is over 50 MB, so it wasn’t added.`);
+        errors.push(`${file.name} is over 50\u00a0MB, so it wasn’t added.`);
         continue;
       }
       let duration;

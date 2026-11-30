@@ -395,6 +395,8 @@ function GameApp() {
   );
   const scheme = useScheme(t.scheme || 'Auto');
   setPalette(scheme);
+  // background music: one player above every view, so switching views or loading a game doesn't restart it
+  const music = useMusic(t, setTweak);
   // the stored files are read first: reading them says (storedNote) when a kept game was dropped
   const [stored] = React.useState(readStored);
   const [err, setErr] = React.useState(() => storedNote);
@@ -1644,7 +1646,9 @@ function GameApp() {
           {
             id: 'sound',
             label: 'Sound',
-            body: <SoundSettings t={t} setTweak={setTweak} soundSet={soundSet} soundVolume={soundVolume} />,
+            body: (
+              <SoundSettings t={t} setTweak={setTweak} soundSet={soundSet} soundVolume={soundVolume} music={music} />
+            ),
           },
         ]}
       />

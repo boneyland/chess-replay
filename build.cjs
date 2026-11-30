@@ -91,6 +91,8 @@ const units = [
         '\n' +
         read(path.join(app, 'sfx.jsx')) +
         '\n' +
+        read(path.join(app, 'music.jsx')) +
+        '\n' +
         read(path.join(app, 'export.jsx')) +
         '\n' +
         read(path.join(app, 'vision.jsx')) +
