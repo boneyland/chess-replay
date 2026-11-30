@@ -23,6 +23,12 @@
   const kept = {};
 
   const state = () => ({ playing, loading, waiting, error });
+  // what the audio element is doing, for the live tests: { paused, blob (its source is a Blob URL), volume }
+  const sounding = () => ({
+    paused: !audio || audio.paused,
+    blob: !!audio && /^blob:/.test(audio.getAttribute('src') || ''),
+    volume: audio ? audio.volume : null,
+  });
   const emit = () => {
     const s = state();
     for (const f of subs) f(s);
@@ -222,6 +228,7 @@
     next: () => chosen(C().next(ids, loading || playing)),
     prev: () => chosen(C().prev(ids, loading || playing)),
     state,
+    sounding,
     subscribe(f) {
       subs.add(f);
       return () => subs.delete(f);

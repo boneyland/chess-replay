@@ -4,32 +4,6 @@
 
 Planned, roughly in this order; each item gets its own PR(s) on a `claude/<topic>` branch. Items marked *needs design* have open questions to settle with the user before a plan.
 
-## Background music
-
-Music that plays under the page, chosen from a few bundled tracks or the viewer's own file. Added 2026-10-23.
-
-Decided:
-
-- **Plays on the replay page, playing or paused, and on the free board and in games** (Play vs human, Play vs computer).
-- **Not in exported videos**: MP4 and WebM exports keep the move sounds only.
-- **Sources**: a small set of bundled free tracks, and an audio file from the viewer's device.
-
-Proposed (to confirm when designing):
-
-- **Settings › Sound**, beside the move sounds: a **Music** select (Off, each bundled track, "Your file…") and its own volume slider. Defaults in `TWEAK_DEFAULTS`: `music: 'Off'`, `musicVolume` around 40, so existing viewers hear nothing new until they choose. The move-sound toggle doesn't touch music.
-- **One player for the whole app**, so music carries on when switching between the replay and the free board, and isn't restarted by loading a game. The chosen track loops.
-- **Autoplay rules**: browsers start audio only after a user gesture. Choosing a track in Settings starts it; after a reload it starts on the first click or key on the page. No "tap to play music" prompt.
-- **Pauses while the tab is hidden** and resumes on return (battery on phones).
-- **Bundled tracks**: 3 to 5 calm instrumental loops, licences that allow redistribution with a GPL-3.0 app (CC0 preferred; CC-BY credited in README and Settings), listed with source and licence in README like the Lichess sounds. MP3 or AAC (plays on iOS Safari), ~96–128 kbps, a few MB each, in `vendor/music/` and served next to the page, never inlined; a track downloads only when chosen. The service worker keeps a track once played, so it works offline after that; tracks aren't precached.
-- **Viewer's file**: a file picker for `audio/*`, played locally and never uploaded. Kept in IndexedDB (too big for localStorage), one file at a time, with a size cap (e.g. 30 MB) and a plain message when it's over or won't decode. Clear saved data removes it.
-
-Open questions:
-
-1. Which mood or genre for the bundled tracks (piano, lo-fi, classical, ambient), and does the user have tracks in mind?
-2. One track looped, or play the bundled tracks in turn (with shuffle)?
-3. A quick mute in the dock or phone menu, or Settings only?
-4. Should music duck (drop in volume) under move sounds, Queen, or a game's end?
-
 ## Square layouts and breakpoints (*needs design*)
 
 Built so far (2026-10-28): a square-ish two-column layout (at least 0.77 times as tall as wide, up to 1.25: Analysis the full width under the board, the eval graph under it where there's room, Moves 40% of the sidebar; see [Responsive layout](spec/layout.md)), and a foldable tier (a viewport 0.8–1.2 times as tall as wide, spaced as a tablet). Device tiers (`LayoutCore.tierOf`): phone under 600 px wide or 500 px high, tablet and foldable 600–1180, desktop from 1181 (since 2026-10-31; `shell.html`'s @media alike). Open: whether a square screen wants more than that (the panels in a band beside the board, sized for both, rather than the sidebar's shares); whether these breakpoints and the stacking rules hold up on real devices (iPhone Duo's viewports per WebKit: 382–951 wide, 368–902 high); whether a half-folded screen (`device-posture: folded`, viewport segments, in preview in Safari 27.1) puts the board and the panels on separate halves. Asked for 2026-10-27.

@@ -203,6 +203,7 @@ function MusicSettings({ t, setTweak, music }) {
       )}
       <input
         ref={fileRef}
+        id="music-files"
         type="file"
         accept="audio/*"
         multiple

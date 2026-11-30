@@ -17,7 +17,8 @@ The one spec for the app: what it does now, what is planned, and the decisions b
   - [Lichess data](spec/lichess.md): endgame tablebase, Lichess cloud evaluation, Lichess opening explorer
   - [Share and export](spec/export.md): the dialog, video and WebP export
   - [Responsive layout](spec/layout.md)
-- [Roadmap](roadmap.md): background music; square layouts and breakpoints; player names; typed commentary; Maia3; peer-to-peer online play; app walk-through
+  - [Background music](spec/music.md): bundled tracks, the viewer's own files, the playlist
+- [Roadmap](roadmap.md): square layouts and breakpoints; player names; typed commentary; Maia3; peer-to-peer online play; app walk-through
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
 
