@@ -101,3 +101,14 @@ test('VisionCore.FILES pins the same SHA-256s and sizes as LAYOUT.md', () => {
     assert.equal(f.size, p.size, f.name + ' size');
   }
 });
+
+test('MusicCore.FILES pins the same SHA-256s and sizes as LAYOUT.md', () => {
+  loadUnit('music-core.js');
+  const pins = new Map(layoutPins().map((p) => [p.name, p]));
+  for (const f of window.MusicCore.FILES) {
+    const p = pins.get(f.name);
+    assert.ok(p, f.name + ' in LAYOUT.md');
+    assert.equal(f.sha256, p.sha256, f.name);
+    assert.equal(f.size, p.size, f.name + ' size');
+  }
+});
