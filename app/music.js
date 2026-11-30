@@ -52,7 +52,9 @@
     if (audio) return audio;
     audio = new Audio();
     audio.preload = 'auto';
+    // a load under way is the viewer's (or the playlist's) newer choice: the old track's end or error doesn't replace it
     audio.addEventListener('ended', () => {
+      if (loading) return;
       const n = C().next(ids, playing);
       if (n === playing) {
         audio.currentTime = 0;
@@ -60,7 +62,7 @@
       } else if (n) load(n);
     });
     audio.addEventListener('error', () => {
-      if (playing && audio.getAttribute('src')) fail(playing, `${titleOf(playing)} couldn’t be played.`);
+      if (!loading && playing && audio.getAttribute('src')) fail(playing, `${titleOf(playing)} couldn’t be played.`);
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -132,6 +134,8 @@
     if (ctl) ctl.abort();
     const ab = (ctl = new AbortController());
     loading = id;
+    // silence while the next track loads
+    if (audio) audio.pause();
     emit();
     let url, revoke;
     try {
