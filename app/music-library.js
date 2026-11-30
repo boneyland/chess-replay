@@ -70,6 +70,24 @@
     });
   }
 
+  // stores rec under the next free id ('u:<n>', set on rec), picked inside the write: write transactions on one store run
+  // one at a time (other tabs' too), so two adds at once never take the same id
+  async function putNew(rec) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction(STORE, 'readwrite'),
+        s = t.objectStore(STORE),
+        keys = s.getAllKeys();
+      keys.onsuccess = () => {
+        rec.id = 'u:' + (keys.result.reduce((m, k) => Math.max(m, num(k)), 0) + 1);
+        s.add(rec);
+      };
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error || new Error('The music library could not be written'));
+    });
+  }
+
   let askedPersist = false;
   // { added: tracks, errors: messages }: each file over the size cap or that won't play is left out, named in errors
   async function add(files) {
@@ -77,7 +95,6 @@
       added = [],
       errors = [];
     if (!supported()) return { added, errors: ['This browser can’t keep music files.'] };
-    let n = (await all()).reduce((m, r) => Math.max(m, num(r.id)), 0);
     for (const file of files) {
       if (C.tooBig(file.size)) {
         errors.push(`${file.name} is over 50\u00a0MB, so it wasn’t added.`);
@@ -91,7 +108,6 @@
         continue;
       }
       const rec = {
-        id: 'u:' + ++n,
         name: C.nameOf(file.name),
         type: file.type || 'audio/mpeg',
         size: file.size,
@@ -100,7 +116,7 @@
         blob: file,
       };
       try {
-        await tx('readwrite', (s) => s.put(rec));
+        await putNew(rec);
       } catch (e) {
         errors.push(
           /quota/i.test((e && e.name) + (e && e.message))

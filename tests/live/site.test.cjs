@@ -974,6 +974,21 @@ for (const name of BROWSERS)
           await mine.waitFor({ timeout: 10000 });
           assert.equal(await mine.isChecked(), true);
           await p.screenshot({ path: path.join(OUT, host + '-music.png') });
+          // two adds at once (a second pick while the first is still being checked) keep both files
+          const both = await p.evaluate(
+            async (bytes) => {
+              const L = window.MusicLibrary,
+                f = (n) => new File([new Uint8Array(bytes)], n, { type: 'audio/mpeg' });
+              const res = await Promise.all([L.add([f('one.mp3')]), L.add([f('two.mp3')])]);
+              const ids = res.flatMap((r) => r.added.map((x) => x.id));
+              const names = (await L.list()).map((r) => r.name);
+              for (const id of ids) await L.remove(id);
+              return { ids, names };
+            },
+            [...fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'music-fixture.mp3'))],
+          );
+          assert.equal(new Set(both.ids).size, 2, 'two ids');
+          assert.ok(both.names.includes('one') && both.names.includes('two'), 'both kept: ' + both.names);
           // reloaded: the file is still there, and the music waits for a click, which still does what it was for
           await p.reload({ waitUntil: 'load' });
           await p.locator('.dock-primary').waitFor({ state: 'attached' });
