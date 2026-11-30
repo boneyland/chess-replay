@@ -55,11 +55,7 @@ test('ticking writes the playlist in full; the last ticked track stays ticked', 
   assert.ok(!off.includes('b:goldberg-29'));
   assert.deepEqual(M.toggle(off, avail, 'u:1', true), [...off, 'u:1']);
   assert.deepEqual(M.toggle(['u:1'], avail, 'u:1', false), ['u:1']);
-  assert.deepEqual(
-    M.toggle(['u:1', 'u:9'], avail, 'u:1', false),
-    ['u:1', 'u:9'],
-    'a gone file is no tick to fall back on',
-  );
+  assert.deepEqual(M.toggle(['u:1', 'u:9'], avail, 'u:1', false), ['u:1'], 'a gone file is no tick to fall back on');
 });
 
 test("a file's name, size limit and length", () => {
@@ -73,4 +69,15 @@ test("a file's name, size limit and length", () => {
   assert.equal(M.formatTime(65), '1:05');
   assert.equal(M.formatTime(59.6), '1:00');
   assert.equal(M.formatTime(NaN), '');
+});
+
+test('ticking from an empty playlist, or one of gone files, starts from what shows ticked: the bundled tracks', () => {
+  const off = M.toggle([], avail, 'b:goldberg-29', false);
+  assert.deepEqual(off, M.BUNDLED_IDS.slice(1), 'unticking a bundled track works');
+  assert.deepEqual(M.toggle(['u:3'], avail, 'b:goldberg-29', false), M.BUNDLED_IDS.slice(1));
+  assert.deepEqual(
+    M.toggle([], avail, 'u:1', true),
+    [...M.BUNDLED_IDS, 'u:1'],
+    'ticking a file keeps the bundled ones',
+  );
 });

@@ -92,7 +92,8 @@
   }
   // the playlist with id ticked or not, written out in full; unticking the last ticked track that exists does nothing
   function toggle(playlist, available, id, on) {
-    const now = playlist || BUNDLED_IDS.filter((x) => available.includes(x));
+    // from what shows ticked (gone files dropped; none left: the bundled tracks), so an empty or stale playlist ticks as it looks
+    const now = order(playlist, available);
     if (on) return now.includes(id) ? now : [...now, id];
     const left = now.filter((x) => x !== id);
     return left.some((x) => available.includes(x)) ? left : now;
