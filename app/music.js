@@ -18,6 +18,7 @@
     urlRevoke = null, // lets go of the playing track's Blob URL
     hiddenPause = false,
     progress = null, // { got, total } bytes of the track downloading
+    failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     names = {}; // the viewer's own tracks' names, by id
   const failed = new Set();
   const subs = new Set(),
@@ -53,7 +54,10 @@
   function loadMessage(id, e) {
     const t = titleOf(id),
       msg = (e && e.message) || String(e);
-    if (!file(id)) return `${t} is no longer in this browser: add it again.`;
+    if (!file(id))
+      return e && e.message === 'gone'
+        ? `${t} is no longer in this browser: add it again.`
+        : `${t} couldn’t be read from this browser (${msg}).`;
     if ((e && e.name === 'TypeError') || (typeof navigator !== 'undefined' && navigator.onLine === false))
       return `${t} couldn’t be downloaded: check that you’re online.`;
     if (/kept .* was missing or incomplete/.test(msg))
@@ -68,7 +72,8 @@
     // a load under way is the viewer's (or the playlist's) newer choice: the old track's end or error doesn't replace it
     audio.addEventListener('ended', () => {
       if (loading) return;
-      const n = C().next(ids, playing);
+      // a track that failed is skipped until music is turned on again or a track is chosen
+      const n = C().nextAfterFailure(ids, playing, failed);
       if (n === playing) {
         audio.currentTime = 0;
         start();
@@ -120,7 +125,8 @@
           waiting = true;
           arm();
           emit();
-        } else if (e && e.name !== 'AbortError' && playing) fail(playing, `${titleOf(playing)} couldn’t be played.`);
+        } else if (e && e.name !== 'AbortError' && playing && !loading)
+          fail(playing, `${titleOf(playing)} couldn’t be played.`);
       },
     );
   }
@@ -148,6 +154,7 @@
     if (ctl) ctl.abort();
     const ab = (ctl = new AbortController());
     loading = id;
+    progress = null;
     // silence while the next track loads
     if (audio) audio.pause();
     emit();
@@ -156,10 +163,15 @@
       const f = file(id);
       if (f) {
         const k = keptFor(f);
+        let bodies = null;
         if (!(await k.present())) {
           let shown = -1;
-          await k.download({
+          // never asks for persistent storage (Firefox would ask the viewer mid-game); a browser that can't keep the
+          // track (site data blocked, a private window, no space) plays the downloaded bytes without keeping them
+          const r = await k.download({
             signal: ab.signal,
+            persist: false,
+            loose: true,
             onProgress: (got, total) => {
               if (my !== token) return;
               progress = { got, total };
@@ -170,11 +182,17 @@
               }
             },
           });
+          if (!r.kept) bodies = r.bodies;
         }
         if (my !== token) return;
-        const b = await k.blobUrls();
-        url = b.url(f.name);
-        revoke = b.revoke;
+        if (bodies) {
+          url = URL.createObjectURL(new Blob([bodies[0]], { type: f.type }));
+          revoke = () => URL.revokeObjectURL(url);
+        } else {
+          const b = await k.blobUrls();
+          url = b.url(f.name);
+          revoke = b.revoke;
+        }
       } else {
         const blob = await window.MusicLibrary.blob(id);
         if (!blob) throw new Error('gone');
@@ -203,8 +221,10 @@
 
   // the track couldn't load or play: on to the next that hasn't failed; when all have, music stops and says why
   function fail(id, message) {
-    // one bad source reports twice (its error event and its refused play()): it's skipped once
-    if (failed.has(id)) return;
+    // one bad source reports twice (its error event and its refused play()): it's skipped once. Keyed by the load, not
+    // the track, so a track that fails again on a later load still moves on
+    if (failedToken === token) return;
+    failedToken = token;
     failed.add(id);
     error = message;
     const n = C().nextAfterFailure(ids, id, failed);

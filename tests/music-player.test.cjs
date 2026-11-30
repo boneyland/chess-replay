@@ -53,7 +53,7 @@ window.KeptFiles = {
     download: ({ signal, onProgress }) =>
       new Promise((resolve, reject) => {
         if (onProgress) onProgress(0, f.size);
-        pending[f.name] = resolve;
+        pending[f.name] = (v = { kept: true }) => resolve(v);
         failing[f.name] = reject;
         progress[f.name] = onProgress;
         signal.addEventListener('abort', () => reject(Object.assign(new Error('Cancelled'), { name: 'AbortError' })));
@@ -160,5 +160,57 @@ test('after every track has failed, a volume change starts no download', async (
   P.set({ on: true, volume: 50, ids: [A], current: A });
   await settle();
   assert.deepEqual(starts, []);
+  off();
+});
+
+test('a track that failed is skipped when the playlist comes round again, not loaded and left hanging', async () => {
+  P.set({ on: true, volume: 40, ids: [A, B], current: A });
+  await settle();
+  pending[nameOf(A)]();
+  await settle();
+  FakeAudio.last.fire('ended');
+  await settle();
+  assert.equal(P.state().loading, B);
+  failing[nameOf(B)](new Error('nope'));
+  await settle();
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(P.state().playing, A);
+  starts.length = 0;
+  FakeAudio.last.fire('ended');
+  await settle();
+  assert.deepEqual(starts, [], 'B is not tried again');
+  assert.equal(P.state().loading, null);
+  assert.equal(P.state().playing, A);
+  assert.equal(FakeAudio.last.paused, false, 'A plays again');
+  off();
+});
+
+test('a track the browser could not keep plays from the downloaded bytes', async () => {
+  P.set({ on: true, volume: 40, ids: [A], current: A });
+  await settle();
+  pending[nameOf(A)]({ kept: false, bodies: [new Uint8Array(4)] });
+  await settle();
+  assert.equal(P.state().playing, A);
+  assert.equal(P.state().error, '');
+  assert.equal(P.sounding().blob, true);
+  off();
+});
+
+test('a new load clears the progress of the download it replaced', async () => {
+  P.set({ on: true, volume: 40, ids: M.BUNDLED_IDS, current: C });
+  await settle();
+  progress[nameOf(C)](6e6, M.FILES.find((f) => f.id === C).size);
+  assert.ok(P.state().progress);
+  P.next();
+  assert.equal(P.state().progress, null, 'not the old download’s 6 MB');
+  off();
+});
+
+test("an own file that can't be read isn't called gone", async () => {
+  window.MusicLibrary = { blob: async () => Promise.reject(new Error('The music library is open in another tab')) };
+  P.set({ on: true, volume: 40, ids: ['u:1'], current: null, names: { 'u:1': 'My song' } });
+  await settle();
+  assert.match(P.state().error, /^My song couldn’t be read from this browser/);
   off();
 });
