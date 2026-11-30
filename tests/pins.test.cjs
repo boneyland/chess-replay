@@ -33,9 +33,9 @@ function layoutPins() {
     });
   return out;
 }
-// where a pinned name is in the repo: the path itself, or under vendor/, vendor/sounds/ or vision/ (null: not in the repo)
+// where a pinned name is in the repo: the path itself, or under vendor/, vendor/sounds/, vendor/music/ or vision/ (null: not in the repo)
 function fileOf(name) {
-  const hits = [name, 'vendor/' + name, 'vendor/sounds/' + name, 'vision/' + name].filter(
+  const hits = [name, 'vendor/' + name, 'vendor/sounds/' + name, 'vendor/music/' + name, 'vision/' + name].filter(
     (p) => fs.existsSync(path.join(ROOT, p)) && fs.statSync(path.join(ROOT, p)).isFile(),
   );
   assert.ok(hits.length <= 1, `${name}: more than one file (${hits.join(', ')})`);
