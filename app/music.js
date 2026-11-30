@@ -21,7 +21,7 @@
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     names = {}, // the viewer's own tracks' names, by id
-    vol = 0.4, // 0–1, from the Music volume setting
+    vol = 0.7, // 0–1, from the Music volume setting
     actx = null, // the AudioContext the element plays through, made on the first start()
     gain = null,
     direct = false; // no Web Audio here: the element's own volume is used
@@ -293,7 +293,7 @@
     const key = ids.join('\n'),
       changed = key !== idsKey;
     idsKey = key;
-    setVolume(Math.max(0, Math.min(1, (o.volume == null ? 40 : o.volume) / 100)));
+    setVolume(Math.max(0, Math.min(1, (o.volume == null ? 70 : o.volume) / 100)));
     if (!o.on) {
       const was = on;
       on = false;

@@ -941,7 +941,7 @@ for (const name of BROWSERS)
           let s = await player();
           assert.equal(s.playing, 'b:goldberg-29', 'the first bundled track');
           assert.ok(s.blob, 'played from a Blob URL');
-          assert.ok(Math.abs(s.volume - 0.4) < 1e-6, 'at the 40% default');
+          assert.ok(Math.abs(s.volume - 0.7) < 1e-6, 'at the 70% default');
           assert.ok(
             await p.evaluate(async () =>
               Boolean(
