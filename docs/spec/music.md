@@ -6,8 +6,8 @@
 
 **Settings › Sound › Music**, under the move sounds (`MusicSettings`, `app/music.jsx`):
 
-- **Play music** (off by default, `music: false`) and **Music volume** (40%, `musicVolume`), separate from the move sounds' toggle and volume.
-- **The tracks**: the five bundled ones, then the viewer's own files (oldest first, "Your file" and the length under each). Each has a tick for the playlist; the ticked tracks play in the list's order and loop, and a single ticked track loops alone. Unticking the last ticked track does nothing. Clicking a title plays it (ticking it, and turning music on if it was off). The playing track is marked ▶ (`aria-current`).
+- **Play music** (off by default, `music: false`) and **Music volume** (40%, `musicVolume`), separate from the move sounds' toggle and volume. The volume is a Web Audio gain the audio element plays through (iPhone and iPad Safari ignore an element's own `volume`); where Web Audio is missing, the element's volume. A context the browser holds suspended pauses the track until the next click or key, as a refused `play()` does.
+- **The tracks**: the five bundled ones, then the viewer's own files (oldest first, "Your file" and the length under each). Each has a tick for the playlist; the ticked tracks play in the list's order and loop, and a single ticked track loops alone. Unticking the last ticked track does nothing. Clicking a title plays it (ticking it, and turning music on if it was off); clicking the one downloading or playing leaves it be (Previous or Next round a one-track playlist starts it again). The playing track is marked ▶ (`aria-current`).
 - **Previous** and **Next**, while music is on.
 - **Add your music**: a file picker for `audio/*`, several at once. A file over 50 MB, or one the browser can't play (no length within 10 s), is left out with a message naming it; the rest are added ticked. Your own tracks have a × that asks first, under the track: "Remove from this browser?" with Remove and Keep.
 - A status line (announced): "Downloading <track>…" with how far beside it, unannounced ("6 of 18 MB"), while a bundled track first downloads, "Loading <track>…" while a kept one or your file is read; "Music starts when you next click or press a key on the page." while the browser holds sound back; why a track was skipped ("<track> couldn’t be downloaded: check that you’re online.", "<your file> is no longer in this browser: add it again." only when it is gone, "<your file> couldn’t be read from this browser (<why>)." when IndexedDB fails, a kept copy found incomplete is removed and downloads again next time), cleared once a track plays.
@@ -37,7 +37,7 @@ The site serves them as `music/<file>`, outside `sw.js`'s per-deploy copy. A tra
 
 ## The viewer's files
 
-`MusicLibrary` (`app/music-library.js`): IndexedDB `chess-video.music.v1`, store `tracks`, records `{ id: 'u:<n>', name, type, size, duration, added, blob }`. The first add asks the browser to persist the site's storage (`navigator.storage.persist()`). Reloads, deploys, Reset all settings and the crash screen's Clear saved data leave it alone; only the × removes a file.
+`MusicLibrary` (`app/music-library.js`): IndexedDB `chess-video.music.v1`, store `tracks`, records `{ id: 'u:<n>', name, type, size, duration, added, blob }`, and store `meta` (database version 2) holding `{ id: 'next', n }`, the highest `n` given: a removed file's id is never reused, so a stored `musicTrack` or another tab's playlist can't come to mean a new file. Adds in one tab run one at a time, each ticking its files in the playlist as it then stands. The first add asks the browser to persist the site's storage (`navigator.storage.persist()`). Reloads, deploys, Reset all settings and the crash screen's Clear saved data leave it alone; only the × removes a file.
 
 ## Settings and rules
 

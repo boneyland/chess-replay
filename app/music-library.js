@@ -1,9 +1,12 @@
 // The viewer's own music: audio files they add in Settings › Sound, kept in this browser's IndexedDB (too big for
 // localStorage), never uploaded. A deploy, a reload, Reset all settings and the crash screen's Clear saved data all leave
-// it alone. Records { id: 'u:<n>', name, type, size, duration, added, blob }
+// it alone. Records { id: 'u:<n>', name, type, size, duration, added, blob }; the store META keeps { id: 'next', n }, the
+// highest n ever given, so a removed file's id is never given to a new one (a stored musicTrack or another tab's
+// playlist naming it would otherwise mean the new file)
 (function () {
   const DB = 'chess-video.music.v1',
-    STORE = 'tracks';
+    STORE = 'tracks',
+    META = 'meta';
   // a file that hasn't said its length by then won't play
   const DECODE_MS = 10000;
   const supported = () => {
@@ -17,9 +20,22 @@
   const db = () =>
     dbp ||
     (dbp = new Promise((resolve, reject) => {
-      const rq = indexedDB.open(DB, 1);
-      rq.onupgradeneeded = () => rq.result.createObjectStore(STORE, { keyPath: 'id' });
-      rq.onsuccess = () => resolve(rq.result);
+      // version 2 added META
+      const rq = indexedDB.open(DB, 2);
+      rq.onupgradeneeded = () => {
+        const d = rq.result;
+        if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'id' });
+        if (!d.objectStoreNames.contains(META)) d.createObjectStore(META, { keyPath: 'id' });
+      };
+      rq.onsuccess = () => {
+        const d = rq.result;
+        // a newer page in another tab upgrading the library: this one lets go, and opens it afresh next time
+        d.onversionchange = () => {
+          d.close();
+          dbp = null;
+        };
+        resolve(d);
+      };
       rq.onerror = () => reject(rq.error);
       rq.onblocked = () => reject(new Error('The music library is open in another tab being updated'));
     }).catch((e) => {
@@ -70,18 +86,31 @@
     });
   }
 
-  // stores rec under the next free id ('u:<n>', set on rec), picked inside the write: write transactions on one store run
-  // one at a time (other tabs' too), so two adds at once never take the same id
+  // stores rec under a new id ('u:<n>', set on rec), one past the highest ever given (or still in the store, for a
+  // library from before META), picked inside the write: write transactions on one store run one at a time (other tabs'
+  // too), so two adds at once never take the same id
   async function putNew(rec) {
     const d = await db();
     return new Promise((resolve, reject) => {
-      const t = d.transaction(STORE, 'readwrite'),
+      const t = d.transaction([STORE, META], 'readwrite'),
         s = t.objectStore(STORE),
-        keys = s.getAllKeys();
-      keys.onsuccess = () => {
-        rec.id = 'u:' + (keys.result.reduce((m, k) => Math.max(m, num(k)), 0) + 1);
+        m = t.objectStore(META),
+        keys = s.getAllKeys(),
+        hi = m.get('next');
+      let got = 0;
+      const pick = () => {
+        if (++got < 2) return;
+        const n =
+          Math.max(
+            keys.result.reduce((x, k) => Math.max(x, num(k)), 0),
+            (hi.result && hi.result.n) || 0,
+          ) + 1;
+        rec.id = 'u:' + n;
+        m.put({ id: 'next', n });
         s.add(rec);
       };
+      keys.onsuccess = pick;
+      hi.onsuccess = pick;
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
       t.onabort = () => reject(t.error || new Error('The music library could not be written'));

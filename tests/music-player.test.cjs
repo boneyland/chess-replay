@@ -38,7 +38,38 @@ class FakeAudio {
   }
 }
 globalThis.Audio = FakeAudio;
-globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+// the page's listeners by event, so a test can click
+const docOn = {};
+globalThis.document = {
+  hidden: false,
+  addEventListener(t, f) {
+    (docOn[t] = docOn[t] || new Set()).add(f);
+  },
+  removeEventListener(t, f) {
+    if (docOn[t]) docOn[t].delete(f);
+  },
+};
+const click = () => [...(docOn.pointerup || [])].forEach((f) => f());
+// a Web Audio context: running unless a test holds it suspended, resumed only during a click when `gesture` is set
+class FakeContext {
+  constructor() {
+    this.state = 'running';
+    this.destination = {};
+    this.wired = [];
+    FakeContext.last = this;
+  }
+  createGain() {
+    return { gain: { value: 1 }, connect: (to) => this.wired.push(['gain', to]) };
+  }
+  createMediaElementSource(el) {
+    return { connect: (to) => this.wired.push([el, to]) };
+  }
+  resume() {
+    if (FakeContext.gesture) this.state = 'running';
+    return Promise.resolve();
+  }
+}
+globalThis.AudioContext = FakeContext;
 // each bundled track's download waits until the test lets it finish
 const pending = {},
   failing = {},
@@ -212,5 +243,62 @@ test("an own file that can't be read isn't called gone", async () => {
   P.set({ on: true, volume: 40, ids: ['u:1'], current: null, names: { 'u:1': 'My song' } });
   await settle();
   assert.match(P.state().error, /^My song couldn’t be read from this browser/);
+  off();
+});
+
+test('the volume is a gain the element plays through, the element itself left at full', async () => {
+  P.set({ on: true, volume: 40, ids: [A], current: A });
+  await settle();
+  pending[nameOf(A)]();
+  await settle();
+  const ctx = FakeContext.last;
+  assert.ok(ctx, 'a context was made');
+  assert.equal(ctx.wired[0][0], FakeAudio.last, 'the element goes into the gain');
+  assert.equal(P.sounding().volume, 0.4);
+  assert.equal(FakeAudio.last.volume, 1);
+  P.set({ on: true, volume: 5, ids: [A], current: A });
+  assert.equal(P.sounding().volume, 0.05);
+  off();
+});
+
+test('a context the browser holds suspended pauses the track until a click wakes it', async () => {
+  const ctx = FakeContext.last;
+  ctx.state = 'suspended';
+  FakeContext.gesture = false;
+  P.set({ on: true, volume: 40, ids: [A], current: A });
+  await settle();
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(P.state().waiting, true, 'waits for a click');
+  assert.equal(FakeAudio.last.paused, true, 'not playing on into silence');
+  FakeContext.gesture = true;
+  click();
+  await settle();
+  assert.equal(ctx.state, 'running');
+  assert.equal(P.state().waiting, false);
+  assert.equal(FakeAudio.last.paused, false);
+  off();
+});
+
+test('clicking the track that is downloading leaves the download alone; Next round one track starts it again', async () => {
+  P.set({ on: true, volume: 40, ids: [A], current: A });
+  await settle();
+  starts.length = 0;
+  P.play(A);
+  await settle();
+  assert.deepEqual(starts, [], 'no new download');
+  assert.equal(P.state().loading, A);
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(P.state().playing, A);
+  FakeAudio.last.currentTime = 30;
+  P.play(A);
+  await settle();
+  assert.equal(FakeAudio.last.currentTime, 30, 'playing on');
+  P.next();
+  await settle();
+  assert.deepEqual(starts, [], 'still no download');
+  assert.equal(FakeAudio.last.currentTime, 0, 'from its beginning');
+  assert.equal(FakeAudio.last.paused, false);
   off();
 });

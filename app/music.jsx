@@ -49,7 +49,7 @@ function useMusic(t, setTweak) {
   // the latest settings and ids, for the actions that finish after an await
   const latest = React.useRef(null);
   latest.current = { t, ids };
-  const toggle = (id, on) => setTweak('musicPlaylist', C.toggle(t.musicPlaylist, ids, id, on));
+  const toggle = (id, on) => setTweak('musicPlaylist', (p) => C.toggle(p, ids, id, on));
   const play = (id) => {
     if (!order.includes(id)) toggle(id, true);
     if (!t.music) {
@@ -57,16 +57,20 @@ function useMusic(t, setTweak) {
       setTweak('music', true);
     } else window.MusicPlayer.play(id);
   };
-  async function add(files) {
+  // adds run one after another: each ticks its files in a playlist built from the library as the one before left it
+  const adding = React.useRef(Promise.resolve());
+  const add = (files) => (adding.current = adding.current.then(() => addNow(files)).catch(() => {}));
+  async function addNow(files) {
     setNotes([]);
     const { added, errors } = await window.MusicLibrary.add(files);
     const rows = await reload();
+    // built from the playlist as it is when it's set, not as this add found it
     if (added.length) {
-      const now = latest.current,
-        all = [...now.ids, ...rows.map((r) => r.id)];
-      let p = now.t.musicPlaylist;
-      for (const a of added) p = C.toggle(p, all, a.id, true);
-      setTweak('musicPlaylist', p);
+      const all = [...new Set([...latest.current.ids, ...rows.map((r) => r.id)])];
+      setTweak('musicPlaylist', (p) => {
+        for (const a of added) p = C.toggle(p, all, a.id, true);
+        return p;
+      });
     }
     setNotes(errors);
   }
@@ -81,12 +85,7 @@ function useMusic(t, setTweak) {
       return;
     }
     await reload();
-    const p = latest.current.t.musicPlaylist;
-    if (p && p.includes(id))
-      setTweak(
-        'musicPlaylist',
-        p.filter((x) => x !== id),
-      );
+    setTweak('musicPlaylist', (p) => (p && p.includes(id) ? p.filter((x) => x !== id) : p));
   }
   return {
     tracks,

@@ -3,7 +3,8 @@
 // its kept copy (KeptFiles into MusicCore.CACHE, downloaded on its first play), the viewer's own from MusicLibrary. The
 // ticked tracks play in turn and loop. set() is given the settings on every change; the rest is the viewer's buttons.
 // Browsers start sound only after a click or key: a play() they refuse waits for the next one on the page, and that
-// click goes on to do whatever it was for
+// click goes on to do whatever it was for. The volume is a Web Audio gain the element plays through, as the move sounds'
+// is (sfx-core.js): iPhone and iPad Safari ignore an audio element's own volume
 (function () {
   const C = () => window.MusicCore;
   let audio = null;
@@ -19,7 +20,11 @@
     hiddenPause = false,
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
-    names = {}; // the viewer's own tracks' names, by id
+    names = {}, // the viewer's own tracks' names, by id
+    vol = 0.4, // 0–1, from the Music volume setting
+    actx = null, // the AudioContext the element plays through, made on the first start()
+    gain = null,
+    direct = false; // no Web Audio here: the element's own volume is used
   const failed = new Set();
   const subs = new Set(),
     trackSubs = new Set();
@@ -30,7 +35,7 @@
   const sounding = () => ({
     paused: !audio || audio.paused,
     blob: !!audio && /^blob:/.test(audio.getAttribute('src') || ''),
-    volume: audio ? audio.volume : null,
+    volume: gain ? gain.gain.value : audio ? audio.volume : null,
   });
   const emit = () => {
     const s = state();
@@ -94,6 +99,41 @@
     return audio;
   }
 
+  // the element through a gain node, once; where that can't be done, its own volume
+  function route() {
+    if (actx || direct) return actx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let c = null;
+    try {
+      if (!AC) throw new Error('no Web Audio');
+      c = new AC();
+      const g = c.createGain();
+      g.gain.value = vol;
+      c.createMediaElementSource(el()).connect(g);
+      g.connect(c.destination);
+      el().volume = 1;
+      actx = c;
+      gain = g;
+    } catch (e) {
+      if (c && c.close) c.close().catch(() => {});
+      direct = true;
+      el().volume = vol;
+    }
+    return actx;
+  }
+  function setVolume(v) {
+    vol = v;
+    if (gain) gain.gain.value = v;
+    else el().volume = v;
+  }
+  // a context the browser holds silent ('suspended' until a click or key; Safari's 'interrupted' after a call)
+  const asleep = (c) => !!c && c.state !== 'running';
+  function wait() {
+    waiting = true;
+    arm();
+    emit();
+  }
+
   // a refused play() is tried again on the page's next click or key, which isn't stopped or held back
   const GESTURES = ['pointerup', 'keydown'];
   function arm() {
@@ -111,21 +151,32 @@
       hiddenPause = true;
       return;
     }
+    const c = route();
+    // asked inside the click or key when start() runs from one (Safari resumes only then); a refused or unsettled
+    // resume() is given a moment, then the music waits for the next click
+    const woke = asleep(c)
+      ? Promise.race([Promise.resolve(c.resume()).catch(() => {}), new Promise((r) => setTimeout(r, 300))])
+      : null;
     const p = el().play();
     if (!p || !p.then) return;
+    const my = token;
     p.then(
-      () => {
-        if (waiting) {
-          waiting = false;
-          emit();
-        }
-      },
+      () =>
+        Promise.resolve(woke).then(() => {
+          if (my !== token || !on || audio.paused) return;
+          // the element plays, but into a silent context: held where it is until the click that wakes it
+          if (asleep(c)) {
+            audio.pause();
+            return wait();
+          }
+          if (waiting) {
+            waiting = false;
+            emit();
+          }
+        }),
       (e) => {
-        if (e && e.name === 'NotAllowedError') {
-          waiting = true;
-          arm();
-          emit();
-        } else if (e && e.name !== 'AbortError' && playing && !loading)
+        if (e && e.name === 'NotAllowedError') wait();
+        else if (e && e.name !== 'AbortError' && playing && !loading)
           fail(playing, `${titleOf(playing)} couldn’t be played.`);
       },
     );
@@ -242,7 +293,7 @@
     const key = ids.join('\n'),
       changed = key !== idsKey;
     idsKey = key;
-    el().volume = Math.max(0, Math.min(1, (o.volume == null ? 40 : o.volume) / 100));
+    setVolume(Math.max(0, Math.min(1, (o.volume == null ? 40 : o.volume) / 100)));
     if (!o.on) {
       const was = on;
       on = false;
@@ -279,17 +330,25 @@
     load(n || (ids.includes(o.current) ? o.current : ids[0]));
   }
 
-  const chosen = (id) => {
+  // a track picked by its title, or by Previous or Next. The one already downloading goes on downloading; the one
+  // playing goes on playing, or (Previous or Next round a one-track playlist: again) starts from its beginning
+  const chosen = (id, again) => {
     failed.clear();
     error = '';
-    if (id) load(id);
+    if (!id || id === loading) return emit();
+    if (id === playing && !loading) {
+      if (again) el().currentTime = 0;
+      if (on && (again || audio.paused)) start();
+      return emit();
+    }
+    load(id);
   };
 
   window.MusicPlayer = {
     set,
-    play: (id) => chosen(id),
-    next: () => chosen(C().next(ids, loading || playing)),
-    prev: () => chosen(C().prev(ids, loading || playing)),
+    play: (id) => chosen(id, false),
+    next: () => chosen(C().next(ids, loading || playing), true),
+    prev: () => chosen(C().prev(ids, loading || playing), true),
     state,
     sounding,
     subscribe(f) {
