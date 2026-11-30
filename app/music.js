@@ -1,0 +1,234 @@
+// The page's one music player: a single audio element outside React, so switching between the replay, the free board,
+// Edit position and games, or loading a game, never restarts it. Every track plays from a Blob URL: a bundled one from
+// its kept copy (KeptFiles into MusicCore.CACHE, downloaded on its first play), the viewer's own from MusicLibrary. The
+// ticked tracks play in turn and loop. set() is given the settings on every change; the rest is the viewer's buttons.
+// Browsers start sound only after a click or key: a play() they refuse waits for the next one on the page, and that
+// click goes on to do whatever it was for
+(function () {
+  const C = () => window.MusicCore;
+  let audio = null;
+  let on = false,
+    ids = [],
+    playing = null, // the id in the audio element
+    loading = null, // the id being fetched
+    waiting = false, // play() refused until a click or key
+    error = '',
+    token = 0, // the latest load; an older one that finishes late does nothing
+    ctl = null, // aborts the latest load's download
+    urlRevoke = null, // lets go of the playing track's Blob URL
+    hiddenPause = false;
+  const failed = new Set();
+  const subs = new Set(),
+    trackSubs = new Set();
+  const kept = {};
+
+  const state = () => ({ playing, loading, waiting, error });
+  const emit = () => {
+    const s = state();
+    for (const f of subs) f(s);
+  };
+  const file = (id) => C().FILES.find((f) => f.id === id);
+  const keptFor = (f) =>
+    kept[f.id] ||
+    (kept[f.id] = window.KeptFiles.make({
+      cache: C().CACHE,
+      base: C().BASE,
+      files: [f],
+      host: 'This site',
+      what: 'track',
+    }));
+  const titleOf = (id) => {
+    const f = file(id);
+    return f ? f.title : 'your track';
+  };
+
+  function el() {
+    if (audio) return audio;
+    audio = new Audio();
+    audio.preload = 'auto';
+    audio.addEventListener('ended', () => {
+      const n = C().next(ids, playing);
+      if (n === playing) {
+        audio.currentTime = 0;
+        start();
+      } else if (n) load(n);
+    });
+    audio.addEventListener('error', () => {
+      if (playing && audio.getAttribute('src')) fail(playing, `${titleOf(playing)} couldn’t be played.`);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        hiddenPause = on && !audio.paused;
+        if (hiddenPause) audio.pause();
+      } else if (hiddenPause) {
+        hiddenPause = false;
+        if (on) start();
+      }
+    });
+    return audio;
+  }
+
+  // a refused play() is tried again on the page's next click or key, which isn't stopped or held back
+  const GESTURES = ['pointerup', 'keydown'];
+  function arm() {
+    for (const t of GESTURES) document.addEventListener(t, retry, true);
+  }
+  function disarm() {
+    for (const t of GESTURES) document.removeEventListener(t, retry, true);
+  }
+  function retry() {
+    disarm();
+    if (on && playing) start();
+  }
+  function start() {
+    if (document.hidden) {
+      hiddenPause = true;
+      return;
+    }
+    const p = el().play();
+    if (!p || !p.then) return;
+    p.then(
+      () => {
+        if (waiting) {
+          waiting = false;
+          emit();
+        }
+      },
+      (e) => {
+        if (e && e.name === 'NotAllowedError') {
+          waiting = true;
+          arm();
+          emit();
+        } else if (e && e.name !== 'AbortError' && playing) fail(playing, `${titleOf(playing)} couldn’t be played.`);
+      },
+    );
+  }
+
+  function unload() {
+    token++;
+    if (ctl) ctl.abort();
+    ctl = null;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    if (urlRevoke) urlRevoke();
+    urlRevoke = null;
+    playing = null;
+    loading = null;
+    waiting = false;
+    disarm();
+  }
+
+  async function load(id) {
+    const my = ++token;
+    if (ctl) ctl.abort();
+    const ab = (ctl = new AbortController());
+    loading = id;
+    emit();
+    let url, revoke;
+    try {
+      const f = file(id);
+      if (f) {
+        const k = keptFor(f);
+        if (!(await k.present())) await k.download({ signal: ab.signal });
+        if (my !== token) return;
+        const b = await k.blobUrls();
+        url = b.url(f.name);
+        revoke = b.revoke;
+      } else {
+        const blob = await window.MusicLibrary.blob(id);
+        if (!blob) throw new Error('That file is no longer in this browser.');
+        url = URL.createObjectURL(blob);
+        revoke = () => URL.revokeObjectURL(url);
+      }
+    } catch (e) {
+      if (my !== token || (e && e.name === 'AbortError')) return;
+      return fail(id, `${titleOf(id)} couldn’t be loaded: ${(e && e.message) || e}`);
+    }
+    if (my !== token) return revoke();
+    if (urlRevoke) urlRevoke();
+    urlRevoke = revoke;
+    ctl = null;
+    loading = null;
+    playing = id;
+    const a = el();
+    a.src = url;
+    for (const f of trackSubs) f(id);
+    emit();
+    if (on) start();
+  }
+
+  // the track couldn't load or play: on to the next that hasn't failed; when all have, music stops and says why
+  function fail(id, message) {
+    failed.add(id);
+    error = message;
+    const n = C().nextAfterFailure(ids, id, failed);
+    if (n) return load(n);
+    unload();
+    emit();
+  }
+
+  // the settings: { on, volume (0–100), ids (the playlist in order, MusicCore.order), current (the last playing) }
+  function set(o) {
+    const prevIds = ids;
+    ids = o.ids || [];
+    el().volume = Math.max(0, Math.min(1, (o.volume == null ? 40 : o.volume) / 100));
+    if (!o.on) {
+      const was = on;
+      on = false;
+      if (was || playing || loading) {
+        unload();
+        failed.clear();
+        error = '';
+        emit();
+      }
+      return;
+    }
+    const was = on;
+    on = true;
+    if (!was) {
+      failed.clear();
+      error = '';
+    }
+    const now = loading || playing;
+    if (now && ids.includes(now)) {
+      if (!was && playing) start();
+      return;
+    }
+    if (!ids.length) return;
+    // the playing track was unticked or removed: on to the one after it in the old order that's still ticked
+    let n = null;
+    if (now) {
+      const i = prevIds.indexOf(now);
+      for (let k = 1; k <= prevIds.length && !n; k++) {
+        const c = prevIds[(i + k) % prevIds.length];
+        if (ids.includes(c)) n = c;
+      }
+    }
+    load(n || (ids.includes(o.current) ? o.current : ids[0]));
+  }
+
+  const chosen = (id) => {
+    failed.clear();
+    error = '';
+    if (id) load(id);
+  };
+
+  window.MusicPlayer = {
+    set,
+    play: (id) => chosen(id),
+    next: () => chosen(C().next(ids, loading || playing)),
+    prev: () => chosen(C().prev(ids, loading || playing)),
+    state,
+    subscribe(f) {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    onTrack(f) {
+      trackSubs.add(f);
+      return () => trackSubs.delete(f);
+    },
+  };
+})();
