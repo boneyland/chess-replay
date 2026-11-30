@@ -16,13 +16,15 @@
     token = 0, // the latest load; an older one that finishes late does nothing
     ctl = null, // aborts the latest load's download
     urlRevoke = null, // lets go of the playing track's Blob URL
-    hiddenPause = false;
+    hiddenPause = false,
+    progress = null, // { got, total } bytes of the track downloading
+    names = {}; // the viewer's own tracks' names, by id
   const failed = new Set();
   const subs = new Set(),
     trackSubs = new Set();
   const kept = {};
 
-  const state = () => ({ playing, loading, waiting, error });
+  const state = () => ({ playing, loading, waiting, error, progress });
   // what the audio element is doing, for the live tests: { paused, blob (its source is a Blob URL), volume }
   const sounding = () => ({
     paused: !audio || audio.paused,
@@ -45,8 +47,19 @@
     }));
   const titleOf = (id) => {
     const f = file(id);
-    return f ? f.title : 'your track';
+    return f ? f.title : names[id] || 'Your file';
   };
+  // why a track couldn't be loaded, in words: offline says so; a kept copy that went bad is dropped and comes again
+  function loadMessage(id, e) {
+    const t = titleOf(id),
+      msg = (e && e.message) || String(e);
+    if (!file(id)) return `${t} is no longer in this browser: add it again.`;
+    if ((e && e.name === 'TypeError') || (typeof navigator !== 'undefined' && navigator.onLine === false))
+      return `${t} couldn’t be downloaded: check that you’re online.`;
+    if (/kept .* was missing or incomplete/.test(msg))
+      return `${t}’s kept copy was incomplete, so it was removed; it downloads again next time.`;
+    return `${t} couldn’t be downloaded (${msg}).`;
+  }
 
   function el() {
     if (audio) return audio;
@@ -125,6 +138,7 @@
     urlRevoke = null;
     playing = null;
     loading = null;
+    progress = null;
     waiting = false;
     disarm();
   }
@@ -142,26 +156,43 @@
       const f = file(id);
       if (f) {
         const k = keptFor(f);
-        if (!(await k.present())) await k.download({ signal: ab.signal });
+        if (!(await k.present())) {
+          let shown = -1;
+          await k.download({
+            signal: ab.signal,
+            onProgress: (got, total) => {
+              if (my !== token) return;
+              progress = { got, total };
+              const mb = Math.floor(got / 1e6);
+              if (mb !== shown || got === total) {
+                shown = mb;
+                emit();
+              }
+            },
+          });
+        }
         if (my !== token) return;
         const b = await k.blobUrls();
         url = b.url(f.name);
         revoke = b.revoke;
       } else {
         const blob = await window.MusicLibrary.blob(id);
-        if (!blob) throw new Error('That file is no longer in this browser.');
+        if (!blob) throw new Error('gone');
         url = URL.createObjectURL(blob);
         revoke = () => URL.revokeObjectURL(url);
       }
     } catch (e) {
       if (my !== token || (e && e.name === 'AbortError')) return;
-      return fail(id, `${titleOf(id)} couldn’t be loaded: ${(e && e.message) || e}`);
+      progress = null;
+      return fail(id, loadMessage(id, e));
     }
     if (my !== token) return revoke();
     if (urlRevoke) urlRevoke();
     urlRevoke = revoke;
     ctl = null;
     loading = null;
+    progress = null;
+    error = '';
     playing = id;
     const a = el();
     a.src = url;
@@ -172,6 +203,8 @@
 
   // the track couldn't load or play: on to the next that hasn't failed; when all have, music stops and says why
   function fail(id, message) {
+    // one bad source reports twice (its error event and its refused play()): it's skipped once
+    if (failed.has(id)) return;
     failed.add(id);
     error = message;
     const n = C().nextAfterFailure(ids, id, failed);
@@ -181,9 +214,14 @@
   }
 
   // the settings: { on, volume (0–100), ids (the playlist in order, MusicCore.order), current (the last playing) }
+  let idsKey = '';
   function set(o) {
     const prevIds = ids;
     ids = o.ids || [];
+    names = o.names || {};
+    const key = ids.join('\n'),
+      changed = key !== idsKey;
+    idsKey = key;
     el().volume = Math.max(0, Math.min(1, (o.volume == null ? 40 : o.volume) / 100));
     if (!o.on) {
       const was = on;
@@ -207,7 +245,8 @@
       if (!was && playing) start();
       return;
     }
-    if (!ids.length) return;
+    // nothing playing because every track failed: only turning music on or a new playlist tries again (not the volume)
+    if (!ids.length || (was && !now && !changed)) return;
     // the playing track was unticked or removed: on to the one after it in the old order that's still ticked
     let n = null;
     if (now) {

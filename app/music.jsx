@@ -36,13 +36,15 @@ function useMusic(t, setTweak) {
   const ids = React.useMemo(() => tracks.map((x) => x.id), [tracks]);
   const order = React.useMemo(() => C.order(t.musicPlaylist, ids), [C, t.musicPlaylist, ids]);
   const orderKey = order.join('\n');
+  // the viewer's tracks' names, so the player's messages name them
+  const names = React.useMemo(() => Object.fromEntries(own.map((r) => [r.id, r.name])), [own]);
   // the player hears the settings once the library is read, so a playlist of the viewer's files doesn't start a bundled
   // track first
   React.useEffect(() => {
     if (!ready) return;
-    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack });
+    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack, names });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- order stands for itself by orderKey; musicTrack is read only to start, and changes as each track plays
-  }, [ready, t.music, t.musicVolume, orderKey]);
+  }, [ready, t.music, t.musicVolume, orderKey, names]);
 
   // the latest settings and ids, for the actions that finish after an await
   const latest = React.useRef(null);
@@ -107,13 +109,19 @@ function MusicSettings({ t, setTweak, music }) {
   const { tracks, order, state, notes } = music;
   const now = state.loading || state.playing;
   const titleOf = (id) => (tracks.find((x) => x.id === id) || {}).title || '';
+  const MB = (n) => `${Math.round(n / 1e6)}\u00a0MB`;
+  // announced: what's loading (once), and the wait for a click; the download's MB count updates beside it unannounced
   const status = !t.music
     ? ''
     : state.loading
-      ? `Loading ${titleOf(state.loading)}…`
+      ? state.progress
+        ? `Downloading ${titleOf(state.loading)}…`
+        : `Loading ${titleOf(state.loading)}…`
       : state.waiting
         ? 'Music starts when you next click or press a key on the page.'
         : '';
+  const howFar =
+    t.music && state.loading && state.progress ? `${MB(state.progress.got)} of ${MB(state.progress.total)}` : '';
   return (
     <TweakSection label="Music">
       <TweakToggle id="tw-music" label="Play music" value={!!t.music} onChange={(v) => setTweak('music', v)} />
@@ -162,6 +170,7 @@ function MusicSettings({ t, setTweak, music }) {
               {x.own &&
                 (confirm === x.id ? (
                   <span className="twk-music-confirm" role="group" aria-label={`Remove ${x.title}?`}>
+                    <span className="twk-music-ask">Remove from this browser?</span>
                     <button
                       type="button"
                       className="twk-btn danger"
@@ -225,6 +234,7 @@ function MusicSettings({ t, setTweak, music }) {
           <div key={m}>{m}</div>
         ))}
       </div>
+      {howFar && <div className="twk-note twk-music-far">{howFar}</div>}
       <div className="twk-note">
         {music.supported
           ? 'Your files stay in this browser and are never uploaded; the browser may clear them if it runs short of space. Up to 50\u00a0MB each. '
