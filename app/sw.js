@@ -82,7 +82,7 @@ self.addEventListener('activate', (e) => {
 // A page older than this worker (open in a tab when the deploy's worker took over) still asks for its own deploy's
 // files (?v=), and its board reader reads its own VISION_CACHE: cacheFirst answers them from that deploy's copy, so it
 // must outlive the tab. Older deploys' copies, and a board reader kept under an older name (a model or runtime update
-// bumps VISION_CACHE), are deleted only when every window of the site shows a page this worker served (FRESH: the
+// bumps VISION_CACHE, a changed track MUSIC_CACHE), are deleted only when every window of the site shows a page this worker served (FRESH: the
 // navigations it answered; a restarted worker knows none, so it waits for the next visit with no other window open), and
 // never while a newer worker is installing or waiting (it deletes them itself, and this worker would take its new copy
 // for an old one). The worker checks at activate and a moment after each visit to the page (a reloaded tab's old
@@ -90,9 +90,11 @@ self.addEventListener('activate', (e) => {
 // (the newest: caches.keys() lists caches in the order they were made), so a browser that never names a navigation's
 // client (resultingClientId) or a tab left open for weeks doesn't pile up a copy per deploy
 const FRESH = new Set();
-// a board reader's cache number (chess-vision-N), NaN for another cache: only an older one is deleted, never a newer
-// one a newer worker filled before its install failed (the 56 MB download would repeat on every visit)
-const visionNo = (k) => (/^chess-vision-\d+$/.test(k) ? +k.slice('chess-vision-'.length) : NaN);
+// a kept cache's number (chess-vision-N, chess-music-N), NaN for another cache: only an older one than this worker's
+// is deleted (a model, runtime or track update bumps the name), never a newer one a newer worker filled before its
+// install failed (the download would repeat on every visit)
+const keptNo = (prefix, k) => (new RegExp(`^${prefix}-\\d+$`).test(k) ? +k.slice(prefix.length + 1) : NaN);
+const older = (prefix, k, now) => keptNo(prefix, k) < keptNo(prefix, now);
 const PRUNE_DELAY_MS = 5000;
 const KEEP_OLD = 2;
 async function prune() {
@@ -101,7 +103,10 @@ async function prune() {
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const all = open.every((c) => FRESH.has(c.id));
   const old = (await caches.keys()).filter(
-    (k) => (k.startsWith('chess-replay-') && k !== CACHE) || visionNo(k) < visionNo(VISION_CACHE),
+    (k) =>
+      (k.startsWith('chess-replay-') && k !== CACHE) ||
+      older('chess-vision', k, VISION_CACHE) ||
+      older('chess-music', k, MUSIC_CACHE),
   );
   const replays = old.filter((k) => k.startsWith('chess-replay-'));
   for (const k of old)
