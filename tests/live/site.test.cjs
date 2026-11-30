@@ -941,7 +941,9 @@ for (const name of BROWSERS)
           let s = await player();
           assert.equal(s.playing, 'b:goldberg-29', 'the first bundled track');
           assert.ok(s.blob, 'played from a Blob URL');
-          assert.ok(Math.abs(s.volume - 0.7) < 1e-6, 'at the 70% default');
+          // the 70% default times the track's loudness correction (Goldberg 29 is brought down 1.7 dB)
+          assert.equal(s.correction, -1.7);
+          assert.ok(Math.abs(s.volume - 0.7 * Math.pow(10, -1.7 / 20)) < 1e-6, 'at the 70% default, corrected');
           assert.ok(
             await p.evaluate(async () =>
               Boolean(
@@ -973,6 +975,18 @@ for (const name of BROWSERS)
           const mine = p.getByRole('checkbox', { name: 'In the playlist: music-fixture' });
           await mine.waitFor({ timeout: 10000 });
           assert.equal(await mine.isChecked(), true);
+          // measured in the background (Mediabunny, a chunk at a time) and kept with the file: ffmpeg reads -22.2 LUFS
+          let loud;
+          for (const until = Date.now() + 20000; Date.now() < until; await p.waitForTimeout(250)) {
+            loud = await p.evaluate(async () => {
+              const r = (await window.MusicLibrary.list()).find((x) => x.name === 'music-fixture');
+              return r ? r.loud : undefined;
+            });
+            if (loud !== undefined) break;
+          }
+          assert.ok(loud, 'measured, not given up: ' + JSON.stringify(loud));
+          assert.equal(loud.from, 'measured');
+          assert.ok(Math.abs(loud.lufs - -22.2) < 0.5, 'its loudness: ' + loud.lufs);
           await p.screenshot({ path: path.join(OUT, host + '-music.png') });
           // two adds at once (a second pick while the first is still being checked) keep both files
           const both = await p.evaluate(

@@ -4,7 +4,8 @@
 // ticked tracks play in turn and loop. set() is given the settings on every change; the rest is the viewer's buttons.
 // Browsers start sound only after a click or key: a play() they refuse waits for the next one on the page, and that
 // click goes on to do whatever it was for. The volume is a Web Audio gain the element plays through, as the move sounds'
-// is (sfx-core.js): iPhone and iPad Safari ignore an audio element's own volume
+// is (sfx-core.js): iPhone and iPad Safari ignore an audio element's own volume. That gain is the volume times the
+// playing track's loudness correction (LoudnessCore.gainOf), so every track plays about as loud as the others
 (function () {
   const C = () => window.MusicCore;
   let audio = null;
@@ -21,6 +22,7 @@
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     names = {}, // the viewer's own tracks' names, by id
+    levels = {}, // the viewer's own tracks' loudness ({ lufs, peak } or null), by id; a bundled track's is in FILES
     vol = 0.7, // 0–1, from the Music volume setting
     actx = null, // the AudioContext the element plays through, made on the first start()
     gain = null,
@@ -35,7 +37,9 @@
   const sounding = () => ({
     paused: !audio || audio.paused,
     blob: !!audio && /^blob:/.test(audio.getAttribute('src') || ''),
-    volume: gain ? gain.gain.value : audio ? audio.volume : null,
+    volume: audio ? applied : null,
+    // the playing track's loudness correction, in dB
+    correction: window.LoudnessCore.gainDb(levelOf(playing)),
   });
   const emit = () => {
     const s = state();
@@ -51,6 +55,7 @@
       host: 'This site',
       what: 'track',
     }));
+  const levelOf = (id) => (id ? file(id) || levels[id] || null : null);
   const titleOf = (id) => {
     const f = file(id);
     return f ? f.title : names[id] || 'Your file';
@@ -108,7 +113,7 @@
       if (!AC) throw new Error('no Web Audio');
       c = new AC();
       const g = c.createGain();
-      g.gain.value = vol;
+      g.gain.value = applied;
       c.createMediaElementSource(el()).connect(g);
       g.connect(c.destination);
       el().volume = 1;
@@ -117,14 +122,27 @@
     } catch (e) {
       if (c && c.close) c.close().catch(() => {});
       direct = true;
-      el().volume = vol;
+      el().volume = Math.min(1, applied);
     }
     return actx;
   }
-  function setVolume(v) {
-    vol = v;
-    if (gain) gain.gain.value = v;
-    else el().volume = v;
+  // the volume times the playing track's correction, set at once (a new track, a step of the slider) or, smooth = true,
+  // eased in over a second (a track's loudness measured while it plays)
+  let applied = vol;
+  function applyGain(smooth) {
+    const v = vol * window.LoudnessCore.gainOf(levelOf(playing || loading));
+    if (Math.abs(v - applied) < 1e-6) return;
+    applied = v;
+    if (!gain) return void (el().volume = Math.min(1, v));
+    const p = gain.gain;
+    if (smooth && p.setTargetAtTime && actx.state === 'running' && audio && !audio.paused) {
+      p.cancelScheduledValues(actx.currentTime);
+      p.setValueAtTime(p.value, actx.currentTime);
+      p.setTargetAtTime(v, actx.currentTime, 0.3);
+    } else {
+      if (p.cancelScheduledValues) p.cancelScheduledValues(0);
+      p.value = v;
+    }
   }
   // a context the browser holds silent ('suspended' until a click or key; Safari's 'interrupted' after a call)
   const asleep = (c) => !!c && c.state !== 'running';
@@ -263,6 +281,7 @@
     progress = null;
     error = '';
     playing = id;
+    applyGain(false);
     const a = el();
     a.src = url;
     for (const f of trackSubs) f(id);
@@ -290,10 +309,13 @@
     const prevIds = ids;
     ids = o.ids || [];
     names = o.names || {};
+    const levelBefore = levelOf(playing);
+    levels = o.levels || {};
     const key = ids.join('\n'),
       changed = key !== idsKey;
     idsKey = key;
-    setVolume(Math.max(0, Math.min(1, (o.volume == null ? 70 : o.volume) / 100)));
+    vol = Math.max(0, Math.min(1, (o.volume == null ? 70 : o.volume) / 100));
+    applyGain(levelOf(playing) !== levelBefore);
     if (!o.on) {
       const was = on;
       on = false;

@@ -53,6 +53,7 @@ const units = [
   ['vision.js', read(path.join(app, 'vision.js'))],
   ['queen-core.js', read(path.join(app, 'queen-core.js'))],
   ['sfx-core.js', read(path.join(app, 'sfx-core.js'))],
+  ['loudness-core.js', read(path.join(app, 'loudness-core.js'))],
   ['music-core.js', read(path.join(app, 'music-core.js'))],
   ['music-library.js', read(path.join(app, 'music-library.js'))],
   ['music.js', read(path.join(app, 'music.js'))],

@@ -1,6 +1,7 @@
 // The viewer's own music: audio files they add in Settings › Sound, kept in this browser's IndexedDB (too big for
 // localStorage), never uploaded. A deploy, a reload, Reset all settings and the crash screen's Clear saved data all leave
-// it alone. Records { id: 'u:<n>', name, type, size, duration, added, blob }; the store META keeps { id: 'next', n }, the
+// it alone. Records { id: 'u:<n>', name, type, size, duration, added, blob, loud }, loud being the file's loudness
+// { lufs, peak, from: 'tag' | 'measured' } (null: it couldn't be had; missing: not measured yet, measure() does it); the store META keeps { id: 'next', n }, the
 // highest n ever given, so a removed file's id is never given to a new one (a stored musicTrack or another tab's
 // playlist naming it would otherwise mean the new file)
 (function () {
@@ -62,7 +63,7 @@
     const rows = await all();
     return rows
       .sort((a, b) => a.added - b.added || num(a.id) - num(b.id))
-      .map(({ id, name, size, duration, added }) => ({ id, name, size, duration, added }));
+      .map(({ id, name, size, duration, added, loud }) => ({ id, name, size, duration, added, loud }));
   }
 
   // the file's length in seconds, or a refusal when the browser can't play it
@@ -164,6 +165,87 @@
     return { added, errors };
   }
 
+  // the longest file decoded whole where it can't be decoded a chunk at a time (6 minutes of 48 kHz stereo is 110 MB)
+  const WHOLE_MAX_S = 360;
+  const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+  // file's loudness: its ReplayGain or R128 tags, else measured. Mediabunny (the video export's, vendor/) reads the tags
+  // and decodes a chunk at a time through WebCodecs, so a long file is never held decoded; where it can't, a file of
+  // up to WHOLE_MAX_S is decoded whole. null: the browser can't decode it either way. Throws when Mediabunny can't be
+  // loaded (offline before it was kept), so the caller tries again another time
+  async function level(file, duration) {
+    const L = window.LoudnessCore;
+    const MB = await import(new URL(window.siteFile('mediabunny.min.js'), document.baseURI).href);
+    const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+    try {
+      let track = null;
+      try {
+        const tags = await input.getMetadataTags();
+        const t = L.fromTags(tags && tags.raw);
+        if (t) return t;
+        track = await input.getPrimaryAudioTrack();
+        if (track && !(await track.canDecode())) track = null;
+      } catch (e) {
+        track = null;
+      }
+      if (track) {
+        let m = null,
+          planes = null,
+          k = 0;
+        for await (const smp of new MB.AudioSampleSink(track).samples()) {
+          const n = smp.numberOfFrames,
+            ch = smp.numberOfChannels;
+          if (!m) m = L.meter(smp.sampleRate, ch);
+          if (!planes || planes[0].length !== n) planes = Array.from({ length: ch }, () => new Float32Array(n));
+          for (let c = 0; c < ch; c++) smp.copyTo(planes[c], { planeIndex: c, format: 'f32-planar' });
+          smp.close();
+          m.push(planes);
+          // a moment for the page every so often: a long file is thousands of chunks
+          if (++k % 200 === 0) await yieldNow();
+        }
+        return m ? { ...m.result(), from: 'measured' } : null;
+      }
+    } finally {
+      input.dispose();
+    }
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC || !(duration > 0) || duration > WHOLE_MAX_S) return null;
+    let buf;
+    try {
+      buf = await new OAC(1, 1, 44100).decodeAudioData(await file.arrayBuffer());
+    } catch (e) {
+      return null;
+    }
+    const m = L.meter(buf.sampleRate, buf.numberOfChannels),
+      all = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c)),
+      step = buf.sampleRate * 10;
+    for (let i = 0; i < buf.length; i += step) {
+      m.push(all.map((d) => d.subarray(i, Math.min(buf.length, i + step))));
+      await yieldNow();
+    }
+    return { ...m.result(), from: 'measured' };
+  }
+  // measures one of the viewer's files and keeps the answer with it: its loud, or undefined when it's gone or the
+  // measuring couldn't start (nothing kept, so it's tried again on a later visit)
+  async function measure(id) {
+    const rec = await tx('readonly', (s) => s.get(id));
+    if (!rec) return undefined;
+    if (rec.loud !== undefined) return rec.loud;
+    let loud;
+    try {
+      loud = await level(rec.blob, rec.duration);
+    } catch (e) {
+      return undefined;
+    }
+    await tx('readwrite', (s) => {
+      const g = s.get(id);
+      g.onsuccess = () => {
+        if (g.result) s.put({ ...g.result, loud });
+      };
+      return g;
+    });
+    return loud;
+  }
+
   const remove = (id) => tx('readwrite', (s) => s.delete(id));
   // the file, or null when it's gone
   async function blob(id) {
@@ -172,5 +254,5 @@
     return rec ? rec.blob : null;
   }
 
-  window.MusicLibrary = { supported, list, add, remove, blob };
+  window.MusicLibrary = { supported, list, add, remove, blob, measure };
 })();

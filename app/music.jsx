@@ -36,15 +36,31 @@ function useMusic(t, setTweak) {
   const ids = React.useMemo(() => tracks.map((x) => x.id), [tracks]);
   const order = React.useMemo(() => C.order(t.musicPlaylist, ids), [C, t.musicPlaylist, ids]);
   const orderKey = order.join('\n');
-  // the viewer's tracks' names, so the player's messages name them
+  // the viewer's tracks' names, so the player's messages name them, and their loudness, so they play as loud as the rest
   const names = React.useMemo(() => Object.fromEntries(own.map((r) => [r.id, r.name])), [own]);
+  const levels = React.useMemo(() => Object.fromEntries(own.map((r) => [r.id, r.loud || null])), [own]);
   // the player hears the settings once the library is read, so a playlist of the viewer's files doesn't start a bundled
   // track first
   React.useEffect(() => {
     if (!ready) return;
-    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack, names });
+    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack, names, levels });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- order stands for itself by orderKey; musicTrack is read only to start, and changes as each track plays
-  }, [ready, t.music, t.musicVolume, orderKey, names]);
+  }, [ready, t.music, t.musicVolume, orderKey, names, levels]);
+  // each of the viewer's files not yet measured is measured, one at a time, the library read again after each; one
+  // whose measuring couldn't start isn't tried again until the next visit
+  const measuring = React.useRef(new Set()),
+    queue = React.useRef(Promise.resolve());
+  React.useEffect(() => {
+    const todo = own.filter((r) => r.loud === undefined && !measuring.current.has(r.id));
+    if (!todo.length) return;
+    for (const r of todo) {
+      measuring.current.add(r.id);
+      queue.current = queue.current.then(async () => {
+        const loud = await window.MusicLibrary.measure(r.id).catch(() => undefined);
+        if (loud !== undefined) await reload();
+      });
+    }
+  }, [own, reload]);
 
   // the latest settings and ids, for the actions that finish after an await
   const latest = React.useRef(null);

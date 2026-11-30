@@ -8,13 +8,16 @@
   const CACHE = 'chess-music-1';
   const BASE = 'music/';
   const MAX_BYTES = 50 * 1024 * 1024;
-  // { id, name, type, size, sha256 } is what KeptFiles reads; duration in seconds
+  // { id, name, type, size, sha256 } is what KeptFiles reads; duration in seconds; lufs (integrated loudness) and peak
+  // (true peak, dBFS) as ffmpeg's ebur128 measures them, for LoudnessCore.gainDb (tests/music-loudness.test.cjs checks them)
   const FILES = [
     {
       name: 'goldberg-29.mp3',
       size: 2066016,
       sha256: 'dc23380b4db6becd7ce68bfc121948448032e7bc69321ac8682b8c873d9fa502',
       duration: 129,
+      lufs: -19.3,
+      peak: -4.6,
       title: 'Bach: Goldberg Variations, Var. 29',
       performer: 'Kimiko Ishizaka, piano',
       licence: 'CC BY 4.0',
@@ -26,6 +29,8 @@
       size: 2661339,
       sha256: 'adec83fd7c4cda28f6b9074f792ec2ce3ff834ff36cc196df6778862f9718d6d',
       duration: 167,
+      lufs: -21.7,
+      peak: -1.5,
       title: 'Satie: Gymnopédie No. 1',
       performer: 'Agathe Laforge, harp',
       licence: 'Public Domain Mark 1.0',
@@ -37,6 +42,8 @@
       size: 5375417,
       sha256: '16407106d014c683340b07f76d0cc3889af74e8f805f08f23a12f007508360cb',
       duration: 336,
+      lufs: -32.9,
+      peak: -14.2,
       title: 'Beethoven: Moonlight Sonata, I. Adagio sostenuto',
       performer: 'Paul Pitman, piano',
       licence: 'Public Domain Mark 1.0',
@@ -48,6 +55,8 @@
       size: 5616579,
       sha256: '5262f0f1b6de7f1cae1977a90f354d81a5ebd6ed9efbb6692be637a2020d30a0',
       duration: 351,
+      lufs: -19.3,
+      peak: -3.4,
       title: 'Bach: English Suite No. 3, II. Allemande',
       performer: 'Martha Goldstein, harpsichord',
       licence: 'EFF Open Audio License',
@@ -59,6 +68,8 @@
       size: 17961004,
       sha256: '741d63ba95735ba21b9cee9e51438cf4997e4139e293e2b9ddd6fa30adf7af1b',
       duration: 1123,
+      lufs: -24.5,
+      peak: -5.9,
       title: 'Bach: Cello Suite No. 1',
       performer: 'Colin Carr, cello',
       licence: 'CC BY-NC-ND 3.0',

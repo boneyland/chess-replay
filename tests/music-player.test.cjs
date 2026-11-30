@@ -59,7 +59,17 @@ class FakeContext {
     FakeContext.last = this;
   }
   createGain() {
-    return { gain: { value: 1 }, connect: (to) => this.wired.push(['gain', to]) };
+    const gain = {
+      value: 1,
+      cancelScheduledValues() {},
+      setValueAtTime(v) {
+        gain.value = v;
+      },
+      setTargetAtTime(v) {
+        gain.value = v;
+      },
+    };
+    return { gain, connect: (to) => this.wired.push(['gain', to]) };
   }
   createMediaElementSource(el) {
     return { connect: (to) => this.wired.push([el, to]) };
@@ -92,10 +102,12 @@ window.KeptFiles = {
     blobUrls: async () => ({ url: (n) => 'blob:' + n, revoke() {} }),
   }),
 };
+loadUnit('loudness-core.js');
 loadUnit('music-core.js');
 loadUnit('music.js');
 const M = window.MusicCore,
   P = window.MusicPlayer;
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg || ''} ${a} vs ${b}`);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const [A, B, C] = M.BUNDLED_IDS;
 const nameOf = (id) => M.FILES.find((f) => f.id === id).name;
@@ -254,10 +266,11 @@ test('the volume is a gain the element plays through, the element itself left at
   const ctx = FakeContext.last;
   assert.ok(ctx, 'a context was made');
   assert.equal(ctx.wired[0][0], FakeAudio.last, 'the element goes into the gain');
-  assert.equal(P.sounding().volume, 0.4);
+  const k = window.LoudnessCore.gainOf(M.FILES.find((f) => f.id === A));
+  near(P.sounding().volume, 0.4 * k, 'the volume times the track’s correction');
   assert.equal(FakeAudio.last.volume, 1);
   P.set({ on: true, volume: 5, ids: [A], current: A });
-  assert.equal(P.sounding().volume, 0.05);
+  near(P.sounding().volume, 0.05 * k);
   off();
 });
 
@@ -300,5 +313,26 @@ test('clicking the track that is downloading leaves the download alone; Next rou
   assert.deepEqual(starts, [], 'still no download');
   assert.equal(FakeAudio.last.currentTime, 0, 'from its beginning');
   assert.equal(FakeAudio.last.paused, false);
+  off();
+});
+
+test('each track plays at its own correction: a quiet one raised, a file of your own once it is measured', async () => {
+  const quiet = M.FILES.reduce((a, b) => (a.lufs < b.lufs ? a : b));
+  P.set({ on: true, volume: 50, ids: [quiet.id], current: quiet.id });
+  await settle();
+  pending[quiet.name]();
+  await settle();
+  assert.ok(P.sounding().correction > 6, 'the quietest is raised');
+  near(P.sounding().volume, 0.5 * window.LoudnessCore.gainOf(quiet));
+  off();
+  window.MusicLibrary = { blob: async () => new Blob(['x']) };
+  const own = { on: true, volume: 50, ids: ['u:7'], current: 'u:7', names: { 'u:7': 'Loud' } };
+  P.set({ ...own, levels: { 'u:7': undefined } });
+  await settle();
+  assert.equal(P.state().playing, 'u:7');
+  assert.equal(P.sounding().correction, 0, 'not measured yet: as it is');
+  P.set({ ...own, levels: { 'u:7': { lufs: -11, peak: -0.3, from: 'measured' } } });
+  assert.equal(P.sounding().correction, -10);
+  near(P.sounding().volume, 0.5 * Math.pow(10, -10 / 20));
   off();
 });
