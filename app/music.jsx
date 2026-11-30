@@ -75,7 +75,10 @@ function useMusic(t, setTweak) {
     try {
       await window.MusicLibrary.remove(id);
     } catch (e) {
+      // still there, so it stays ticked as it was
       setNotes(['That file couldn’t be removed from this browser.']);
+      await reload();
+      return;
     }
     await reload();
     const p = latest.current.t.musicPlaylist;
@@ -230,7 +233,7 @@ function MusicSettings({ t, setTweak, music }) {
         onClick={() => fileRef.current && fileRef.current.click()}
       />
       <div className="twk-note" role="status">
-        {[status, state.error, ...notes].filter(Boolean).map((m) => (
+        {[...new Set([status, state.error, ...notes].filter(Boolean))].map((m) => (
           <div key={m}>{m}</div>
         ))}
       </div>
