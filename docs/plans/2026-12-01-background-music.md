@@ -8,7 +8,7 @@
 
 **Tech Stack:** plain browser JS units (`window.*`), React JSX joined into `game-video.jsx`, IndexedDB, Cache Storage, node:test, Playwright live tests, ffmpeg (one-off encode).
 
-**Spec:** `docs/superpowers/specs/2026-12-01-background-music-design.md`
+**Spec:** `docs/plans/2026-12-01-background-music-design.md`
 
 ## Global Constraints
 
