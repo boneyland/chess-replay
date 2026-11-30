@@ -264,7 +264,7 @@ const put = (rel, from, { keep = false, text } = {}) => {
   if (text != null) fs.writeFileSync(path.join(SITE, rel), text);
   else fs.copyFileSync(from, path.join(SITE, rel));
   if (keep) kept.push(rel);
-  if (!rel.startsWith('vision/')) served.push(rel);
+  if (!rel.startsWith('vision/') && !rel.startsWith('music/')) served.push(rel);
 };
 // the engine, the WebP export's encoder, the MP4 export's muxer and the dead-position prover, kept; the link preview's
 // image (a 1653×944 frame from the player), not needed offline
@@ -286,6 +286,9 @@ for (const set of fs.readdirSync(PIECES).filter((s) => !s.startsWith('.')))
 // the picture boards and every board's picker tile, served as boards/<file> (BoardThemes.url, .thumb), kept by the
 // service worker as they're used, as the piece sets are
 for (const f of filesIn(path.join(dir, 'vendor', 'boards'))) put('boards/' + f, path.join(dir, 'vendor', 'boards', f));
+// the bundled background music (vendor/music/, 34 MB), served as music/<file> (MusicCore.FILES); the page downloads a track
+// when it's first played, into MusicCore.CACHE, which sw.js answers (MUSIC_CACHE) but never fills
+for (const f of filesIn(path.join(dir, 'vendor', 'music'))) put('music/' + f, path.join(dir, 'vendor', 'music', f));
 for (const f of SOUND_FILES) put(f, path.join(SOUNDS, f.slice('sounds/'.length)), { keep: true });
 // Add to Home Screen opens the page without the browser's bars (iPhone Safari has no other way to lose them).
 // The icons are the tab icon above drawn as PNGs; the maskable and Apple ones are full-bleed for the launcher to round.
@@ -315,12 +318,17 @@ put('manifest.webmanifest', null, { keep: true, text: JSON.stringify(manifest, n
 // cross-origin isolation headers (render.yaml's: removing them there removes them from the worker's answers too) and
 // the hosts it keeps files from. Its VERSION is a hash of all that and of the kept files, so a deploy that changes one
 // replaces the kept copies; the page itself is fetched afresh on every visit. The hash covers every file served next to
-// the page but vision/ (whose cache is VISION_CACHE), also those kept only as they're used (piece sets, boards), so one
+// the page but vision/ and music/ (whose caches are VISION_CACHE and MUSIC_CACHE), also those kept only as they're used (piece sets, boards), so one
 // changed in place is fetched again. The page, written last, asks for its Workers and libraries with this VERSION.
 const SW_LOCAL = [PAGE, ...kept];
 const VISION_CACHE = (() => {
   const m = [...read(path.join(app, 'vision-core.js')).matchAll(/const CACHE = '(chess-vision-\d+)'/g)];
   if (m.length !== 1) throw new Error("vision-core.js: no single `const CACHE = 'chess-vision-N'`");
+  return m[0][1];
+})();
+const MUSIC_CACHE = (() => {
+  const m = [...read(path.join(app, 'music-core.js')).matchAll(/const CACHE = '(chess-music-\d+)'/g)];
+  if (m.length !== 1) throw new Error("music-core.js: no single `const CACHE = 'chess-music-N'`");
   return m[0][1];
 })();
 const swFilled = read(path.join(app, 'sw.js'))
@@ -329,6 +337,7 @@ const swFilled = read(path.join(app, 'sw.js'))
   .replace('__INTEGRITY__', () => JSON.stringify(SW_INTEGRITY, null, 2))
   .replace('__PAGE__', () => PAGE)
   .replace('__VISION_CACHE__', () => VISION_CACHE)
+  .replace('__MUSIC_CACHE__', () => MUSIC_CACHE)
   .replace('__ISOLATION__', () => JSON.stringify(require('./render-headers.cjs').isolation()))
   .replace('__KEEP_HOSTS__', () => JSON.stringify(CDN_HOSTS));
 const swHash = require('crypto').createHash('sha256').update(swFilled);

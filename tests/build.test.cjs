@@ -516,3 +516,26 @@ test('every file of vendor/ but the licences is served next to the page and kept
     if (/\.LICENSE$/.test(f)) assert.ok(!local.includes(f), f + ' not served');
     else assert.ok(local.includes(f), f + ' kept');
 });
+
+// The bundled music is 34 MB: served next to the page as music/<file>, downloaded only when a track is first played,
+// into MusicCore.CACHE, so the per-deploy copy (sw.js's LOCAL) must not list it
+test('the built site serves the bundled music from music/, byte for byte, and sw.js answers it from its own cache', () => {
+  execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
+  const site = path.join(ROOT, 'out', 'site');
+  const { loadUnit } = require('./load.cjs');
+  loadUnit('music-core.js');
+  for (const f of window.MusicCore.FILES)
+    assert.ok(
+      fs
+        .readFileSync(path.join(site, 'music', f.name))
+        .equals(fs.readFileSync(path.join(ROOT, 'vendor', 'music', f.name))),
+      f.name,
+    );
+  const sw = fs.readFileSync(path.join(site, 'sw.js'), 'utf8');
+  const LOCAL = JSON.parse(sw.match(/^const LOCAL = (\[.*?\]);/m)[1]);
+  assert.ok(
+    !LOCAL.some((f) => f.startsWith('music/') || (/\.mp3$/.test(f) && !f.startsWith('sounds/'))),
+    'no track kept at install',
+  );
+  assert.match(sw, new RegExp(`^const MUSIC_CACHE = '${window.MusicCore.CACHE}';`, 'm'));
+});

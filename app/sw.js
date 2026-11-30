@@ -1,4 +1,4 @@
-// The site's service worker (build.cjs fills in VERSION, LOCAL, REMOTE, INTEGRITY, PAGE, KEEP_HOSTS, VISION_CACHE and ISOLATION): it keeps a copy of the page and everything
+// The site's service worker (build.cjs fills in VERSION, LOCAL, REMOTE, INTEGRITY, PAGE, KEEP_HOSTS, VISION_CACHE, MUSIC_CACHE and ISOLATION): it keeps a copy of the page and everything
 // it loads, so the player, Stockfish and the export work with no connection. What needs the network: Ask Queen and its
 // Hugging Face sign-in; Lichess (the tablebase, the opening explorer and its sign-in, cloud evaluation, importing a
 // Lichess link); and the first download of Full Stockfish (from unpkg) or of the board reader (vision/), each kept in
@@ -19,6 +19,9 @@ const KEEP_HOSTS = __KEEP_HOSTS__; // build.cjs's CDN_HOSTS, which the page's CS
 // The board reader's model and runtime (vision/, 56 MB) are kept only by viewers who ask for them, in a cache of their own
 // that no deploy replaces (kept-files.js fills it under these same URLs): VisionCore's CACHE, which a model update bumps
 const VISION_CACHE = '__VISION_CACHE__';
+// The bundled background music (music/, 34 MB): the page keeps a track when it's first played, in a cache of its own
+// (MusicCore.CACHE), which no deploy deletes
+const MUSIC_CACHE = '__MUSIC_CACHE__';
 // an install's fetch of a CDN file that hasn't arrived by then is given up (and tried again, up to three times): a
 // network that swallows a host's requests must not hold the install open
 const KEEP_TIMEOUT_MS = 20000;
@@ -113,6 +116,8 @@ self.addEventListener('fetch', (e) => {
   const here = url.origin === self.location.origin;
   if (here && url.pathname.startsWith(new URL('vision/', self.location.href).pathname))
     return e.respondWith(vision(req).then(isolated));
+  if (here && url.pathname.startsWith(new URL('music/', self.location.href).pathname))
+    return e.respondWith(music(req).then(isolated));
   // only the page's own address is kept as the page: opening another file in a tab (the link-preview image) must
   // not replace it, or the next offline visit would show that file
   if (req.mode === 'navigate' && here && (url.pathname === SCOPE || url.pathname === SCOPE + PAGE))
@@ -126,6 +131,12 @@ self.addEventListener('fetch', (e) => {
 // 56 MB, wanted only by those who asked, and kept apart from the per-deploy copy so a deploy doesn't download it again
 async function vision(req) {
   return (await kept(req, VISION_CACHE)) || fetch(req);
+}
+
+// A music/ track likewise: from the copy the page kept on its first play, else the network, never put in a cache here
+// (an audio element asks for parts of it, and a part can't be kept)
+async function music(req) {
+  return (await kept(req, MUSIC_CACHE)) || fetch(req);
 }
 
 // the page from the network, kept for next time; offline, too slow or a server error (a deploy, an outage), the kept one.
