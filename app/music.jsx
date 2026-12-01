@@ -7,17 +7,25 @@ function useMusic(t, setTweak) {
   const C = window.MusicCore;
   const [own, setOwn] = React.useState([]);
   const [ready, setReady] = React.useState(false);
+  // the library has been read at least once (until then, or while it can't be, own is empty or left as it was)
+  const [listed, setListed] = React.useState(false);
   const [state, setState] = React.useState(() => window.MusicPlayer.state());
   const [notes, setNotes] = React.useState([]);
+  // a read that fails keeps the library as it was (null), so a playing file of the viewer's isn't taken for removed
   const reload = React.useCallback(
     () =>
-      window.MusicLibrary.list()
-        .catch(() => [])
-        .then((rows) => {
+      window.MusicLibrary.list().then(
+        (rows) => {
           setOwn(rows);
+          setListed(true);
           setReady(true);
           return rows;
-        }),
+        },
+        () => {
+          setReady(true);
+          return null;
+        },
+      ),
     [],
   );
   React.useEffect(() => {
@@ -74,7 +82,16 @@ function useMusic(t, setTweak) {
   // the latest settings and ids, for the actions that finish after an await
   const latest = React.useRef(null);
   latest.current = { t, ids };
-  const toggle = (id, on) => setTweak('musicPlaylist', (p) => C.toggle(p, ids, id, on));
+  // before the library is first read, the viewer's files in the playlist count as there, so a tick doesn't drop them
+  const toggle = (id, on) =>
+    setTweak('musicPlaylist', (p) =>
+      C.toggle(
+        p,
+        listed ? ids : [...new Set([...ids, ...(p || []).filter((x) => !C.BUNDLED_IDS.includes(x))])],
+        id,
+        on,
+      ),
+    );
   const play = (id) => {
     if (!order.includes(id)) toggle(id, true);
     if (!t.music) {
@@ -91,7 +108,7 @@ function useMusic(t, setTweak) {
     const rows = await reload();
     // built from the playlist as it is when it's set, not as this add found it
     if (added.length) {
-      const all = [...new Set([...latest.current.ids, ...rows.map((r) => r.id)])];
+      const all = [...new Set([...latest.current.ids, ...(rows || []).map((r) => r.id), ...added.map((a) => a.id)])];
       setTweak('musicPlaylist', (p) => {
         for (const a of added) p = C.toggle(p, all, a.id, true);
         return p;
