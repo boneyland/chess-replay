@@ -43,9 +43,17 @@ function useMusic(t, setTweak) {
   // track first
   React.useEffect(() => {
     if (!ready) return;
-    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack, names, levels });
+    window.MusicPlayer.set({
+      on: !!t.music,
+      volume: t.musicVolume,
+      background: !!t.musicBackground,
+      ids: order,
+      current: t.musicTrack,
+      names,
+      levels,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- order stands for itself by orderKey; musicTrack is read only to start, and changes as each track plays
-  }, [ready, t.music, t.musicVolume, orderKey, names, levels]);
+  }, [ready, t.music, t.musicVolume, t.musicBackground, orderKey, names, levels]);
   // each of the viewer's files not yet measured is measured, one at a time, the library read again after each; one
   // whose measuring couldn't start isn't tried again until the next visit
   const measuring = React.useRef(new Set()),
@@ -173,6 +181,13 @@ function MusicSettings({ t, setTweak, music }) {
         step={5}
         unit="%"
         onChange={(v) => setTweak('musicVolume', v)}
+      />
+      <TweakToggle
+        id="tw-music-bg"
+        label="Play in background"
+        info="With this on, music keeps playing when you switch to another tab or window. Off by default: it pauses whenever this window isn’t the one in front (another tab or window, or the address bar), and carries on when you come back."
+        value={!!t.musicBackground}
+        onChange={(v) => setTweak('musicBackground', v)}
       />
       <ul className="twk-music-list" aria-label="Tracks">
         {tracks.map((x) => {

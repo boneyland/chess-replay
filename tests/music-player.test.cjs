@@ -49,6 +49,10 @@ globalThis.document = {
     if (docOn[t]) docOn[t].delete(f);
   },
 };
+// the window's blur and focus
+const winOn = {};
+globalThis.addEventListener = (t, f) => (winOn[t] = winOn[t] || []).push(f);
+const winFire = (t) => (winOn[t] || []).forEach((f) => f({ target: globalThis }));
 const click = () => [...(docOn.pointerup || [])].forEach((f) => f());
 // a Web Audio context: running unless a test holds it suspended, resumed only during a click when `gesture` is set
 class FakeContext {
@@ -346,4 +350,44 @@ test('each track plays at its own correction: a quiet one raised, a file of your
   assert.equal(P.sounding().correction, -10);
   near(P.sounding().volume, 0.5 * Math.pow(10, -10 / 20));
   off();
+});
+
+test('a hidden tab or unfocused window pauses the music unless Play in background is on', async () => {
+  const hide = (h) => {
+    document.hidden = h;
+    [...(docOn.visibilitychange || [])].forEach((f) => f());
+  };
+  P.set({ on: true, volume: 40, ids: M.BUNDLED_IDS, current: A });
+  await settle();
+  if (pending[nameOf(A)]) pending[nameOf(A)]();
+  await settle();
+  assert.equal(P.state().playing, A);
+  assert.equal(FakeAudio.last.paused, false);
+  hide(true);
+  assert.equal(FakeAudio.last.paused, true, 'off: paused while hidden');
+  hide(false);
+  assert.equal(FakeAudio.last.paused, false, 'resumed on return');
+  P.set({ on: true, volume: 40, background: true, ids: M.BUNDLED_IDS, current: A });
+  hide(true);
+  assert.equal(FakeAudio.last.paused, false, 'on: keeps playing while hidden');
+  FakeAudio.last.fire('ended');
+  await settle();
+  if (P.state().loading) pending[nameOf(P.state().loading)]();
+  await settle();
+  assert.equal(FakeAudio.last.paused, false, 'the next track starts while hidden');
+  P.set({ on: true, volume: 40, background: false, ids: M.BUNDLED_IDS, current: A });
+  assert.equal(FakeAudio.last.paused, true, 'turned off while hidden: paused');
+  hide(false);
+  assert.equal(FakeAudio.last.paused, false, 'resumed on return');
+  // another window in front: the tab stays visible, the window loses focus
+  winFire('blur');
+  assert.equal(FakeAudio.last.paused, true, 'off: paused while another window is in front');
+  winFire('focus');
+  assert.equal(FakeAudio.last.paused, false, 'resumed on focus');
+  P.set({ on: true, volume: 40, background: true, ids: M.BUNDLED_IDS, current: A });
+  winFire('blur');
+  assert.equal(FakeAudio.last.paused, false, 'on: keeps playing behind another window');
+  winFire('focus');
+  off();
+  await settle();
 });

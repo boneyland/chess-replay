@@ -18,7 +18,9 @@
     token = 0, // the latest load; an older one that finishes late does nothing
     ctl = null, // aborts the latest load's download
     urlRevoke = null, // lets go of the playing track's Blob URL
-    hiddenPause = false,
+    awayPause = false, // paused because the page went into the background (away())
+    blurred = false, // the window lost focus to another
+    background = false, // the Play in background setting: music goes on while away()
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     names = {}, // the viewer's own tracks' names, by id
@@ -92,16 +94,34 @@
     audio.addEventListener('error', () => {
       if (!loading && playing && audio.getAttribute('src')) fail(playing, `${titleOf(playing)} couldn’t be played.`);
     });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        hiddenPause = on && !audio.paused;
-        if (hiddenPause) audio.pause();
-      } else if (hiddenPause) {
-        hiddenPause = false;
-        if (on) start();
-      }
+    document.addEventListener('visibilitychange', awayChanged);
+    // the window losing focus (another window in front, but also the address bar or a file picker): a hidden tab alone
+    // misses a window switched to over this one, which leaves the tab visible
+    window.addEventListener('blur', (e) => {
+      if (e.target !== window) return;
+      blurred = true;
+      awayChanged();
+    });
+    window.addEventListener('focus', (e) => {
+      if (e.target !== window) return;
+      blurred = false;
+      awayChanged();
     });
     return audio;
+  }
+  // the page out of the viewer's sight: its tab hidden, or its window not the one in front
+  const away = () => document.hidden || blurred;
+  // paused on going away unless Play in background is on; resumed on return
+  function awayChanged() {
+    if (away()) {
+      if (on && !background && !audio.paused) {
+        awayPause = true;
+        audio.pause();
+      }
+    } else if (awayPause) {
+      awayPause = false;
+      if (on) start();
+    }
   }
 
   // the element through a gain node, once; where that can't be done, its own volume
@@ -165,8 +185,8 @@
     if (on && playing) start();
   }
   function start() {
-    if (document.hidden) {
-      hiddenPause = true;
+    if (away() && !background) {
+      awayPause = true;
       return;
     }
     const c = route();
@@ -311,7 +331,7 @@
     emit();
   }
 
-  // the settings: { on, volume (0–100), ids (the playlist in order, MusicCore.order), current (the last playing) }
+  // the settings: { on, volume (0–100), background (play while away()), ids (the playlist in order, MusicCore.order), current (the last playing) }
   let idsKey = '';
   function set(o) {
     const prevIds = ids;
@@ -324,6 +344,9 @@
     idsKey = key;
     vol = Math.max(0, Math.min(1, (o.volume == null ? 70 : o.volume) / 100));
     applyGain(levelOf(playing) !== levelBefore);
+    background = !!o.background;
+    // turned off while away (changed in another window): paused as if the page had just gone
+    if (!background && audio) awayChanged();
     if (!o.on) {
       const was = on;
       on = false;
