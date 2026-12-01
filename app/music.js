@@ -18,9 +18,10 @@
     token = 0, // the latest load; an older one that finishes late does nothing
     ctl = null, // aborts the latest load's download
     urlRevoke = null, // lets go of the playing track's Blob URL
-    awayPause = false, // paused because the page went into the background (away())
+    awayPause = false, // paused because the page went into the background (away()) or was muted (held())
     blurred = false, // the window lost focus to another
     background = false, // the Play in background setting: music goes on while away()
+    muted = false, // the speaker button's mute, over the move sounds and the music: paused, not stopped
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     names = {}, // the viewer's own tracks' names, by id
@@ -35,9 +36,11 @@
   const kept = {};
 
   const state = () => ({ playing, loading, waiting, error, progress });
-  // what the audio element is doing, for the live tests: { paused, blob (its source is a Blob URL), volume }
+  // what the audio element is doing, for the live tests: { paused, time (seconds into the track), blob (its source is a
+  // Blob URL), volume }
   const sounding = () => ({
     paused: !audio || audio.paused,
+    time: audio ? audio.currentTime : null,
     blob: !!audio && /^blob:/.test(audio.getAttribute('src') || ''),
     volume: audio ? applied : null,
     // the playing track's loudness correction, in dB
@@ -111,10 +114,12 @@
   }
   // the page out of the viewer's sight: its tab hidden, or its window not the one in front
   const away = () => document.hidden || blurred;
-  // paused on going away unless Play in background is on; resumed on return
+  // held where it is: muted, or away with Play in background off
+  const held = () => muted || (away() && !background);
+  // paused on going away (unless Play in background is on) or on mute; resumed on return or unmute
   function awayChanged() {
-    if (away()) {
-      if (on && !background && !audio.paused) {
+    if (held()) {
+      if (on && !audio.paused) {
         awayPause = true;
         audio.pause();
       }
@@ -185,7 +190,7 @@
     if (on && playing) start();
   }
   function start() {
-    if (away() && !background) {
+    if (held()) {
       awayPause = true;
       return;
     }
@@ -331,7 +336,7 @@
     emit();
   }
 
-  // the settings: { on, volume (0–100), background (play while away()), ids (the playlist in order, MusicCore.order), current (the last playing) }
+  // the settings: { on, volume (0–100), background (play while away()), muted (paused where it is), ids (the playlist in order, MusicCore.order), current (the last playing) }
   let idsKey = '';
   function set(o) {
     const prevIds = ids;
@@ -345,8 +350,10 @@
     vol = Math.max(0, Math.min(1, (o.volume == null ? 70 : o.volume) / 100));
     applyGain(levelOf(playing) !== levelBefore);
     background = !!o.background;
-    // turned off while away (changed in another window): paused as if the page had just gone
-    if (!background && audio) awayChanged();
+    muted = !!o.muted;
+    // muted or unmuted, or Play in background turned off while away (changed in another window): paused as if the page
+    // had just gone, or resumed
+    if (audio) awayChanged();
     if (!o.on) {
       const was = on;
       on = false;

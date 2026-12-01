@@ -711,6 +711,14 @@ function CommentarySettings({ t, setTweak, files, sources, queenSays }) {
 function SoundSettings({ t, setTweak, soundSet, soundVolume, music }) {
   return (
     <>
+      {t.mute && (
+        <div className="twk-note" role="status">
+          Muted by the speaker button: move sounds and music stay silent until you unmute.{' '}
+          <button type="button" className="twk-btn secondary" onClick={() => setTweak('mute', false)}>
+            Unmute
+          </button>
+        </div>
+      )}
       <TweakSection label="Sound effects">
         <TweakToggle
           id="tw-sound"

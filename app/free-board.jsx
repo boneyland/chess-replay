@@ -922,7 +922,7 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
   React.useEffect(() => {
     const p = prevStep.current;
     prevStep.current = stepKey;
-    if (stepKey && stepKey !== p && tw.sound !== false)
+    if (stepKey && stepKey !== p && tw.sound !== false && !tw.mute)
       sfxPlayer.play(tw.soundSet, window.Sfx.kinds(steps[upto].san), tw.soundVolume);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a sound only when the step shown changes; the sound settings are read as they are then
   }, [stepKey]);
