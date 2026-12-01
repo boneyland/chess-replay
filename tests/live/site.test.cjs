@@ -952,6 +952,18 @@ for (const name of BROWSERS)
             ),
             'kept in chess-music-1',
           );
+          // the speaker mutes the music too: paused where it is, Settings says so, and unmuted it goes on from there
+          await p.getByRole('button', { name: 'Mute sounds and music' }).click();
+          await p.waitForFunction(() => window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
+          await p.getByText('Muted by the speaker button').waitFor({ timeout: 5000 });
+          const at = await p.evaluate(() => window.MusicPlayer.sounding().time);
+          await p.waitForTimeout(500);
+          assert.equal(await p.evaluate(() => window.MusicPlayer.sounding().time), at, 'held where it was');
+          assert.equal((await player()).playing, 'b:goldberg-29', 'still the same track');
+          await p.getByRole('button', { name: 'Unmute', exact: true }).click();
+          await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
+          assert.ok((await p.evaluate(() => window.MusicPlayer.sounding().time)) >= at, 'went on from there');
+          assert.equal(await p.getByRole('button', { name: 'Mute sounds and music' }).count(), 1);
           // Next three times at once: only the last choice plays, whatever finishes downloading first
           const next = p.getByRole('button', { name: 'Next', exact: true });
           await next.click();

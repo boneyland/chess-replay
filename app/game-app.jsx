@@ -1286,8 +1286,8 @@ function GameApp() {
       setPanel={setPanel}
       refs={{ newRef, newBtn, menuBtn, dockRef }}
       fullscreen={fullscreen}
-      sound={t.sound !== false}
-      setSound={(v) => setTweak('sound', v)}
+      sound={!t.mute}
+      setSound={(v) => setTweak('mute', !v)}
     />
   );
   return (
@@ -1308,7 +1308,7 @@ function GameApp() {
           }
           menu={
             <React.Fragment>
-              {!(phone && short) && <SoundButton on={t.sound !== false} onChange={(v) => setTweak('sound', v)} />}
+              {!(phone && short) && <SoundButton on={!t.mute} onChange={(v) => setTweak('mute', !v)} />}
               {fsOnBar && (
                 <button
                   type="button"

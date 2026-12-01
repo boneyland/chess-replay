@@ -47,13 +47,14 @@ function useMusic(t, setTweak) {
       on: !!t.music,
       volume: t.musicVolume,
       background: !!t.musicBackground,
+      muted: !!t.mute,
       ids: order,
       current: t.musicTrack,
       names,
       levels,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- order stands for itself by orderKey; musicTrack is read only to start, and changes as each track plays
-  }, [ready, t.music, t.musicVolume, t.musicBackground, orderKey, names, levels]);
+  }, [ready, t.music, t.musicVolume, t.musicBackground, t.mute, orderKey, names, levels]);
   // each of the viewer's files not yet measured is measured, one at a time, the library read again after each; one
   // whose measuring couldn't start isn't tried again until the next visit
   const measuring = React.useRef(new Set()),

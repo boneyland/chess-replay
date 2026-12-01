@@ -5,7 +5,7 @@ const sfxPlayer = window.Sfx.createPlayer(window.Sfx.fetchSound);
 // Silent while exporting (the export steps through the player) and when a new game loads. A seek into the middle of
 // a move sounds when the board is still again (Sfx.hold).
 function useMoveSounds(M, T, S, tw, playing, vline) {
-  const on = tw.sound !== false && !tw.exporting;
+  const on = tw.sound !== false && !tw.mute && !tw.exporting;
   const ply = window.Sfx.landed(T, S);
   const flight = window.Sfx.flying(T, S, ply);
   const step = vline && vline.upto >= 0 ? vline.moves[vline.upto] : null;
@@ -32,9 +32,10 @@ function useMoveSounds(M, T, S, tw, playing, vline) {
   }, [M, ply, flight, lineKey]);
 }
 
-// the speaker in the transport bar (in the folded menu when the bar is in the sidebar): move sounds on or off
+// the speaker in the transport bar (in the folded menu when the bar is in the sidebar): mutes the move sounds and the
+// music at once (the mute setting), leaving Settings › Sound's own toggles as they are
 function SoundButton({ on, onChange, className = 'pbtn' }) {
-  const label = on ? 'Mute move sounds' : 'Turn move sounds on';
+  const label = on ? 'Mute sounds and music' : 'Unmute sounds and music';
   return (
     <button
       type="button"
