@@ -118,6 +118,26 @@ function useMusic(t, setTweak) {
   };
 }
 
+// a Material-style determinate circular progress ring (0–1), drawn from the top clockwise, left of the loading track's
+// title
+function MusicRing({ fraction }) {
+  const r = 6.5,
+    len = 2 * Math.PI * r;
+  return (
+    <svg className="twk-music-ring" viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+      <circle className="twk-music-ring-track" cx="9" cy="9" r={r} />
+      <circle
+        className="twk-music-ring-arc"
+        cx="9"
+        cy="9"
+        r={r}
+        strokeDasharray={len}
+        strokeDashoffset={len * (1 - fraction)}
+      />
+    </svg>
+  );
+}
+
 // Settings › Sound's Music group: on/off, its volume, the tracks with a tick each for the playlist, the viewer's files
 // (added here, removed after a confirmation), Previous and Next, and the credits
 function MusicSettings({ t, setTweak, music }) {
@@ -128,18 +148,19 @@ function MusicSettings({ t, setTweak, music }) {
   const now = state.loading || state.playing;
   const titleOf = (id) => (tracks.find((x) => x.id === id) || {}).title || '';
   const MB = (n) => `${Math.round(n / 1e6)}\u00a0MB`;
-  // announced: what's loading (once), and the wait for a click; the download's MB count updates beside it unannounced
-  const status = !t.music
-    ? ''
-    : state.loading
+  // announced: what's loading (once), to screen readers only (the track's own row shows it), and the wait for a click
+  const loadingSay =
+    t.music && state.loading
       ? state.progress
         ? `Downloading ${titleOf(state.loading)}…`
         : `Loading ${titleOf(state.loading)}…`
-      : state.waiting
-        ? 'Music starts when you next click or press a key on the page.'
-        : '';
-  const howFar =
-    t.music && state.loading && state.progress ? `${MB(state.progress.got)} of ${MB(state.progress.total)}` : '';
+      : '';
+  const status =
+    t.music && !state.loading && state.waiting ? 'Music starts when you next click or press a key on the page.' : '';
+  // the loading track's row: a ring for how far, and "Downloading · 6 of 18 MB" or "Loading…" in place of its details
+  const p = state.progress;
+  const fraction = p && p.total ? Math.min(1, p.got / p.total) : 0;
+  const loadLine = p ? `Downloading · ${MB(p.got)} of ${MB(p.total)}` : 'Loading…';
   return (
     <TweakSection label="Music">
       <TweakToggle id="tw-music" label="Play music" value={!!t.music} onChange={(v) => setTweak('music', v)} />
@@ -173,17 +194,25 @@ function MusicSettings({ t, setTweak, music }) {
                 title={`Play ${x.title}`}
               >
                 <span className="twk-music-name">
-                  {current && (
-                    <span className="twk-music-now" aria-hidden="true">
-                      ▶{' '}
-                    </span>
+                  {current && state.loading ? (
+                    <MusicRing fraction={fraction} />
+                  ) : (
+                    current && (
+                      <span className="twk-music-now" aria-hidden="true">
+                        ▶{' '}
+                      </span>
+                    )
                   )}
                   {x.title}
                 </span>
-                <small>
-                  {x.sub}
-                  {x.duration ? ` · ${C.formatTime(x.duration)}` : ''}
-                </small>
+                {current && state.loading ? (
+                  <small className="twk-music-far">{loadLine}</small>
+                ) : (
+                  <small>
+                    {x.sub}
+                    {x.duration ? ` · ${C.formatTime(x.duration)}` : ''}
+                  </small>
+                )}
               </button>
               {x.own &&
                 (confirm === x.id ? (
@@ -248,11 +277,11 @@ function MusicSettings({ t, setTweak, music }) {
         onClick={() => fileRef.current && fileRef.current.click()}
       />
       <div className="twk-note" role="status">
+        {loadingSay && <div className="sr-only">{loadingSay}</div>}
         {[...new Set([status, state.error, ...notes].filter(Boolean))].map((m) => (
           <div key={m}>{m}</div>
         ))}
       </div>
-      {howFar && <div className="twk-note twk-music-far">{howFar}</div>}
       <div className="twk-note">
         {music.supported
           ? 'Your files stay in this browser and are never uploaded; the browser may clear them if it runs short of space. Up to 50\u00a0MB each. '
