@@ -197,22 +197,26 @@
       } catch (e) {
         track = null;
       }
+      // a decoding error partway (a bad frame) falls through to the whole-file decoder, then to null: kept as no measure,
+      // so the file isn't decoded again on every visit
       if (track) {
-        let m = null,
-          planes = null,
-          k = 0;
-        for await (const smp of new MB.AudioSampleSink(track).samples()) {
-          const n = smp.numberOfFrames,
-            ch = smp.numberOfChannels;
-          if (!m) m = L.meter(smp.sampleRate, ch);
-          if (!planes || planes[0].length !== n) planes = Array.from({ length: ch }, () => new Float32Array(n));
-          for (let c = 0; c < ch; c++) smp.copyTo(planes[c], { planeIndex: c, format: 'f32-planar' });
-          smp.close();
-          m.push(planes);
-          // a moment for the page every so often: a long file is thousands of chunks
-          if (++k % 200 === 0) await yieldNow();
-        }
-        return m ? { ...m.result(), from: 'measured' } : null;
+        try {
+          let m = null,
+            planes = null,
+            k = 0;
+          for await (const smp of new MB.AudioSampleSink(track).samples()) {
+            const n = smp.numberOfFrames,
+              ch = smp.numberOfChannels;
+            if (!m) m = L.meter(smp.sampleRate, ch);
+            if (!planes || planes[0].length !== n) planes = Array.from({ length: ch }, () => new Float32Array(n));
+            for (let c = 0; c < ch; c++) smp.copyTo(planes[c], { planeIndex: c, format: 'f32-planar' });
+            smp.close();
+            m.push(planes);
+            // a moment for the page every so often: a long file is thousands of chunks
+            if (++k % 200 === 0) await yieldNow();
+          }
+          return m ? { ...m.result(), from: 'measured' } : null;
+        } catch (e) {}
       }
     } finally {
       input.dispose();
