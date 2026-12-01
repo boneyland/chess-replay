@@ -21,12 +21,19 @@ function useTweaks(defaults, carry) {
       return defaults;
     }
   });
-  // val, or a function of the setting's latest value (for a change built after an await, so two at once both land)
+  // val, or a function of the setting's latest value (for a change built after an await, so two at once both land).
+  // Only this key is written over what's stored: another tab's newer settings (the music moving on in a background tab
+  // writes musicTrack) stay as that tab left them
   const setTweak = React.useCallback((key, val) => {
     setValues((prev) => {
       const next = { ...prev, [key]: typeof val === 'function' ? val(prev[key]) : val };
       try {
-        localStorage.setItem(TWEAK_STORE, JSON.stringify(next));
+        let stored = null;
+        try {
+          stored = JSON.parse(localStorage.getItem(TWEAK_STORE) || 'null');
+        } catch (e) {}
+        const keep = stored && typeof stored === 'object' ? stored : {};
+        localStorage.setItem(TWEAK_STORE, JSON.stringify({ ...next, ...keep, [key]: next[key] }));
       } catch (e) {}
       return next;
     });
