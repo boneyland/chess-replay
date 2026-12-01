@@ -240,6 +240,17 @@ test('a track the browser could not keep plays from the downloaded bytes', async
   off();
 });
 
+test('a track just downloaded and kept plays from the downloaded bytes, not read back from the cache', async () => {
+  P.set({ on: true, volume: 40, ids: [A], current: A });
+  await settle();
+  pending[nameOf(A)]({ kept: true, bodies: [new Uint8Array(4)] });
+  await settle();
+  assert.equal(P.state().playing, A);
+  assert.equal(P.sounding().blob, true);
+  assert.notEqual(FakeAudio.last.getAttribute('src'), 'blob:' + nameOf(A), 'not the kept copy’s Blob URL');
+  off();
+});
+
 test('a new load clears the progress of the download it replaced', async () => {
   P.set({ on: true, volume: 40, ids: M.BUNDLED_IDS, current: C });
   await settle();

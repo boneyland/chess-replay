@@ -258,7 +258,9 @@
               }
             },
           });
-          if (!r.kept) bodies = r.bodies;
+          // the checked bytes play as they are, kept or not: WebKit's audio element sometimes failed a Blob read back
+          // from the cache just after it was put (a media error, so the player skipped the track)
+          bodies = r.bodies;
         }
         if (my !== token) return;
         if (bodies) {
