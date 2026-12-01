@@ -707,53 +707,60 @@ function CommentarySettings({ t, setTweak, files, sources, queenSays }) {
   );
 }
 
-// Settings › Sound: the move sounds, each change played once
+// Settings › Sound: the Sound effects group (the move sounds, each change played once), then Music
 function SoundSettings({ t, setTweak, soundSet, soundVolume, music }) {
   return (
     <>
-      <TweakToggle id="tw-sound" label="Move sounds" value={t.sound !== false} onChange={(v) => setTweak('sound', v)} />
-      <TweakSelect
-        id="tw-sset"
-        label="Sound set"
-        value={soundSet}
-        options={window.Sfx.SETS}
-        onChange={(v) => {
-          setTweak('soundSet', v);
-          sfxPlayer.play(v, ['move'], soundVolume);
-        }}
-      />
-      <TweakSlider
-        id="tw-vol"
-        label="Volume"
-        value={soundVolume}
-        min={0}
-        max={100}
-        step={5}
-        unit="%"
-        onChange={(v) => {
-          setTweak('soundVolume', v);
-          sfxPlayer.play(soundSet, ['move'], v);
-        }}
-      />
-      <div className="twk-note">
-        The Lichess sets are from{' '}
-        <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">
-          Lichess’s source
-        </a>
-        , unchanged: lisp by{' '}
-        <a href="https://lichess.org/@/EdinburghCollective" target="_blank" rel="noopener">
-          EdinburghCollective
-        </a>{' '}
-        under{' '}
-        <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">
-          CC BY-NC-SA 4.0
-        </a>{' '}
-        (non-commercial: a video exported with it may not be used commercially), the others by{' '}
-        <a href="https://github.com/Enigmahack" target="_blank" rel="noopener">
-          Enigmahack
-        </a>{' '}
-        under the AGPL-3.0-or-later. Wood is made in your browser.
-      </div>
+      <TweakSection label="Sound effects">
+        <TweakToggle
+          id="tw-sound"
+          label="Move sounds"
+          value={t.sound !== false}
+          onChange={(v) => setTweak('sound', v)}
+        />
+        <TweakSelect
+          id="tw-sset"
+          label="Sound set"
+          value={soundSet}
+          options={window.Sfx.SETS}
+          onChange={(v) => {
+            setTweak('soundSet', v);
+            sfxPlayer.play(v, ['move'], soundVolume);
+          }}
+        />
+        <TweakSlider
+          id="tw-vol"
+          label="Volume"
+          value={soundVolume}
+          min={0}
+          max={100}
+          step={5}
+          unit="%"
+          onChange={(v) => {
+            setTweak('soundVolume', v);
+            sfxPlayer.play(soundSet, ['move'], v);
+          }}
+        />
+        <div className="twk-note">
+          The Lichess sets are from{' '}
+          <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">
+            Lichess’s source
+          </a>
+          , unchanged: lisp by{' '}
+          <a href="https://lichess.org/@/EdinburghCollective" target="_blank" rel="noopener">
+            EdinburghCollective
+          </a>{' '}
+          under{' '}
+          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">
+            CC BY-NC-SA 4.0
+          </a>{' '}
+          (non-commercial: a video exported with it may not be used commercially), the others by{' '}
+          <a href="https://github.com/Enigmahack" target="_blank" rel="noopener">
+            Enigmahack
+          </a>{' '}
+          under the AGPL-3.0-or-later. Wood is made in your browser.
+        </div>
+      </TweakSection>
       <MusicSettings t={t} setTweak={setTweak} music={music} />
     </>
   );
