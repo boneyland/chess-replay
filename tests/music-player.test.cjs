@@ -391,3 +391,39 @@ test('a hidden tab or unfocused window pauses the music unless Play in backgroun
   off();
   await settle();
 });
+
+test("an earlier track's refused play() leaves the track loaded since alone", async () => {
+  // the one element, made by an earlier test
+  const el = FakeAudio.last,
+    play = FakeAudio.prototype.play,
+    load = (id) => pending[nameOf(id)] && pending[nameOf(id)]();
+  for (const name of ['NotAllowedError', 'NotSupportedError']) {
+    // A's play() settles only once B has been loaded and is playing
+    let refuse;
+    el.play = function () {
+      el.play = play;
+      this.paused = false;
+      return new Promise((_, rej) => (refuse = () => rej(Object.assign(new Error('x'), { name }))));
+    };
+    P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
+    await settle();
+    load(A);
+    await settle();
+    assert.equal(P.state().playing, A, name);
+    assert.ok(refuse, `${name}: A was played`);
+    P.next();
+    await settle();
+    load(B);
+    await settle();
+    assert.equal(P.state().playing, B, name);
+    starts.length = 0;
+    refuse();
+    await settle();
+    assert.equal(P.state().playing, B, `${name}: still B`);
+    assert.equal(P.state().waiting, false, `${name}: not waiting for a click`);
+    assert.equal(P.state().error, '', `${name}: no error`);
+    assert.deepEqual(starts, [], `${name}: nothing else loaded`);
+    off();
+    await settle();
+  }
+});

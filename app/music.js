@@ -218,6 +218,8 @@
           }
         }),
       (e) => {
+        // a refusal of an earlier load's play() says nothing about the track loaded since
+        if (my !== token) return;
         if (e && e.name === 'NotAllowedError') wait();
         else if (e && e.name !== 'AbortError' && playing && !loading)
           fail(playing, `${titleOf(playing)} couldn’t be played.`);
@@ -351,8 +353,8 @@
     applyGain(levelOf(playing) !== levelBefore);
     background = !!o.background;
     muted = !!o.muted;
-    // muted or unmuted, or Play in background turned off while away (changed in another window): paused as if the page
-    // had just gone, or resumed
+    // muted or unmuted, or Play in background changed while the page is away: paused as if the page had just gone, or
+    // resumed. Settings aren't shared live between tabs: a change made in another tab reaches this one on its next load
     if (audio) awayChanged();
     if (!o.on) {
       const was = on;
