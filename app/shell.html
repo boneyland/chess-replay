@@ -487,7 +487,9 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .twk-group, .twk-lead { display: flex; flex-direction: column; gap: 10px; }
 .twk-flow > * + .twk-group { padding-top: 10px; }
 .twk-sect { font: 600 0.875rem/1.3 var(--sans); letter-spacing: 0.005em; color: var(--accent); }
-.twk-music-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+/* overflow: hidden keeps the list whole in one column of the two-column Settings: Firefox left some rows' lines
+   unpainted after a height change in the first column moved the columns' balance (2026-12-01) */
+.twk-music-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
 .twk-music-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; border-radius: 4px; }
 .twk-music-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .twk-music-tick { flex: none; width: 18px; height: 18px; margin: 0 0 0 4px; accent-color: var(--accent); cursor: pointer; }
