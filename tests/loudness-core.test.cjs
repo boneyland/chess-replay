@@ -32,6 +32,18 @@ test('the same at 44.1 kHz, and pushed in odd-sized chunks', () => {
   near(measure(44100, [s, s], 1153).lufs, -20.0, 0.05);
 });
 
+test('channel weights follow libebur128: quad L R Ls Rs, 5.0 L R C Ls Rs, 5.1 L R C LFE Ls Rs', () => {
+  const ws = (n) => Array.from({ length: n }, (_, c) => L.channelWeight(c, n));
+  assert.deepEqual(ws(2), [1, 1]);
+  assert.deepEqual(ws(4), [1, 1, 1.41, 1.41]);
+  assert.deepEqual(ws(5), [1, 1, 1, 1.41, 1.41]);
+  assert.deepEqual(ws(6), [1, 1, 1, 0, 1.41, 1.41]);
+  const s = sine(48000, 5, 0.1),
+    z = new Float32Array(s.length);
+  // the same sine in either surround of a 5.0 file reads the same
+  near(measure(48000, [z, z, z, s, z]).lufs, measure(48000, [z, z, z, z, s]).lufs, 0.01, '5.0 surrounds');
+});
+
 // 4 s of sine is 37 whole 400 ms blocks; the three blocks across its end hold 3/4, 1/2 and 1/4 of its energy, which
 // pass both gates (as BS.1770 has it): 38.5/40 of the sine's mean square
 const ENDED = -23.01 + 10 * Math.log10(38.5 / 40);

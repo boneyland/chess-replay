@@ -27,8 +27,10 @@
     const high = { a1: (2 * (K * K - 1)) / a0, a2: (1 - K / Q2 + K * K) / a0 };
     return [shelf, high];
   }
-  // a channel's weight by its place in the usual order (L R C LFE Ls Rs): the LFE isn't counted, the surrounds count more
-  const channelWeight = (c, n) => (n < 4 ? 1 : c === 3 ? 0 : c >= 4 ? 1.41 : 1);
+  // a channel's weight by its place, in libebur128's default orders: 4 channels L R Ls Rs, 5 L R C Ls Rs, 6 or more
+  // L R C LFE Ls Rs …; the LFE isn't counted, the surrounds count more
+  const channelWeight = (c, n) =>
+    n < 4 ? 1 : n === 4 ? (c >= 2 ? 1.41 : 1) : n === 5 ? (c >= 3 ? 1.41 : 1) : c === 3 ? 0 : c >= 4 ? 1.41 : 1;
   const toLufs = (ms) => -0.691 + 10 * Math.log10(ms);
 
   // meter(rate, channels): push(planes) with one Float32Array per channel (any length, any number of times), then
@@ -128,5 +130,5 @@
     return null;
   }
 
-  window.LoudnessCore = { TARGET, CEILING, MAX_BOOST, kWeights, meter, gainDb, gainOf, fromTags };
+  window.LoudnessCore = { TARGET, CEILING, MAX_BOOST, kWeights, channelWeight, meter, gainDb, gainOf, fromTags };
 })();
