@@ -7,6 +7,7 @@
 **Settings › Sound › Music**, under the **Sound effects** group (Move sounds, Sound set, Volume; `MusicSettings`, `app/music.jsx`):
 
 - **Play music** (off by default, `music: false`) and **Music volume** (70%, `musicVolume`), separate from the move sounds' toggle and volume. The volume is a Web Audio gain the audio element plays through (iPhone and iPad Safari ignore an element's own `volume`); where Web Audio is missing, the element's volume. A context the browser holds suspended pauses the track until the next click or key, as a refused `play()` does.
+- **Play in background** (off by default, `musicBackground: false`): music carries on while the page is away: its tab hidden (another tab, a minimised window) or its window not focused (another window in front, the address bar, a file picker; window `blur`, as a window over this one leaves the tab visible). Off, it pauses there and resumes on return; turned off while away, it pauses as if the page had just gone.
 - **The tracks**: the five bundled ones, then the viewer's own files (oldest first, "Your file" and the length under each). Each has a tick for the playlist; the ticked tracks play in the list's order and loop, and a single ticked track loops alone. Unticking the last ticked track does nothing. Clicking a title plays it (ticking it, and turning music on if it was off); clicking the one downloading or playing leaves it be (Previous or Next round a one-track playlist starts it again). The playing track is marked ▶ (`aria-current`).
 - **Previous** and **Next**, while music is on.
 - **Add your music**: a file picker for `audio/*`, several at once. A file over 50 MB, or one the browser can't play (no length within 10 s), is left out with a message naming it; the rest are added ticked. Your own tracks have a × that asks first, under the track: "Remove from this browser?" with Remove and Keep.
@@ -18,7 +19,7 @@ Where IndexedDB is unavailable (some private windows) Add your music is disabled
 
 ## Where it plays
 
-On the replay (playing or paused), the free board, Edit position and games (Play vs human, Play vs computer). It carries on across a view switch or a loaded game: `useMusic` runs in `GameApp`, above every view, and drives one `MusicPlayer` (`app/music.js`), a single audio element outside React. It pauses while the tab is hidden and resumes on return. It never goes into an export (MP4, WebM or WebP), doesn't duck under move sounds, and has no dock control.
+On the replay (playing or paused), the free board, Edit position and games (Play vs human, Play vs computer). It carries on across a view switch or a loaded game: `useMusic` runs in `GameApp`, above every view, and drives one `MusicPlayer` (`app/music.js`), a single audio element outside React. It pauses while the tab is hidden or the window isn't focused and resumes on return, unless **Play in background** is on. It never goes into an export (MP4, WebM or WebP), doesn't duck under move sounds, and has no dock control.
 
 After a reload with music on, it starts at once where the browser allows it (Chromium does for a site the viewer has clicked on), else on the page's next click or key, which isn't held back (the click still does what it was for). A stored `musicTrack` (the last playing) is where it starts.
 
