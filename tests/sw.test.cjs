@@ -10,6 +10,8 @@ loadUnit('chess-core.js');
 loadUnit('board-core.js');
 loadUnit('edit-core.js');
 loadUnit('vision-core.js');
+loadUnit('music-core.js');
+const MUSIC = window.MusicCore.CACHE;
 // the board reader's cache name, from its one home (build.cjs gives sw.js the same), and the one before it
 const VISION = window.VisionCore.CACHE,
   OLD_VISION = VISION.replace(/\d+$/, (n) => n - 1);
@@ -164,6 +166,41 @@ test('activate deletes a board reader kept under an older name, and keeps the cu
   for (const n of [OLD_VISION, VISION, 'stockfish-full-19', 'chess-replay-old']) sw.store(n);
   await sw.activate();
   assert.deepEqual(Object.keys(sw.stores).sort(), [VISION, 'stockfish-full-19'].sort());
+});
+
+const TRACK = 'https://site.test/music/goldberg-29.mp3';
+
+test(`a music/ track kept in ${MUSIC} is answered from it`, async () => {
+  const sw = load();
+  sw.store(MUSIC).set(TRACK, new Response('kept', { status: 200 }));
+  const r = await sw.fetchEvent(TRACK);
+  assert.equal(await r.text(), 'kept');
+  assert.deepEqual(sw.fetched, []);
+});
+
+test('a music/ track not kept comes from the network and is put in no cache', async () => {
+  const sw = load();
+  const r = await sw.fetchEvent(TRACK);
+  assert.equal(await r.text(), 'from network');
+  assert.deepEqual(sw.fetched, [TRACK]);
+  await Promise.all(sw.held);
+  assert.deepEqual(sw.puts, []);
+});
+
+test('activate and a visit to the page leave the kept music alone', async () => {
+  const sw = load({ windows: [] });
+  for (const n of [MUSIC, 'chess-replay-old']) sw.store(n);
+  await sw.activate();
+  assert.ok(MUSIC in sw.stores);
+});
+
+test('activate deletes music kept under an older name, and keeps the current and a newer one', async () => {
+  const sw = load();
+  const OLD = MUSIC.replace(/\d+$/, (n) => n - 1),
+    NEWER = MUSIC.replace(/\d+$/, (n) => +n + 1);
+  for (const n of [OLD, MUSIC, NEWER]) sw.store(n);
+  await sw.activate();
+  assert.deepEqual(Object.keys(sw.stores).sort(), [MUSIC, NEWER].sort());
 });
 
 // a newer worker that bumped the name and failed to install leaves its 56 MB download: an older worker keeps it

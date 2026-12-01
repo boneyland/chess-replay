@@ -348,8 +348,9 @@ function GameSettings({ M, files, board, status, err, go, commit, commentary }) 
             source on GitHub
           </a>
           . Some parts aren’t covered by the GPL: the piece sets other than Cburnett have their own licences, some of
-          them non-commercial (see View › Pieces), and so do the lisp move sounds (see the Sound tab) and the board
-          reader’s model (Position from image, <code>vision/</code>),{' '}
+          them non-commercial (see View › Pieces), and so do the lisp move sounds and the five music recordings (see the
+          Sound tab; the Cello Suite’s is non-commercial) and the board reader’s model (Position from image,{' '}
+          <code>vision/</code>),{' '}
           <a href="https://github.com/JSeytre/chessqueries" target="_blank" rel="noopener">
             ChessQueries
           </a>
@@ -707,7 +708,7 @@ function CommentarySettings({ t, setTweak, files, sources, queenSays }) {
 }
 
 // Settings › Sound: the move sounds, each change played once
-function SoundSettings({ t, setTweak, soundSet, soundVolume }) {
+function SoundSettings({ t, setTweak, soundSet, soundVolume, music }) {
   return (
     <>
       <TweakToggle id="tw-sound" label="Move sounds" value={t.sound !== false} onChange={(v) => setTweak('sound', v)} />
@@ -753,6 +754,7 @@ function SoundSettings({ t, setTweak, soundSet, soundVolume }) {
         </a>{' '}
         under the AGPL-3.0-or-later. Wood is made in your browser.
       </div>
+      <MusicSettings t={t} setTweak={setTweak} music={music} />
     </>
   );
 }

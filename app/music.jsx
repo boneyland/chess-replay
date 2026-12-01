@@ -1,0 +1,281 @@
+// Background music in the page: useMusic (in GameApp, above every view, so a view switch doesn't touch it) drives the
+// one MusicPlayer from the settings and the viewer's library; MusicSettings is Settings › Sound's Music group
+// (docs/spec/music.md)
+
+// the library (bundled tracks, then the viewer's own, oldest first), the player's state and the viewer's actions
+function useMusic(t, setTweak) {
+  const C = window.MusicCore;
+  const [own, setOwn] = React.useState([]);
+  const [ready, setReady] = React.useState(false);
+  const [state, setState] = React.useState(() => window.MusicPlayer.state());
+  const [notes, setNotes] = React.useState([]);
+  const reload = React.useCallback(
+    () =>
+      window.MusicLibrary.list()
+        .catch(() => [])
+        .then((rows) => {
+          setOwn(rows);
+          setReady(true);
+          return rows;
+        }),
+    [],
+  );
+  React.useEffect(() => {
+    reload();
+  }, [reload]);
+  React.useEffect(() => window.MusicPlayer.subscribe(setState), []);
+  React.useEffect(() => window.MusicPlayer.onTrack((id) => setTweak('musicTrack', id)), [setTweak]);
+
+  const tracks = React.useMemo(
+    () => [
+      ...C.FILES.map((f) => ({ id: f.id, title: f.title, sub: f.performer, duration: f.duration, own: false })),
+      ...own.map((r) => ({ id: r.id, title: r.name, sub: 'Your file', duration: r.duration, own: true })),
+    ],
+    [C, own],
+  );
+  const ids = React.useMemo(() => tracks.map((x) => x.id), [tracks]);
+  const order = React.useMemo(() => C.order(t.musicPlaylist, ids), [C, t.musicPlaylist, ids]);
+  const orderKey = order.join('\n');
+  // the viewer's tracks' names, so the player's messages name them, and their loudness, so they play as loud as the rest
+  const names = React.useMemo(() => Object.fromEntries(own.map((r) => [r.id, r.name])), [own]);
+  const levels = React.useMemo(() => Object.fromEntries(own.map((r) => [r.id, r.loud || null])), [own]);
+  // the player hears the settings once the library is read, so a playlist of the viewer's files doesn't start a bundled
+  // track first
+  React.useEffect(() => {
+    if (!ready) return;
+    window.MusicPlayer.set({ on: !!t.music, volume: t.musicVolume, ids: order, current: t.musicTrack, names, levels });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- order stands for itself by orderKey; musicTrack is read only to start, and changes as each track plays
+  }, [ready, t.music, t.musicVolume, orderKey, names, levels]);
+  // each of the viewer's files not yet measured is measured, one at a time, the library read again after each; one
+  // whose measuring couldn't start isn't tried again until the next visit
+  const measuring = React.useRef(new Set()),
+    queue = React.useRef(Promise.resolve());
+  React.useEffect(() => {
+    const todo = own.filter((r) => r.loud === undefined && !measuring.current.has(r.id));
+    if (!todo.length) return;
+    for (const r of todo) {
+      measuring.current.add(r.id);
+      queue.current = queue.current.then(async () => {
+        const loud = await window.MusicLibrary.measure(r.id).catch(() => undefined);
+        if (loud !== undefined) await reload();
+      });
+    }
+  }, [own, reload]);
+
+  // the latest settings and ids, for the actions that finish after an await
+  const latest = React.useRef(null);
+  latest.current = { t, ids };
+  const toggle = (id, on) => setTweak('musicPlaylist', (p) => C.toggle(p, ids, id, on));
+  const play = (id) => {
+    if (!order.includes(id)) toggle(id, true);
+    if (!t.music) {
+      setTweak('musicTrack', id);
+      setTweak('music', true);
+    } else window.MusicPlayer.play(id);
+  };
+  // adds run one after another: each ticks its files in a playlist built from the library as the one before left it
+  const adding = React.useRef(Promise.resolve());
+  const add = (files) => (adding.current = adding.current.then(() => addNow(files)).catch(() => {}));
+  async function addNow(files) {
+    setNotes([]);
+    const { added, errors } = await window.MusicLibrary.add(files);
+    const rows = await reload();
+    // built from the playlist as it is when it's set, not as this add found it
+    if (added.length) {
+      const all = [...new Set([...latest.current.ids, ...rows.map((r) => r.id)])];
+      setTweak('musicPlaylist', (p) => {
+        for (const a of added) p = C.toggle(p, all, a.id, true);
+        return p;
+      });
+    }
+    setNotes(errors);
+  }
+  async function remove(id) {
+    setNotes([]);
+    try {
+      await window.MusicLibrary.remove(id);
+    } catch (e) {
+      // still there, so it stays ticked as it was
+      setNotes(['That file couldn’t be removed from this browser.']);
+      await reload();
+      return;
+    }
+    await reload();
+    setTweak('musicPlaylist', (p) => (p && p.includes(id) ? p.filter((x) => x !== id) : p));
+  }
+  return {
+    tracks,
+    order,
+    state,
+    notes,
+    supported: window.MusicLibrary.supported(),
+    add,
+    remove,
+    toggle,
+    play,
+    next: () => window.MusicPlayer.next(),
+    prev: () => window.MusicPlayer.prev(),
+  };
+}
+
+// Settings › Sound's Music group: on/off, its volume, the tracks with a tick each for the playlist, the viewer's files
+// (added here, removed after a confirmation), Previous and Next, and the credits
+function MusicSettings({ t, setTweak, music }) {
+  const C = window.MusicCore;
+  const [confirm, setConfirm] = React.useState(null);
+  const fileRef = React.useRef(null);
+  const { tracks, order, state, notes } = music;
+  const now = state.loading || state.playing;
+  const titleOf = (id) => (tracks.find((x) => x.id === id) || {}).title || '';
+  const MB = (n) => `${Math.round(n / 1e6)}\u00a0MB`;
+  // announced: what's loading (once), and the wait for a click; the download's MB count updates beside it unannounced
+  const status = !t.music
+    ? ''
+    : state.loading
+      ? state.progress
+        ? `Downloading ${titleOf(state.loading)}…`
+        : `Loading ${titleOf(state.loading)}…`
+      : state.waiting
+        ? 'Music starts when you next click or press a key on the page.'
+        : '';
+  const howFar =
+    t.music && state.loading && state.progress ? `${MB(state.progress.got)} of ${MB(state.progress.total)}` : '';
+  return (
+    <TweakSection label="Music">
+      <TweakToggle id="tw-music" label="Play music" value={!!t.music} onChange={(v) => setTweak('music', v)} />
+      <TweakSlider
+        id="tw-music-vol"
+        label="Music volume"
+        value={t.musicVolume}
+        min={0}
+        max={100}
+        step={5}
+        unit="%"
+        onChange={(v) => setTweak('musicVolume', v)}
+      />
+      <ul className="twk-music-list" aria-label="Tracks">
+        {tracks.map((x) => {
+          const ticked = order.includes(x.id),
+            current = t.music && now === x.id;
+          return (
+            <li key={x.id} className="twk-music-row" aria-current={current ? 'true' : undefined}>
+              <input
+                type="checkbox"
+                className="twk-music-tick"
+                checked={ticked}
+                aria-label={`In the playlist: ${x.title}`}
+                onChange={(e) => music.toggle(x.id, e.target.checked)}
+              />
+              <button
+                type="button"
+                className="twk-music-title"
+                onClick={() => music.play(x.id)}
+                title={`Play ${x.title}`}
+              >
+                <span className="twk-music-name">
+                  {current && (
+                    <span className="twk-music-now" aria-hidden="true">
+                      ▶{' '}
+                    </span>
+                  )}
+                  {x.title}
+                </span>
+                <small>
+                  {x.sub}
+                  {x.duration ? ` · ${C.formatTime(x.duration)}` : ''}
+                </small>
+              </button>
+              {x.own &&
+                (confirm === x.id ? (
+                  <span className="twk-music-confirm" role="group" aria-label={`Remove ${x.title}?`}>
+                    <span className="twk-music-ask">Remove from this browser?</span>
+                    <button
+                      type="button"
+                      className="twk-btn danger"
+                      onClick={() => {
+                        setConfirm(null);
+                        music.remove(x.id);
+                      }}
+                    >
+                      Remove
+                    </button>
+                    <button type="button" className="twk-btn secondary" onClick={() => setConfirm(null)}>
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="twk-music-x"
+                    aria-label={`Remove ${x.title}`}
+                    title={`Remove ${x.title}`}
+                    onClick={() => setConfirm(x.id)}
+                  >
+                    ×
+                  </button>
+                ))}
+            </li>
+          );
+        })}
+      </ul>
+      {t.music && (
+        <div className="twk-music-btns">
+          <button type="button" className="twk-btn secondary" onClick={music.prev}>
+            Previous
+          </button>
+          <button type="button" className="twk-btn secondary" onClick={music.next}>
+            Next
+          </button>
+        </div>
+      )}
+      <input
+        ref={fileRef}
+        id="music-files"
+        type="file"
+        accept="audio/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...e.target.files];
+          e.target.value = '';
+          if (files.length) music.add(files);
+        }}
+      />
+      <TweakButton
+        secondary
+        label="Add your music"
+        disabled={!music.supported}
+        onClick={() => fileRef.current && fileRef.current.click()}
+      />
+      <div className="twk-note" role="status">
+        {[...new Set([status, state.error, ...notes].filter(Boolean))].map((m) => (
+          <div key={m}>{m}</div>
+        ))}
+      </div>
+      {howFar && <div className="twk-note twk-music-far">{howFar}</div>}
+      <div className="twk-note">
+        {music.supported
+          ? 'Your files stay in this browser and are never uploaded; the browser may clear them if it runs short of space. Up to 50\u00a0MB each. '
+          : 'This browser can’t keep music files here (a private window may not allow it); the five tracks still play. '}
+        {
+          'Each of the five tracks downloads the first time it plays (2 to 18\u00a0MB) and is kept for next time. Music isn’t in exported videos. The recordings: '
+        }
+        {C.FILES.map((f, i) => (
+          <React.Fragment key={f.id}>
+            {i ? '; ' : ''}
+            {f.title} by{' '}
+            <a href={f.source} target="_blank" rel="noopener">
+              {f.performer.replace(/,.*/, '')}
+            </a>{' '}
+            (
+            <a href={f.licenceUrl} target="_blank" rel="noopener">
+              {f.licence}
+            </a>
+            )
+          </React.Fragment>
+        ))}
+        .
+      </div>
+    </TweakSection>
+  );
+}

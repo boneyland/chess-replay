@@ -92,16 +92,24 @@
     };
 
     // Downloads and keeps all files; nothing is kept unless all arrive whole and match. onProgress(bytes, total bytes).
-    // Asks the browser to keep the copy when storage runs low (Chrome decides by itself, Firefox asks the viewer).
-    async function download({ onProgress = () => {}, signal } = {}) {
-      if (!supported()) throw new Error(`This browser can’t keep the ${what}`);
-      if (navigator.storage && navigator.storage.estimate) {
+    // Resolves { kept, bodies } (the checked files' bytes, in files' order). With persist, asks the browser to keep the
+    // copy when storage runs low (Chrome decides by itself, Firefox asks the viewer, so only a download the viewer asked
+    // for should). With loose, a browser that can't keep the files (no cache, not enough space, a put refused) still gets
+    // the checked bytes, kept false, where otherwise that throws
+    async function download({ onProgress = () => {}, signal, persist = true, loose = false } = {}) {
+      const canHash = typeof crypto !== 'undefined' && !!crypto.subtle;
+      let keep = supported();
+      if (!keep && (!loose || !canHash)) throw new Error(`This browser can’t keep the ${what}`);
+      if (keep && navigator.storage && navigator.storage.estimate) {
         try {
           const { quota, usage } = await navigator.storage.estimate();
           if (quota != null && quota - (usage || 0) < total() * ROOM_FACTOR)
             throw new Error('Not enough storage space in this browser');
         } catch (e) {
-          if (/storage space/.test(e.message)) throw e;
+          if (/storage space/.test(e.message)) {
+            if (!loose) throw e;
+            keep = false;
+          }
         }
       }
       let got = 0;
@@ -115,22 +123,31 @@
           }),
         );
       halt(signal);
-      const cache = await caches.open(CACHE);
+      if (!keep) return { kept: false, bodies };
+      let cache;
+      try {
+        cache = await caches.open(CACHE);
+      } catch (e) {
+        if (!loose) throw e;
+        return { kept: false, bodies };
+      }
       try {
         for (let i = 0; i < files.length; i++) {
           await cache.put(urlOf(files[i]), new Response(bodies[i], { headers: { 'content-type': files[i].type } }));
           halt(signal);
         }
       } catch (e) {
-        await drop(cache);
+        await drop(cache).catch(() => {});
         if (e && e.name === 'AbortError') throw e;
+        if (loose) return { kept: false, bodies };
         throw new Error(
           /quota/i.test(e.name + e.message)
             ? 'Not enough storage space in this browser'
             : `The browser would not keep the ${what}`,
         );
       }
-      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      if (persist && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      return { kept: true, bodies };
     }
 
     // The kept copy as Blob URLs, typed as files say (a module import or a Worker needs the type): { url(name), revoke() }.

@@ -152,6 +152,40 @@ test('too little storage (under total x 1.1) stops it before fetching; a refused
   assert.equal(await K.present(), false);
 });
 
+test('loose: no room or a refused put still gives the checked bytes, kept false; persist: false never asks', async () => {
+  reset();
+  storage.quota = 5300 * 1.1 - 1;
+  let r = await K.download({ loose: true, persist: false });
+  assert.equal(r.kept, false);
+  assert.deepEqual(
+    r.bodies.map((b) => b.length),
+    [A.length, B.length],
+  );
+  assert.equal(await K.present(), false);
+  reset();
+  globalThis.putFails = new Error('nope');
+  r = await K.download({ loose: true });
+  assert.equal(r.kept, false);
+  assert.equal(r.bodies.length, 2);
+  assert.equal(await K.present(), false);
+  reset();
+  r = await K.download({ persist: false });
+  assert.equal(r.kept, true);
+  assert.equal(storage.persisted, 0);
+  reset();
+  const open = caches.open;
+  caches.open = async () => {
+    throw Object.assign(new Error('The operation is insecure.'), { name: 'SecurityError' });
+  };
+  try {
+    r = await K.download({ loose: true });
+    assert.equal(r.kept, false);
+    await assert.rejects(K.download(), /insecure/);
+  } finally {
+    caches.open = open;
+  }
+});
+
 test('Cancel during the checksum check or the cache puts keeps nothing and rejects as a cancel', async () => {
   reset();
   const subtle = globalThis.crypto.subtle,

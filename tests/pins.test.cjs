@@ -33,9 +33,9 @@ function layoutPins() {
     });
   return out;
 }
-// where a pinned name is in the repo: the path itself, or under vendor/, vendor/sounds/ or vision/ (null: not in the repo)
+// where a pinned name is in the repo: the path itself, or under vendor/, vendor/sounds/, vendor/music/ or vision/ (null: not in the repo)
 function fileOf(name) {
-  const hits = [name, 'vendor/' + name, 'vendor/sounds/' + name, 'vision/' + name].filter(
+  const hits = [name, 'vendor/' + name, 'vendor/sounds/' + name, 'vendor/music/' + name, 'vision/' + name].filter(
     (p) => fs.existsSync(path.join(ROOT, p)) && fs.statSync(path.join(ROOT, p)).isFile(),
   );
   assert.ok(hits.length <= 1, `${name}: more than one file (${hits.join(', ')})`);
@@ -95,6 +95,17 @@ test('VisionCore.FILES pins the same SHA-256s and sizes as LAYOUT.md', () => {
   loadUnit('vision-core.js');
   const pins = new Map(layoutPins().map((p) => [p.name, p]));
   for (const f of window.VisionCore.FILES) {
+    const p = pins.get(f.name);
+    assert.ok(p, f.name + ' in LAYOUT.md');
+    assert.equal(f.sha256, p.sha256, f.name);
+    assert.equal(f.size, p.size, f.name + ' size');
+  }
+});
+
+test('MusicCore.FILES pins the same SHA-256s and sizes as LAYOUT.md', () => {
+  loadUnit('music-core.js');
+  const pins = new Map(layoutPins().map((p) => [p.name, p]));
+  for (const f of window.MusicCore.FILES) {
     const p = pins.get(f.name);
     assert.ok(p, f.name + ' in LAYOUT.md');
     assert.equal(f.sha256, p.sha256, f.name);

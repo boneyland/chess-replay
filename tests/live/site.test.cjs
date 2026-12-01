@@ -920,6 +920,120 @@ for (const name of BROWSERS)
         assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-scheme')), 'dark');
       });
 
+      await t.test(
+        'desktop: background music plays from a kept copy, and a file of your own survives a reload',
+        async () => {
+          const { ctx: c2, page: p, errors: errs } = await open(browser, { width: 1440, height: 900 });
+          await p.goto(base, { waitUntil: 'load' });
+          await p.locator('.dock-primary').waitFor({ state: 'attached' });
+          const player = () => p.evaluate(() => ({ ...window.MusicPlayer.state(), ...window.MusicPlayer.sounding() }));
+          const soundTab = async () => {
+            await p.getByRole('button', { name: 'Settings' }).click();
+            await p.getByRole('tab', { name: 'Sound' }).click();
+          };
+          await soundTab();
+          // off by default: nothing loads until it's turned on
+          const toggle = p.getByRole('switch', { name: 'Play music' });
+          assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+          assert.equal((await player()).playing, null);
+          await toggle.click();
+          await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 15000 });
+          let s = await player();
+          assert.equal(s.playing, 'b:goldberg-29', 'the first bundled track');
+          assert.ok(s.blob, 'played from a Blob URL');
+          // the 70% default times the track's loudness correction (Goldberg 29 is brought down 1.7 dB)
+          assert.equal(s.correction, -1.7);
+          assert.ok(Math.abs(s.volume - 0.7 * Math.pow(10, -1.7 / 20)) < 1e-6, 'at the 70% default, corrected');
+          assert.ok(
+            await p.evaluate(async () =>
+              Boolean(
+                await (await caches.open('chess-music-1')).match(new URL('music/goldberg-29.mp3', location.href).href),
+              ),
+            ),
+            'kept in chess-music-1',
+          );
+          // Next three times at once: only the last choice plays, whatever finishes downloading first
+          const next = p.getByRole('button', { name: 'Next', exact: true });
+          await next.click();
+          await next.click();
+          await next.click();
+          await p.waitForFunction(
+            () =>
+              window.MusicPlayer.state().playing === 'b:english-suite-3-allemande' &&
+              !window.MusicPlayer.sounding().paused,
+            null,
+            { timeout: 30000 },
+          );
+          await p.waitForTimeout(1500);
+          assert.equal((await player()).playing, 'b:english-suite-3-allemande', 'no earlier load took over late');
+          // a file of your own, added ticked at the end of the list
+          await p.setInputFiles('#music-files', {
+            name: 'music-fixture.mp3',
+            mimeType: 'audio/mpeg',
+            buffer: fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'music-fixture.mp3')),
+          });
+          const mine = p.getByRole('checkbox', { name: 'In the playlist: music-fixture' });
+          await mine.waitFor({ timeout: 10000 });
+          assert.equal(await mine.isChecked(), true);
+          // measured in the background (Mediabunny, a chunk at a time) and kept with the file: ffmpeg reads -22.2 LUFS
+          let loud;
+          for (const until = Date.now() + 20000; Date.now() < until; await p.waitForTimeout(250)) {
+            loud = await p.evaluate(async () => {
+              const r = (await window.MusicLibrary.list()).find((x) => x.name === 'music-fixture');
+              return r ? r.loud : undefined;
+            });
+            if (loud !== undefined) break;
+          }
+          assert.ok(loud, 'measured, not given up: ' + JSON.stringify(loud));
+          assert.equal(loud.from, 'measured');
+          assert.ok(Math.abs(loud.lufs - -22.2) < 0.5, 'its loudness: ' + loud.lufs);
+          await p.screenshot({ path: path.join(OUT, host + '-music.png') });
+          // two adds at once (a second pick while the first is still being checked) keep both files
+          const both = await p.evaluate(
+            async (bytes) => {
+              const L = window.MusicLibrary,
+                f = (n) => new File([new Uint8Array(bytes)], n, { type: 'audio/mpeg' });
+              const res = await Promise.all([L.add([f('one.mp3')]), L.add([f('two.mp3')])]);
+              const ids = res.flatMap((r) => r.added.map((x) => x.id));
+              const names = (await L.list()).map((r) => r.name);
+              for (const id of ids) await L.remove(id);
+              return { ids, names };
+            },
+            [...fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'music-fixture.mp3'))],
+          );
+          assert.equal(new Set(both.ids).size, 2, 'two ids');
+          assert.ok(both.names.includes('one') && both.names.includes('two'), 'both kept: ' + both.names);
+          // reloaded: the file is still there, and the music waits for a click, which still does what it was for
+          await p.reload({ waitUntil: 'load' });
+          await p.locator('.dock-primary').waitFor({ state: 'attached' });
+          await p.waitForFunction(
+            () => window.MusicPlayer.state().playing || window.MusicPlayer.state().waiting,
+            null,
+            { timeout: 15000 },
+          );
+          // a browser that refuses sound until a click has it wait (Chromium lets a site the viewer clicked on before play
+          // at once, even after a reload); either way the music is on its way, and the click below still plays the game
+          s = await player();
+          assert.ok(s.waiting || !s.paused || s.loading, 'waiting for a click, or playing');
+          const playBtn = p.getByRole('button', { name: 'Play (space)' });
+          await playBtn.click();
+          await p.getByRole('button', { name: 'Pause (space)' }).waitFor({ timeout: 5000 });
+          await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 10000 });
+          await p.getByRole('button', { name: 'Pause (space)' }).click();
+          await soundTab();
+          await p.getByRole('button', { name: 'Remove music-fixture' }).click();
+          await p.getByRole('group', { name: 'Remove music-fixture?' }).getByRole('button', { name: 'Remove' }).click();
+          await mine.waitFor({ state: 'detached', timeout: 5000 });
+          await p.reload({ waitUntil: 'load' });
+          await p.locator('.dock-primary').waitFor({ state: 'attached' });
+          await soundTab();
+          await p.getByRole('checkbox', { name: 'In the playlist: Bach: Cello Suite No. 1' }).waitFor();
+          assert.equal(await mine.count(), 0, 'gone after a reload');
+          assert.deepEqual(errs, []);
+          await c2.close();
+        },
+      );
+
       await t.test('desktop: Text size Larger grows the text and keeps it in its boxes', async () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(base, { waitUntil: 'load' });

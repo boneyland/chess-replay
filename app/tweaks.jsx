@@ -21,9 +21,10 @@ function useTweaks(defaults, carry) {
       return defaults;
     }
   });
+  // val, or a function of the setting's latest value (for a change built after an await, so two at once both land)
   const setTweak = React.useCallback((key, val) => {
     setValues((prev) => {
-      const next = { ...prev, [key]: val };
+      const next = { ...prev, [key]: typeof val === 'function' ? val(prev[key]) : val };
       try {
         localStorage.setItem(TWEAK_STORE, JSON.stringify(next));
       } catch (e) {}
