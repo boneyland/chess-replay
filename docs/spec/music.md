@@ -37,7 +37,7 @@ The site serves them as `music/<file>`, outside `sw.js`'s per-deploy copy. A tra
 
 ## The viewer's files
 
-`MusicLibrary` (`app/music-library.js`): IndexedDB `chess-video.music.v1`, store `tracks`, records `{ id: 'u:<n>', name, type, size, duration, added, blob, loud }` (`loud` below), and store `meta` (database version 2) holding `{ id: 'next', n }`, the highest `n` given: a removed file's id is never reused, so a stored `musicTrack` or another tab's playlist can't come to mean a new file. Adds in one tab run one at a time, each ticking its files in the playlist as it then stands. The first add asks the browser to persist the site's storage (`navigator.storage.persist()`). Reloads, deploys, Reset all settings and the crash screen's Clear saved data leave it alone; only the × removes a file.
+`MusicLibrary` (`app/music-library.js`): IndexedDB `chess-video.music.v1`, store `tracks`, records `{ id: 'u:<n>', name, type, size, duration, added, data, loud }` (`loud` below; `data` is the file's bytes as an ArrayBuffer, as WebKit's private windows and Playwright's WebKit refuse a Blob or File in IndexedDB, failing the write), and store `meta` (database version 2) holding `{ id: 'next', n }`, the highest `n` given: a removed file's id is never reused, so a stored `musicTrack` or another tab's playlist can't come to mean a new file. Adds in one tab run one at a time, each ticking its files in the playlist as it then stands. The first add asks the browser to persist the site's storage (`navigator.storage.persist()`). Reloads, deploys, Reset all settings and the crash screen's Clear saved data leave it alone; only the × removes a file.
 
 ## Loudness
 

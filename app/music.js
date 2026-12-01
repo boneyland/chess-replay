@@ -224,8 +224,15 @@
     const ab = (ctl = new AbortController());
     loading = id;
     progress = null;
-    // silence while the next track loads
-    if (audio) audio.pause();
+    // silence while the next track loads; the element lets go of the old track before its URL goes (WebKit reads a
+    // paused element's source again, and a revoked one is a console error)
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    if (urlRevoke) urlRevoke();
+    urlRevoke = null;
     emit();
     let url, revoke;
     try {
@@ -274,8 +281,6 @@
       return fail(id, loadMessage(id, e));
     }
     if (my !== token) return revoke();
-    if (urlRevoke) urlRevoke();
-    urlRevoke = revoke;
     ctl = null;
     loading = null;
     progress = null;
@@ -284,6 +289,7 @@
     applyGain(false);
     const a = el();
     a.src = url;
+    urlRevoke = revoke;
     for (const f of trackSubs) f(id);
     emit();
     if (on) start();

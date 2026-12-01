@@ -1,6 +1,7 @@
 // The viewer's own music: audio files they add in Settings › Sound, kept in this browser's IndexedDB (too big for
 // localStorage), never uploaded. A deploy, a reload, Reset all settings and the crash screen's Clear saved data all leave
-// it alone. Records { id: 'u:<n>', name, type, size, duration, added, blob, loud }, loud being the file's loudness
+// it alone. Records { id: 'u:<n>', name, type, size, duration, added, data, loud }, data being the file's bytes (an
+// ArrayBuffer: WebKit's private windows refuse a Blob or File in IndexedDB, failing the write), loud the file's loudness
 // { lufs, peak, from: 'tag' | 'measured' } (null: it couldn't be had; missing: not measured yet, measure() does it); the store META keeps { id: 'next', n }, the
 // highest n ever given, so a removed file's id is never given to a new one (a stored musicTrack or another tab's
 // playlist naming it would otherwise mean the new file)
@@ -55,6 +56,8 @@
     });
   }
   const all = () => tx('readonly', (s) => s.getAll());
+  // a record's file as a Blob (records from before data kept it as blob)
+  const fileOf = (rec) => rec.blob || new Blob([rec.data], { type: rec.type });
   const num = (id) => +String(id).slice(2) || 0;
 
   // the tracks without their files, oldest first
@@ -137,13 +140,20 @@
         errors.push(`${file.name} couldn’t be played in this browser, so it wasn’t added.`);
         continue;
       }
+      let data;
+      try {
+        data = await file.arrayBuffer();
+      } catch (e) {
+        errors.push(`${file.name} couldn’t be read, so it wasn’t added.`);
+        continue;
+      }
       const rec = {
         name: C.nameOf(file.name),
         type: file.type || 'audio/mpeg',
         size: file.size,
         duration: Number.isFinite(duration) ? duration : null,
         added: Date.now() + added.length,
-        blob: file,
+        data,
       };
       try {
         await putNew(rec);
@@ -155,7 +165,7 @@
         );
         continue;
       }
-      const { blob, type, ...track } = rec;
+      const { data: _, type, ...track } = rec;
       added.push(track);
     }
     if (added.length && !askedPersist && navigator.storage && navigator.storage.persist) {
@@ -232,7 +242,7 @@
     if (rec.loud !== undefined) return rec.loud;
     let loud;
     try {
-      loud = await level(rec.blob, rec.duration);
+      loud = await level(fileOf(rec), rec.duration);
     } catch (e) {
       return undefined;
     }
@@ -251,7 +261,7 @@
   async function blob(id) {
     if (!supported()) return null;
     const rec = await tx('readonly', (s) => s.get(id));
-    return rec ? rec.blob : null;
+    return rec ? fileOf(rec) : null;
   }
 
   window.MusicLibrary = { supported, list, add, remove, blob, measure };
