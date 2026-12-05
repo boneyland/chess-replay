@@ -9761,25 +9761,31 @@ for (const name of BROWSERS)
         const pinAt = await p.evaluate(() =>
           parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
         );
+        // waited for, not timed: in CI's WebKit, with the engine on, the page drew no frame for ~1.2 s after the menu
+        // opened and pinned ~1.5 s after the scroll (2026-12-05)
+        const until = async (ok, ms = 8000) => {
+          let s;
+          for (const t0 = Date.now(); !ok((s = await state())) && Date.now() - t0 < ms; ) await p.waitForTimeout(100);
+          return s;
+        };
         const menu = p.getByRole('button', { name: 'Engine options' });
         await menu.click();
-        await p.waitForTimeout(500);
+        await p.locator('button[aria-label="Engine options"][aria-expanded="true"]').waitFor();
+        await until((s) => s.range > pinAt + 1);
         await area.evaluate((a) => {
           a.scrollTop = a.scrollHeight;
         });
-        await p.waitForTimeout(800);
-        assert.equal((await state()).pinned, true, 'pinned at the bottom with the menu open');
+        const atEnd = await until((s) => s.pinned);
+        assert.equal(atEnd.pinned, true, `pinned at the bottom with the menu open: ${JSON.stringify(atEnd)}`);
         await menu.click();
+        await p.locator('button[aria-label="Engine options"][aria-expanded="false"]').waitFor();
+        // two frames, so the closed menu is drawn before the scroll
+        await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         await p.waitForTimeout(500);
         await area.evaluate((a, to) => {
           a.scrollTop = to;
         }, pinAt * 0.7);
-        let s;
-        for (const t0 = Date.now(); Date.now() - t0 < 4000; ) {
-          await p.waitForTimeout(150);
-          s = await state();
-          if (s.top === 0 && !s.pinned) break;
-        }
+        const s = await until((v) => v.top === 0 && !v.pinned);
         assert.ok(s.top === 0 && !s.pinned, `scrolled to ${Math.round(pinAt * 0.7)}: ${JSON.stringify(s)}`);
         assert.deepEqual(lc.errors, []);
         await lc.ctx.close();
