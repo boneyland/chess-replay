@@ -54,10 +54,13 @@ jobs:
   # part, side by side: the engine part is the tests that wait out engines starting (Stockfish's threads failing and
   # falling back, the full engine's 99 MB download), the rest is everything else. Failures are also reported as
   # annotations (@reporters/github), which a token that can't read the job's log can still read. WebKit's main part
-  # takes about 15 minutes and its heavy part about 15 (2026-11-09), so the limit leaves room for a page that keeps a test waiting out its 30 s load timeout
+  # takes about 15 minutes and its heavy part about 15 (2026-11-09), so the limit leaves room for a page that keeps a test waiting out its 30 s load timeout.
+  # WebKit's parts grew to about 20 minutes each, and a slow runner makes every test about 1.5 times as long: main went
+  # past 30 minutes with every test passing (29.6 minutes of tests, twice on 2026-12-05, PRs 300 and 301), heavy took
+  # 25. So WebKit gets 45 minutes; the others keep 30, still well short of a hang
   browsers:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 45 || 30 }}
     strategy:
       fail-fast: false
       matrix:
