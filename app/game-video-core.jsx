@@ -352,13 +352,32 @@ function BoardGroup({ children, overlay }) {
         timer = setTimeout(settle, SETTLE_MS);
       }
     };
+    // a touch's end and cancel go to the element it began on, even once that is gone from the page, and then never
+    // reach window: a drag begun on the pinned strip's player bars, which unpinning takes away, left the page held for
+    // good, stuck part-way through the shrink (2026-12-05). So they're heard on that element too (each event once)
+    const touched = new Set();
+    let lastUp = null;
     const touchDown = (e) => {
       touches = e.touches.length;
+      const el = e.target;
+      if (el && !touched.has(el)) {
+        touched.add(el);
+        el.addEventListener('touchend', touchUp);
+        el.addEventListener('touchcancel', touchUp);
+      }
       hold();
     };
     const touchUp = (e) => {
-      if (!touches) return;
+      if (!touches || e === lastUp) return;
+      lastUp = e;
       touches = e.touches.length;
+      if (!touches) {
+        for (const el of touched) {
+          el.removeEventListener('touchend', touchUp);
+          el.removeEventListener('touchcancel', touchUp);
+        }
+        touched.clear();
+      }
       hold();
     };
     const mouseDown = (e) => {
@@ -390,6 +409,10 @@ function BoardGroup({ children, overlay }) {
     return () => {
       clearTimeout(timer);
       stop();
+      for (const el of touched) {
+        el.removeEventListener('touchend', touchUp);
+        el.removeEventListener('touchcancel', touchUp);
+      }
       area.removeEventListener('wheel', stop);
       area.removeEventListener('scroll', onScroll);
       area.removeEventListener('scrollend', settle);

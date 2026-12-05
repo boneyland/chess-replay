@@ -9839,6 +9839,60 @@ for (const name of BROWSERS)
           await lc.ctx.close();
         });
 
+      // a drag begun on the pinned strip beside the board (its player bars), down into the shrink: unpinning takes that
+      // element away, and the touch's end goes to it alone, never reaching window. The settle once missed it, thought the
+      // finger still down and left the board part-way through the shrink. Script-made touch events, as above
+      await t.test('one column: a drag begun beside the pinned board settles once let go', async () => {
+        const lc = await open(browser, { width: 390, height: 700 }, { newViewer: true });
+        const p = lc.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.locator('[data-ply="38"]').click();
+        await p.waitForTimeout(600);
+        const area = p.locator('.stage-area');
+        await area.evaluate((a) => {
+          a.scrollTop = 0;
+        });
+        await p.waitForTimeout(600);
+        const pinAt = await p.evaluate(() =>
+          parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+        );
+        await area.evaluate((a, y) => {
+          a.scrollTop = y;
+        }, pinAt + 1);
+        await p.locator('.part-pinned-board').waitFor();
+        const detached = await area.evaluate(async (a, at) => {
+          const strip = document.querySelector('.part-pinned-board').getBoundingClientRect();
+          const el = document.elementFromPoint(strip.right - 12, strip.top + strip.height / 4);
+          if (!el || !el.closest('.part-pinned-board') || el.closest('.part-board'))
+            return 'not on the strip beside the board';
+          const touch = (type, n) => {
+            const e = new Event(type, { bubbles: true });
+            e.touches = Array.from({ length: n }, () => ({}));
+            el.dispatchEvent(e);
+          };
+          touch('touchstart', 1);
+          a.scrollTop = at * 0.3;
+          for (let i = 0; i < 40 && el.isConnected; i++) await new Promise((r) => setTimeout(r, 25));
+          const gone = !el.isConnected;
+          touch('touchend', 0);
+          return gone;
+        }, pinAt);
+        assert.equal(detached, true, 'the touched element left the page as the board unpinned');
+        let s;
+        for (const t0 = Date.now(); Date.now() - t0 < 4000; ) {
+          await p.waitForTimeout(150);
+          s = await area.evaluate((a) => ({
+            top: a.scrollTop,
+            pinned: !!document.querySelector('.part-pinned-board'),
+          }));
+          if (s.top === 0) break;
+        }
+        assert.equal(s.top, 0, `settled on the full board: ${JSON.stringify(s)}`);
+        assert.deepEqual(lc.errors, []);
+        await lc.ctx.close();
+      });
+
       // the settle waits while the main mouse button is down, and only that one: a right-click's release can go to the menu
       // it opens, and settling once stopped for good after one. A release lost all the same (a button press the page never
       // saw let go) ends with the next move with no button down. The right-click and the lost press are script-made (their
