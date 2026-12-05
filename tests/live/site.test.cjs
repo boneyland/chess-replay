@@ -9741,6 +9741,56 @@ for (const name of BROWSERS)
         },
       );
 
+      // a page too short to scroll, made longer by the Engine settings menu, scrolled down to pin, the menu closed, then
+      // scrolled up part-way through the shrink: only the held height (Stage's keep) lets it scroll, and that goes as it
+      // scrolls up, so it can't reach the pin. It settles on the full board (it once stayed part-way through the shrink)
+      await t.test('one column: a short page scrolled after its menu closed settles on the full board', async () => {
+        const lc = await open(browser, { width: 390, height: 844 });
+        const p = lc.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const area = p.locator('.stage-area');
+        const state = () =>
+          area.evaluate((a) => ({
+            top: a.scrollTop,
+            range: a.scrollHeight - a.clientHeight,
+            pinned: !!document.querySelector('.part-pinned-board'),
+          }));
+        assert.equal((await state()).range, 0, 'the page starts too short to scroll');
+        // where the board pins (read while it's full size: the pinned board has no .pin-morph)
+        const pinAt = await p.evaluate(() =>
+          parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+        );
+        // waited for, not timed: in CI's WebKit, with the engine on, the page drew no frame for ~1.2 s after the menu
+        // opened and pinned ~1.5 s after the scroll (2026-12-05)
+        const until = async (ok, ms = 8000) => {
+          let s;
+          for (const t0 = Date.now(); !ok((s = await state())) && Date.now() - t0 < ms; ) await p.waitForTimeout(100);
+          return s;
+        };
+        const menu = p.getByRole('button', { name: 'Engine options' });
+        await menu.click();
+        await p.locator('button[aria-label="Engine options"][aria-expanded="true"]').waitFor();
+        await until((s) => s.range > pinAt + 1);
+        await area.evaluate((a) => {
+          a.scrollTop = a.scrollHeight;
+        });
+        const atEnd = await until((s) => s.pinned);
+        assert.equal(atEnd.pinned, true, `pinned at the bottom with the menu open: ${JSON.stringify(atEnd)}`);
+        await menu.click();
+        await p.locator('button[aria-label="Engine options"][aria-expanded="false"]').waitFor();
+        // two frames, so the closed menu is drawn before the scroll
+        await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await p.waitForTimeout(500);
+        await area.evaluate((a, to) => {
+          a.scrollTop = to;
+        }, pinAt * 0.7);
+        const s = await until((v) => v.top === 0 && !v.pinned);
+        assert.ok(s.top === 0 && !s.pinned, `scrolled to ${Math.round(pinAt * 0.7)}: ${JSON.stringify(s)}`);
+        assert.deepEqual(lc.errors, []);
+        await lc.ctx.close();
+      });
+
       // a flick up from the pinned board: the finger lets go while the drag's last scroll event has the settle's pause timer
       // armed, and the momentum goes on. The let-go once started a second timer without clearing that one, which fired
       // mid-momentum, found the page still past half way and glided it back down to pinned (on a phone the board grew for a
@@ -9794,6 +9844,60 @@ for (const name of BROWSERS)
           assert.deepEqual(lc.errors, []);
           await lc.ctx.close();
         });
+
+      // a drag begun on the pinned strip beside the board (its player bars), down into the shrink: unpinning takes that
+      // element away, and the touch's end goes to it alone, never reaching window. The settle once missed it, thought the
+      // finger still down and left the board part-way through the shrink. Script-made touch events, as above
+      await t.test('one column: a drag begun beside the pinned board settles once let go', async () => {
+        const lc = await open(browser, { width: 390, height: 700 }, { newViewer: true });
+        const p = lc.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.locator('[data-ply="38"]').click();
+        await p.waitForTimeout(600);
+        const area = p.locator('.stage-area');
+        await area.evaluate((a) => {
+          a.scrollTop = 0;
+        });
+        await p.waitForTimeout(600);
+        const pinAt = await p.evaluate(() =>
+          parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+        );
+        await area.evaluate((a, y) => {
+          a.scrollTop = y;
+        }, pinAt + 1);
+        await p.locator('.part-pinned-board').waitFor();
+        const detached = await area.evaluate(async (a, at) => {
+          const strip = document.querySelector('.part-pinned-board').getBoundingClientRect();
+          const el = document.elementFromPoint(strip.right - 12, strip.top + strip.height / 4);
+          if (!el || !el.closest('.part-pinned-board') || el.closest('.part-board'))
+            return 'not on the strip beside the board';
+          const touch = (type, n) => {
+            const e = new Event(type, { bubbles: true });
+            e.touches = Array.from({ length: n }, () => ({}));
+            el.dispatchEvent(e);
+          };
+          touch('touchstart', 1);
+          a.scrollTop = at * 0.3;
+          for (let i = 0; i < 40 && el.isConnected; i++) await new Promise((r) => setTimeout(r, 25));
+          const gone = !el.isConnected;
+          touch('touchend', 0);
+          return gone;
+        }, pinAt);
+        assert.equal(detached, true, 'the touched element left the page as the board unpinned');
+        let s;
+        for (const t0 = Date.now(); Date.now() - t0 < 4000; ) {
+          await p.waitForTimeout(150);
+          s = await area.evaluate((a) => ({
+            top: a.scrollTop,
+            pinned: !!document.querySelector('.part-pinned-board'),
+          }));
+          if (s.top === 0) break;
+        }
+        assert.equal(s.top, 0, `settled on the full board: ${JSON.stringify(s)}`);
+        assert.deepEqual(lc.errors, []);
+        await lc.ctx.close();
+      });
 
       // the settle waits while the main mouse button is down, and only that one: a right-click's release can go to the menu
       // it opens, and settling once stopped for good after one. A release lost all the same (a button press the page never
