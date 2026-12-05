@@ -977,7 +977,9 @@ for (const name of BROWSERS)
             { timeout: 30000 },
           );
           await p.waitForTimeout(1500);
-          assert.equal((await player()).playing, 'b:english-suite-3-allemande', 'no earlier load took over late');
+          s = await player();
+          assert.equal(s.playing, 'b:english-suite-3-allemande', 'no earlier load took over late');
+          assert.equal(s.error, '', 'not skipped as unplayable');
           // a file of your own, added ticked at the end of the list
           await p.setInputFiles('#music-files', {
             name: 'music-fixture.mp3',
@@ -1031,6 +1033,13 @@ for (const name of BROWSERS)
           await playBtn.click();
           await p.getByRole('button', { name: 'Pause (space)' }).waitFor({ timeout: 5000 });
           await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 10000 });
+          s = await player();
+          assert.equal(
+            s.playing,
+            'b:english-suite-3-allemande',
+            'the track playing before the reload, from its kept copy',
+          );
+          assert.equal(s.error, '', 'not skipped as unplayable');
           await p.getByRole('button', { name: 'Pause (space)' }).click();
           await soundTab();
           await p.getByRole('button', { name: 'Remove music-fixture' }).click();
@@ -1041,7 +1050,16 @@ for (const name of BROWSERS)
           await soundTab();
           await p.getByRole('checkbox', { name: 'In the playlist: Bach: Cello Suite No. 1' }).waitFor();
           assert.equal(await mine.count(), 0, 'gone after a reload');
-          assert.deepEqual(errs, []);
+          // WebKit on Linux (GStreamer) now and then fails a live, unrevoked Blob URL as it starts reading it, and logs
+          // "Failed to load resource" for it (CI from 2026-11-30, and in podman). It is WebKit's own: no revoke was
+          // involved, and the same URL plays when set again, which the player does once before skipping a track
+          // (music.js fail()). The line is left out there; the asserts above that no track was skipped catch the
+          // failure that matters
+          const wk = browser.browserType().name() === 'webkit';
+          assert.deepEqual(
+            errs.filter((e) => !(wk && /^Failed to load resource \(blob:http:\/\/[^)]*:0\)$/.test(e))),
+            [],
+          );
           await c2.close();
         },
       );

@@ -24,6 +24,7 @@
     muted = false, // the speaker button's mute, over the move sounds and the music: paused, not stopped
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
+    retriedToken = -1, // the load whose source was given its second try
     names = {}, // the viewer's own tracks' names, by id
     levels = {}, // the viewer's own tracks' loudness ({ lufs, peak } or null), by id; a bundled track's is in FILES
     vol = 0.7, // 0–1, from the Music volume setting
@@ -94,8 +95,10 @@
         start();
       } else if (n) load(n);
     });
+    // an error queued before the source was set again (a retry) is old news: setting a source clears audio.error
     audio.addEventListener('error', () => {
-      if (!loading && playing && audio.getAttribute('src')) fail(playing, `${titleOf(playing)} couldn’t be played.`);
+      if (!loading && playing && audio.getAttribute('src') && audio.error)
+        fail(playing, `${titleOf(playing)} couldn’t be played.`);
     });
     document.addEventListener('visibilitychange', awayChanged);
     // the window losing focus (another window in front, but also the address bar or a file picker): a hidden tab alone
@@ -200,9 +203,10 @@
     const woke = asleep(c)
       ? Promise.race([Promise.resolve(c.resume()).catch(() => {}), new Promise((r) => setTimeout(r, 300))])
       : null;
+    // the load this play() is for, read before play(), which can report an error that moves on to a retry or the next track
+    const my = token;
     const p = el().play();
     if (!p || !p.then) return;
-    const my = token;
     p.then(
       () =>
         Promise.resolve(woke).then(() => {
@@ -329,6 +333,16 @@
     // one bad source reports twice (its error event and its refused play()): it's skipped once. Keyed by the load, not
     // the track, so a track that fails again on a later load still moves on
     if (failedToken === token) return;
+    // WebKit on Linux (GStreamer) now and then fails a Blob URL it was just given, live and unrevoked, as it starts to
+    // read it ("Failed to load resource", then a media error or a refused play()); the same URL plays when set again.
+    // So a failed track gets one more try before it's skipped, under a new token so the first try's refused play() is
+    // ignored. A file that really can't play fails the second time too
+    if (retriedToken !== token && id === playing && !loading && audio && audio.getAttribute('src')) {
+      retriedToken = ++token;
+      audio.src = audio.getAttribute('src');
+      if (on) start();
+      return;
+    }
     failedToken = token;
     failed.add(id);
     error = message;
