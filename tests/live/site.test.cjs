@@ -9741,6 +9741,50 @@ for (const name of BROWSERS)
         },
       );
 
+      // a page too short to scroll, made longer by the Engine settings menu, scrolled down to pin, the menu closed, then
+      // scrolled up part-way through the shrink: only the held height (Stage's keep) lets it scroll, and that goes as it
+      // scrolls up, so it can't reach the pin. It settles on the full board (it once stayed part-way through the shrink)
+      await t.test('one column: a short page scrolled after its menu closed settles on the full board', async () => {
+        const lc = await open(browser, { width: 390, height: 844 });
+        const p = lc.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const area = p.locator('.stage-area');
+        const state = () =>
+          area.evaluate((a) => ({
+            top: a.scrollTop,
+            range: a.scrollHeight - a.clientHeight,
+            pinned: !!document.querySelector('.part-pinned-board'),
+          }));
+        assert.equal((await state()).range, 0, 'the page starts too short to scroll');
+        // where the board pins (read while it's full size: the pinned board has no .pin-morph)
+        const pinAt = await p.evaluate(() =>
+          parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+        );
+        const menu = p.getByRole('button', { name: 'Engine options' });
+        await menu.click();
+        await p.waitForTimeout(500);
+        await area.evaluate((a) => {
+          a.scrollTop = a.scrollHeight;
+        });
+        await p.waitForTimeout(800);
+        assert.equal((await state()).pinned, true, 'pinned at the bottom with the menu open');
+        await menu.click();
+        await p.waitForTimeout(500);
+        await area.evaluate((a, to) => {
+          a.scrollTop = to;
+        }, pinAt * 0.7);
+        let s;
+        for (const t0 = Date.now(); Date.now() - t0 < 4000; ) {
+          await p.waitForTimeout(150);
+          s = await state();
+          if (s.top === 0 && !s.pinned) break;
+        }
+        assert.ok(s.top === 0 && !s.pinned, `scrolled to ${Math.round(pinAt * 0.7)}: ${JSON.stringify(s)}`);
+        assert.deepEqual(lc.errors, []);
+        await lc.ctx.close();
+      });
+
       // a flick up from the pinned board: the finger lets go while the drag's last scroll event has the settle's pause timer
       // armed, and the momentum goes on. The let-go once started a second timer without clearing that one, which fired
       // mid-momentum, found the page still past half way and glided it back down to pinned (on a phone the board grew for a

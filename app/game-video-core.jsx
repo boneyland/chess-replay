@@ -286,7 +286,7 @@ function BoardGroup({ children, overlay }) {
   // settles on the nearer layout, full or pinned (just past pinAt, so it pins), by scrolling there, which drives the
   // shrink as a scroll does: eased out over SETTLE_GLIDE ms at most (by the distance; the browser's own smooth scroll
   // took 500-700 ms), at once under reduced motion, and dropped the moment the page is touched again. Where the page
-  // can't scroll that far it's left where it is. On scrollend, or a pause of SETTLE_MS in the scroll events (Firefox
+  // can't scroll that far it settles on the full board. On scrollend, or a pause of SETTLE_MS in the scroll events (Firefox
   // fired no scrollend for a wheel's scroll, 2026-11-19)
   const settleAt = f && f.strip ? f.pinAt : null;
   React.useEffect(() => {
@@ -305,8 +305,10 @@ function BoardGroup({ children, overlay }) {
       if (held || raf || (window.DragScroll && window.DragScroll.gliding(area))) return;
       const from = area.scrollTop,
         end = settleAt + 1;
-      if (from <= 0.5 || from >= end - 0.5 || area.scrollHeight - area.clientHeight < end) return;
-      const to = from < settleAt / 2 ? 0 : end;
+      if (from <= 0.5 || from >= end - 0.5) return;
+      // a page that can't scroll on to the pin (its height only held, by Stage's keep, after content got shorter:
+      // a menu closed) goes back to the full board, which is all it has room for
+      const to = from < settleAt / 2 || area.scrollHeight - area.clientHeight < end ? 0 : end;
       if (CALM_MQ && CALM_MQ.matches) {
         area.scrollTop = to;
         return;
@@ -314,6 +316,13 @@ function BoardGroup({ children, overlay }) {
       const ms = Math.min(SETTLE_GLIDE, 120 + (130 * Math.abs(to - from)) / Math.max(1, settleAt / 2)),
         t0 = performance.now();
       const step = (now) => {
+        // the held height let go under the glide (the scroll up that ended here shrinks it a frame late): settle again,
+        // which now goes to the full board
+        if (to > area.scrollHeight - area.clientHeight) {
+          raf = 0;
+          settle();
+          return;
+        }
         const k = Math.min(1, (now - t0) / ms);
         area.scrollTop = from + (to - from) * (1 - Math.pow(1 - k, 3)); // ease out
         raf = k < 1 ? requestAnimationFrame(step) : 0;
