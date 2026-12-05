@@ -3,10 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadUnit } = require('./load.cjs');
 
-// one fake audio element: events by name, play() resolves, src as an attribute
+// one fake audio element: events by name, play() resolves, src as an attribute; an error event sets error, and a new
+// source clears it
 class FakeAudio {
   constructor() {
     this.attrs = {};
+    this.error = null;
     this.on = {};
     this.paused = true;
     this.volume = 1;
@@ -17,16 +19,19 @@ class FakeAudio {
     (this.on[t] = this.on[t] || []).push(f);
   }
   fire(t) {
+    if (t === 'error') this.error = { code: 4 };
     for (const f of this.on[t] || []) f();
   }
   set src(v) {
     this.attrs.src = v;
+    this.error = null;
   }
   getAttribute(k) {
     return this.attrs[k] == null ? null : this.attrs[k];
   }
   removeAttribute(k) {
     delete this.attrs[k];
+    if (k === 'src') this.error = null;
   }
   load() {}
   play() {
@@ -178,21 +183,45 @@ test("one of the viewer's own files is named by its name in a message", async ()
   off();
 });
 
-test('a track that fails twice (its error event, then its refused play) is skipped once', async () => {
-  P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
-  await settle();
-  // the source won't decode: play() is refused and the element reports an error
-  const a = FakeAudio.last,
-    play = a.play;
+// the source won't decode: play() is refused and the element reports an error, on the first `times` tries
+const refuseTimes = (a, times) => {
+  const play = a.play;
+  let tries = 0;
   a.play = function () {
-    a.play = play;
+    tries++;
+    if (tries >= times) a.play = play;
     a.fire('error');
     return Promise.reject(Object.assign(new Error('x'), { name: 'NotSupportedError' }));
   };
+  return () => tries;
+};
+
+test('a track that fails on both tries (each its error event, then its refused play) is skipped once', async () => {
+  P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
+  await settle();
+  const tries = refuseTimes(FakeAudio.last, 2);
   starts.length = 0;
   pending[nameOf(A)]();
   await settle();
+  assert.equal(tries(), 2, 'tried again once');
   assert.deepEqual(starts, [nameOf(B)], 'one load of the next track, not two');
+  off();
+});
+
+test('a track whose source fails once (WebKit on Linux, a Blob URL just given) plays on its second try', async () => {
+  P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
+  await settle();
+  const a = FakeAudio.last,
+    tries = refuseTimes(a, 1);
+  starts.length = 0;
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(tries(), 1);
+  assert.equal(P.state().playing, A, 'not skipped');
+  assert.equal(P.state().error, '');
+  assert.equal(a.paused, false, 'playing');
+  assert.equal(P.sounding().blob, true, 'the same Blob URL');
+  assert.deepEqual(starts, [], 'nothing else loaded');
   off();
 });
 
