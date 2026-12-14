@@ -130,7 +130,7 @@ Present the findings in the format below, with screenshot paths, and stop.
 
 ### Phase 6 — Fix on request
 
-When the user names the fixes to make, follow CLAUDE.md's workflow: a `claude/<topic>` branch, small commits, a PR when asked, with before and after screenshots (desktop and phone, both browsers) on the `pr-screenshots` branch (`pr-screenshots` skill). Rerun the driver over every fixture **and** the sample game, since a fix for the worst case must not break the ordinary one. Then run the JS tests.
+When the user names the fixes to make, follow CLAUDE.md's workflow: a branch, small commits, a PR when asked, with before and after screenshots (desktop and phone, both browsers) on the `pr-screenshots` branch (`pr-screenshots` skill). Rerun the driver over every fixture **and** the sample game, since a fix for the worst case must not break the ordinary one. Then run the JS tests.
 
 Keep the fixtures afterwards unless the user says otherwise; they are the regression set. On request, turn a fixture into a live test in `tests/live/site.test.cjs` that loads it and checks the part's boxes don't overflow (tests-only changes go straight to `main`).
 

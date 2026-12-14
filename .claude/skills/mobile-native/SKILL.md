@@ -46,7 +46,7 @@ The "now" notes were checked on 2026-11-16. Grep before relying on one.
 - **Emulation here:** Chromium's phone profile (`isMobile`, `hasTouch`) at 390×844 upright and 844×390 sideways. It shows layout and `(pointer: coarse)`. It doesn't show sticky hover, the address bar or the gesture bar.
 - **Elsewhere:** Android Chrome (`android` job) and iOS Safari (`ios` job) run only in GitHub Actions. See the `browser-tests` skill.
 - **Firefox for desktop** for the layout too (CLAUDE.md), knowing it can't emulate a phone.
-- Screenshot desktop (1440×900) and phone (390×844) and show the paths. A change to the page goes on a `claude/<topic>` branch with a PR (CLAUDE.md › Workflow).
+- Screenshot desktop (1440×900) and phone (390×844) and show the paths. A change to the page goes on a branch with a PR (CLAUDE.md › Workflow).
 
 ## Output
 

@@ -2,7 +2,7 @@
 
 [Spec](spec.md) › planned features.
 
-Planned, roughly in this order; each item gets its own PR(s) on a `claude/<topic>` branch. Items marked *needs design* have open questions to settle with the user before a plan.
+Planned, roughly in this order; each item gets its own PR(s) on a branch. Items marked *needs design* have open questions to settle with the user before a plan.
 
 ## Square layouts and breakpoints (*needs design*)
 

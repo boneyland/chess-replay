@@ -7,7 +7,7 @@ argument-hint: "[correctness|security|debt|tests|structure|docs ...] [path...] [
 # Auditing chess-replay
 
 An audit is read-only. It finds and reports; it fixes nothing. Fixes come afterwards, chosen by the user, as ordinary
-changes (app changes on a `claude/<topic>` branch with a PR, per CLAUDE.md), following the report's Fix plan.
+changes (app changes on a branch with a PR, per CLAUDE.md), following the report's Fix plan.
 
 **Cost:** the 2026-11-05 debt audit (6 agents, ~10,000 lines of source) took about 1.1 million subagent tokens, 3-6
 minutes per agent. An audit of all six kinds costs more than one kind; with the user's usage in mind, say so when the
@@ -120,7 +120,7 @@ Three to five sentences: the state of the code, the few things that matter most,
 Hot spots (last 300 commits): `<file>` <n>, … (the five most changed in scope)
 
 ## Fix plan
-Not started (date). Each item is one PR on a `claude/<topic>` branch (they change the page; see CLAUDE.md's Workflow),
+Not started (date). Each item is one PR on a branch (they change the page; see CLAUDE.md's Workflow),
 in this order. Line numbers are at commit <sha>: find the code by the quoted evidence if they have moved. Tick an item
 here, with its PR, when it merges.
 
