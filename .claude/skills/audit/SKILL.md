@@ -121,8 +121,7 @@ Hot spots (last 300 commits): `<file>` <n>, … (the five most changed in scope)
 
 ## Fix plan
 Not started (date). Each item is one PR on a branch (they change the page; see CLAUDE.md's Workflow),
-in this order. Line numbers are at commit <sha>: find the code by the quoted evidence if they have moved. Tick an item
-here, with its PR, when it merges.
+in this order. Line numbers are at commit <sha>: find the code by the quoted evidence if they have moved. Tick an item, with its PR number, in a commit on that PR's own branch.
 
 - [ ] 1. **<bugs first>**: …
 - [ ] 2. …

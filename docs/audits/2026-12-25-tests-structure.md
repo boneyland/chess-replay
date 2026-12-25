@@ -11,7 +11,7 @@ The Cores are mostly well tested. The weak spots are the rules that sit in hooks
 Hot spots (last 300 commits): `tests/live/site.test.cjs` 80, `app/game-video-core.jsx` 70, `app/shell.html` 54, `app/game-app.jsx` 41, `app/free-board.jsx` 38.
 
 ## Fix plan
-Not started (2026-12-25). Items 1 and 4–7 are one PR each on a branch (they change the page; see CLAUDE.md's Workflow). Items 2 and 3 change only tests and go straight to `main`. Line numbers are at commit dd173b0: find the code by the quoted evidence if they have moved. Tick an item here, with its PR, when it merges.
+Not started (2026-12-25). Items 1 and 4–7 are one PR each on a branch (they change the page; see CLAUDE.md's Workflow). Items 2 and 3 change only tests and go straight to `main`. Line numbers are at commit dd173b0: find the code by the quoted evidence if they have moved. Tick an item, with its PR number, in a commit on that PR's own branch.
 
 - [ ] 1. **Bugs** (Medium ×8), each with a test that reaches it: `splitGames` resets its depth; a takeback that would leave a clock at or below zero is refused (decided 2026-12-25; a player's clock never stops except on the other player's turn, so it isn't held at a minimum either); Cancel races the encoder's load; `paintText`'s leading space; right-click in Edit position; Queen's Retry during a run; `fmtClock`'s tenths; a Game in PGN switch drops the notes (decided 2026-12-25).
   Ride-alongs (Low): `fmtDate`'s month 00, `ev.level` missing from Go deeper's effect, the tablebase's `fen`/`tbKey` mismatch, the vision bitmap closed during a read, Cancel on the last frame.
