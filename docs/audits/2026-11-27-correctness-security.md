@@ -31,22 +31,22 @@ In progress: items 1–2 merged (2026-11-27). Each item is one PR on a `claude/<
   Node tests for `resume`.
 
   Ride-alongs (Low): `commit`'s false split into "not built" and "not stored", `resign`/`agreeDraw`/`claimDraw` check the flag first, `resume` checks a result against its reason, `timing` coerces stored numbers (an invalid scene list kills the dock), `loadFiles` reads the latest files after its awaits.
-- [ ] 3. **Offline copies and tokens** (Medium ×2, Build and Online):
+- [x] 3. **Offline copies and tokens** (Medium ×2, Build and Online): PR #290
   - `sw.js` fetches CDN scripts with their `integrity`, and keeps only what passes (`build.cjs` passes the hashes for `REMOTE`).
   - Queen reads the HF token at call time (a ref), so Sign out stops a running test.
 
   Ride-alongs (Low): prune only older `chess-vision-N`, `pyParse` on `Object.create(null)`, `parseExplorer` checks field types, `readSse` takes CRLF, Queen retries automatically only before the event id, `persist-credentials: false` in test.yml. The docs drift (LAYOUT.md and CLAUDE.md: when the old vision cache is deleted) goes straight to `main`.
-- [ ] 4. **Play vs computer and the engine** (Medium ×2, Boards and Engines):
+- [x] 4. **Play vs computer and the engine** (Medium ×2, Boards and Engines): PR #291
   - `askHint` clears `hintAt` on a mismatch.
   - A replacement worker after a hang gets the same three start tries, and a run whose threads were forced off can resume its partial.
 
   Ride-alongs (Low): the game id in the hint key; `hint()` returning a stale search's null; `thinkMs` capped below the time left; `MoveEval`'s session maps bounded; no tablebase ask with castling rights (check what Lichess answers first).
-- [ ] 5. **Export and saving** (Medium ×2, Export):
+- [x] 5. **Export and saving** (Medium ×2, Export): PR #292
   - The audio encoder's real error survives (`close()` only when not closed, `err` re-checked before `encode`).
   - `saveFile` keeps a Blob URL for 60 s.
 
   Ride-alongs (Low): Cancel in the 'load' phase, the Export failed box keeps keys from the page, `fileStem` keeps non-Latin letters and is capped, a note when no audio codec encodes, `radiusOf` inside the try, `CopyButton` calls `text()` inside its try, `toBlob` null in `BoardThemes.render`, the page made inert from the Export click.
-- [ ] 6. **Replay and phone input** (Medium ×4, Replay and Layout):
+- [x] 6. **Replay and phone input** (Medium ×4, Replay and Layout): PR #293
   - The eval graph takes only the primary button and drops `down` without buttons.
   - `DEEPER_SHOWN` never replaces a deeper eval with a shallower one.
   - The phone-tier Settings panel's `top` respects `env(safe-area-inset-top)`, as do `.dlg-scrim` and Queen's panel.
