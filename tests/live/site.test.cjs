@@ -9806,6 +9806,10 @@ for (const name of BROWSERS)
             const s = await state();
             still = s.top === 0 && !s.pinned ? still + 1 : 0;
           }
+          // where the board pins (read while it's full size: the pinned board has no .pin-morph)
+          const pinAt = await p.evaluate(() =>
+            parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+          );
           // scrolled by script, by exact amounts (a wheel's distance differs by browser), each settling as a scroll does
           for (const [dy, pinned] of [
             [30, false],
@@ -9820,13 +9824,14 @@ for (const name of BROWSERS)
             // the settle's glide takes up to 250 ms of frames, and a loaded runner (WebKit on GitHub) draws them slowly:
             // wait for the layout it should reach rather than a fixed time, then check it
             // and for the page to hold still (the glide's last frame is still to come when it first reads right, and the next
-            // scroll would be written over)
+            // scroll would be written over). Pinned counts only from the pin on: a slow page still reads pinned part-way
+            // up, before it has drawn the scroll, and the glide back to the pin then wrote over the next one (CI's WebKit, 2026-12-25)
             let s,
               prev = null;
             for (const t0 = Date.now(); ; ) {
               await p.waitForTimeout(150);
               s = await state();
-              const right = s.pinned === pinned && (pinned || s.top === 0);
+              const right = s.pinned === pinned && (pinned ? s.top >= pinAt : s.top === 0);
               if ((right && prev && prev.top === s.top) || Date.now() - t0 > 8000) break;
               prev = s;
             }
