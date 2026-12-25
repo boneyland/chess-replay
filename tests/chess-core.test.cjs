@@ -178,6 +178,58 @@ test("a cutechess eval needs its time or the comment's end: a fraction in words 
   assert.equal(M.plies[1].cp, -40);
 });
 
+test('splitGames: a variation never closed ends with its game, and merges none of those after it', () => {
+  const one = (i, moves) => `[White "W${i}"]\n\n${moves} *`;
+  const text = [1, 2, 3, 4, 5, 6].map((i) => one(i, i === 2 ? '1. e4 (1. d4 e5' : '1. e4 e5')).join('\n\n');
+  assert.deepEqual(
+    CC.splitGames(text).map((g) => /White "(\w+)"/.exec(g)[1]),
+    ['W1', 'W2', 'W3', 'W4', 'W5', 'W6'],
+  );
+});
+
+test("fmtDate: a day, an unknown day or month as ?? or 00, and a date it can't read left as it is", () => {
+  assert.equal(CC.fmtDate('2026.10.09'), '9 Oct 2026');
+  for (const d of ['2026.??.??', '2026.00.00', '2026.00.15']) assert.equal(CC.fmtDate(d), '2026', d);
+  for (const d of ['2026.05.??', '2026.05.00']) assert.equal(CC.fmtDate(d), '2026.05', d);
+  assert.equal(CC.fmtDate('2026.13.05'), '2026.13.05');
+  assert.equal(CC.fmtDate(''), '');
+});
+
+test('fmtClock: tenths under 20 s, none lost to rounding, then m:ss', () => {
+  for (let t = 0; t < 200; t++)
+    assert.equal(CC.fmtClock(t / 10), `0:${String(Math.floor(t / 10)).padStart(2, '0')}.${t % 10}`);
+  assert.equal(CC.fmtClock(9.68), '0:09.6', 'rounded down');
+  assert.equal(CC.fmtClock(-1), '0:00.0');
+  assert.equal(CC.fmtClock(20), '0:20');
+  assert.equal(CC.fmtClock(605.9), '10:05');
+});
+
+test("pickGame: another game of the PGN drops the analysis and the notes, which were the last one's", () => {
+  const pgn = '1. e4 e5 *\n\n1. d4 d5 *';
+  const files = {
+    pgn,
+    pgnName: 'two.pgn',
+    gameIndex: 0,
+    analysis: '{}',
+    analysisName: 'a.json',
+    notes: '1. e4 a note',
+    notesName: 'n_notes.txt',
+  };
+  const next = CC.pickGame(files, 1);
+  assert.deepEqual(next, {
+    pgn,
+    pgnName: 'two.pgn',
+    gameIndex: 1,
+    analysis: null,
+    analysisName: null,
+    notes: null,
+    notesName: null,
+  });
+  const M = CC.buildGame(next);
+  assert.equal(M.plies[0].uci, 'd2d4');
+  assert.equal(M.hasNotes, false);
+});
+
 test("TimeControl gives the first period's seconds, a move count before it or not", () => {
   const clock = (tc) => CC.buildGame({ pgn: `[TimeControl "${tc}"]\n\n1. e4 e5 *` }).clockStart;
   assert.equal(clock('40/7200:3600'), 7200);

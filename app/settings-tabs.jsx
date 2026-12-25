@@ -332,7 +332,7 @@ function GameSettings({ M, files, board, status, err, go, commit, commentary }) 
           label="Game in PGN"
           value={String((files.gameIndex || 0) + 1)}
           options={Array.from({ length: M.gameCount }, (_, i) => String(i + 1))}
-          onChange={(v) => commit({ ...files, gameIndex: +v - 1, analysis: null, analysisName: null })}
+          onChange={(v) => commit(window.ChessCore.pickGame(files, +v - 1))}
         />
       )}
       {/* one block, never split between the panel's columns */}

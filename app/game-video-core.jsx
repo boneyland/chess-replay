@@ -564,14 +564,6 @@ const fmtEval = (p) => {
   const v = plyCp(p) / 100;
   return (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + Math.abs(v).toFixed(2);
 };
-const fmtClock = (s) => {
-  s = Math.max(0, s);
-  const m = Math.floor(s / 60),
-    x = Math.floor(s % 60);
-  return s < 20
-    ? `0:${String(Math.floor(s)).padStart(2, '0')}.${Math.floor((s % 1) * 10)}`
-    : `${m}:${String(x).padStart(2, '0')}`;
-};
 // the piece set drawn (PieceSets), which GameApp sets on each render before the views below it draw (usePieceSet)
 let PIECE_SET = 'cburnett';
 const img = (color, type) => window.PieceSets.url(PIECE_SET, color + type.toUpperCase());
@@ -2692,7 +2684,7 @@ function Clock({ clock, style, ghost = false }) {
         ...style,
       }}
     >
-      {fmtClock(clock.s)}
+      {window.ChessCore.fmtClock(clock.s)}
     </span>
   );
 }
@@ -4390,8 +4382,8 @@ function useGoDeeper(M, c, on, sf, tw) {
     // the deepest result stands: a shallower one (the automatic search after Go deeper went further) changes nothing
     const k = deeperKey(M, c);
     DEEPER_SHOWN.set(k, window.ChessCore.keepDeeper(DEEPER_SHOWN.get(k) || null, r));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- r is a new object for each new result; M, c, p and ev.level are the ones it was found for
-  }, [r]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- r is a new object for each new result; M, c and p are the ones it was found for. ev.level: a cloud answer is the same object after a press
+  }, [r, ev.level]);
   return ev;
 }
 
