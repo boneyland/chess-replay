@@ -302,6 +302,25 @@ test("a Stockfish game carries the player's side and an empty critique; vs human
   const h = P.start(B.fromFen(), null, '2026.10.21', { mode: 'human', you: 'b' });
   assert.deepEqual(Object.keys(h.game).sort(), ['clock', 'date', 'id', 'mode', 'result', 'tc']);
 });
+test('a takeback that would leave a clock without time is refused, and is offered again once it would not', () => {
+  // White has 7 s left after 1. e4 (its increment in): less than the 10 s that go with the move
+  const g = game('15+10', [['e2e4', 0]]),
+    low = (ms) => ({ ...g, game: { ...g.game, clock: { ...g.game.clock, left: { ...g.game.clock.left, w: ms } } } });
+  for (const ms of [7000, 10000]) assert.equal(P.canTakeback(low(ms), 1000), false, `${ms} ms left`);
+  const b = low(7000);
+  assert.equal(P.takeback(b, 1000), b, 'the board as it was');
+  assert.equal(P.canTakeback(low(10001), 1000), true);
+  assert.equal(P.takeback(low(10001), 1000).game.clock.left.w, 1);
+  // against Stockfish on the player's turn, both moves go or neither: the player's own running clock counts
+  const s = sfGame('w', '15+10', [
+    ['e2e4', 0],
+    ['e7e5', 1000],
+  ]);
+  const t = { ...s, game: { ...s.game, clock: { ...s.game.clock, left: { w: 15000, b: 900000 } } } };
+  assert.equal(P.canTakeback(t, 1000 + 4000), true, '11 s left: 1 s after the takeback');
+  assert.equal(P.canTakeback(t, 1000 + 6000), false, '9 s left');
+  assert.equal(P.takeback(t, 1000 + 6000), t);
+});
 test("a Stockfish takeback goes back to the player's turn, one of the player's moves gone", () => {
   const g = sfGame('w', '15+10', [
     ['e2e4', 0],
