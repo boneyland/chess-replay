@@ -191,6 +191,7 @@ function useEditInput({ setup, onChange }) {
   const E = window.EditCore;
   const handlers = {
     onDown: (e) => {
+      if (e.button !== 0) return; // the primary button only: a right-click opens the browser's menu
       if (drag && e.pointerId !== drag.id) return; // a second finger doesn't take over the drag
       const p = at(e);
       if (p.sq < 0) return;
@@ -220,7 +221,7 @@ function useEditInput({ setup, onChange }) {
   // a tray press that doesn't move is a click (as Enter or Space on the button is): it holds the piece, or lets it go
   const trayHandlers = (piece) => ({
     onPointerDown: (e) => {
-      if (drag && e.pointerId !== drag.id) return;
+      if (e.button !== 0 || (drag && e.pointerId !== drag.id)) return;
       dragged.current = false;
       start(e, piece, null);
     },

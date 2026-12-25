@@ -245,11 +245,12 @@ async function encodeSound(MB, sound, acodec, stopped = () => false) {
 // pause is one long frame and fps is the most frames a second a move's animation gets. The picture is kept in a copy
 // of the canvas, as the canvas itself is drawn over with the next new frame before the held one's length is known
 // webm: VP9 in a WebM; else H.264 in an MP4, or VP9 in a WebM where the browser has no H.264 encoder
-// stop: the export's Cancel (run's), which the soundtrack's render and encode end on
+// stop: the export's Cancel (run's), which the loads and the soundtrack's render and encode end on
 async function videoEncoder(cv, W, H, fps, audio, { webm = false, quality = 'High', vfr = false, stop = null } = {}) {
-  const MB = await loadMediabunny();
-  const avc = !webm && (await MB.canEncodeVideo('avc', { width: W, height: H }));
-  const codec = avc ? 'avc' : (await MB.canEncodeVideo('vp9', { width: W, height: H })) ? 'vp9' : null;
+  const race = stop ? stop.race : (p) => p;
+  const MB = await race(loadMediabunny());
+  const avc = !webm && (await race(MB.canEncodeVideo('avc', { width: W, height: H })));
+  const codec = avc ? 'avc' : (await race(MB.canEncodeVideo('vp9', { width: W, height: H }))) ? 'vp9' : null;
   if (!codec)
     throw new Error(
       webm
@@ -273,7 +274,7 @@ async function videoEncoder(cv, W, H, fps, audio, { webm = false, quality = 'Hig
   });
   output.addVideoTrack(src, { frameRate: fps });
   // the move sounds, when the browser can encode them: AAC in an MP4, else Opus (which MP4 and WebM both hold)
-  const sound = audio ? await (stop ? stop.race(audio()) : audio()) : null;
+  const sound = audio ? await race(audio()) : null;
   let asrc = null,
     packets = null;
   if (sound) {
@@ -329,15 +330,16 @@ async function videoEncoder(cv, W, H, fps, audio, { webm = false, quality = 'Hig
 // doesn't drift. A picture that didn't change lengthens the frame before: isNew false says so without reading the
 // pixels (no layer changed: pauses, the title and end cards), and the comparison catches a changed layer that draws the
 // same picture.
-// frames: how many the export draws, for their durations
-async function webpEncoder(cv, W, H, fps, frames, { width = 0, quality = 75 } = {}) {
+// frames: how many the export draws, for their durations. stop: the export's Cancel (run's), which the load ends on
+async function webpEncoder(cv, W, H, fps, frames, { width = 0, quality = 75, stop = null } = {}) {
   const scale = width && width < W ? width / W : 1;
   const w = Math.round(W * scale),
     h = Math.round(H * scale);
   let codec;
   try {
-    codec = await loadWebp();
+    codec = await (stop ? stop.race(loadWebp()) : loadWebp());
   } catch (e) {
+    if (e === CANCELLED) throw e;
     throw new Error(
       'the WebP encoder couldn’t be downloaded from this site. Check the connection and try again, or export an MP4.',
     );
@@ -469,7 +471,7 @@ function useVideoExport({ fps, format, webp, mp4Quality, mp4Vfr = false, save, s
       const N = Math.floor((end - start) * fps) + 1;
       enc =
         format === 'WebP'
-          ? await webpEncoder(cv, W, H, fps, N, { ...webp, width: wpx })
+          ? await webpEncoder(cv, W, H, fps, N, { ...webp, width: wpx, stop })
           : await videoEncoder(cv, W, H, fps, audio, {
               webm: format === 'WebM',
               quality: mp4Quality,
@@ -510,6 +512,7 @@ function useVideoExport({ fps, format, webp, mp4Quality, mp4Vfr = false, save, s
           await new Promise((ok) => setTimeout(ok, 0));
         }
       }
+      if (stop.asked) throw CANCELLED; // pressed during the last frame
       stage.done();
       setState({ phase: 'save', done: N, N });
       const { blob, ext } = await enc.finish();
