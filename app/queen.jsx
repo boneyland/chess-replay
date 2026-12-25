@@ -346,6 +346,7 @@ function useQueen(M, hf) {
     }
   };
   const resultAt = (at) => cache[keyAt(at)] || null;
+  const calling = () => !!ctrlRef.current;
   const has = (at) => !!cacheRef.current[keyAt(at)];
   const stop = () => {
     stopRef.current = true;
@@ -397,6 +398,7 @@ function useQueen(M, hf) {
     analyse,
     resultAt,
     has,
+    calling,
     busy,
     err,
     setErr,
@@ -634,16 +636,23 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
     if (canAfter(at) && !Q.has(at + 1) && !Q.stopRef.current) await score(at + 1);
   };
 
+  // Before anything is asked: false while a call runs (one at a time: a second would take over its Stop), else the last
+  // message and Stop are cleared
+  const begin = () => {
+    if (Q.calling()) return false;
+    Q.setErr('');
+    setDiag('');
+    Q.stopRef.current = false;
+    return true;
+  };
+
   // The move on the board: the position before it, then the one after it (the board); before move 1, the start
   const askHere = async () => {
     const pr = probe.current;
-    if (!pr) return;
+    if (!pr || !begin()) return;
     seek(undefined); // pause where it is
     const at = Math.max(0, pr.c);
-    Q.setErr('');
-    setDiag('');
     setSel(at);
-    Q.stopRef.current = false;
     try {
       if (pr.c < 0) onOverlay({ at, best: (await score(at)).best });
       else await scorePair(at);
@@ -652,9 +661,7 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
     }
   };
   const scoreAfter = async (at) => {
-    Q.setErr('');
-    setDiag('');
-    Q.stopRef.current = false;
+    if (!begin()) return;
     try {
       await score(at + 1);
     } catch (e) {
@@ -662,9 +669,7 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
     }
   };
   const runTest = async () => {
-    Q.setErr('');
-    setDiag('');
-    Q.stopRef.current = false;
+    if (!begin()) return;
     setRunning(true);
     let failsInRow = 0;
     for (const i of marked) {
@@ -712,19 +717,16 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
   const selR = sel != null ? Q.resultAt(sel) : null;
   const selNext = sel != null && sel < N;
   const selAfter = selNext && canAfter(sel) ? Q.resultAt(sel + 1) : null;
-  const selAfterState = !selNext
-    ? null
-    : !canAfter(sel)
-      ? 'none'
-      : selAfter
-        ? 'done'
-        : Q.busy && Q.busy.at === sel + 1
-          ? 'busy'
-          : failed.includes(sel + 1)
-            ? 'failed'
-            : Q.busy || running
-              ? 'busy'
-              : 'idle';
+  const selAfterState = selNext
+    ? window.QueenCore.afterState({
+        at: sel + 1,
+        can: canAfter(sel),
+        done: !!selAfter,
+        calling: !!Q.busy,
+        running,
+        failed,
+      })
+    : null;
   const busySecs = Q.busy ? Math.round((Date.now() - Q.busy.started) / 1000) : 0;
   const rowCell = (at, r, sf) =>
     r ? (

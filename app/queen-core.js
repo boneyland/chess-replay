@@ -232,7 +232,14 @@
     return out;
   }
 
+  // What the panel shows for the position after the selected move (at): 'none' (the move ended the game), 'done', 'busy',
+  // 'failed' (its last try: Retry) or 'idle' (Score it). While any call or a test runs it is busy, a failed one too:
+  // Retry there started a second GPU call. can: whether it can be scored; done: its answer is kept
+  const afterState = ({ at, can, done, calling, running, failed }) =>
+    !can ? 'none' : done ? 'done' : calling || running ? 'busy' : failed.includes(at) ? 'failed' : 'idle';
+
   window.QueenCore = {
+    afterState,
     pyParse,
     queenPayload,
     queenEval,
