@@ -27,7 +27,7 @@ The rest can ride along with the PR that touches the same file, or wait for the 
 Items 4–6 move rules without changing what the viewer sees. Before any code, each interface is agreed with the user: what a caller passes, what it gets back, what is passed in. The PR adds node tests at the new module's interface and leaves the live tests unedited, as the proof; anything that looks wrong on the way is reported, not fixed in the same PR.
 
 ## Since the last audit
-[2026-11-27-correctness-security.md](2026-11-27-correctness-security.md): items 3–6 are merged but not ticked there: item 3 is #290 (d16366a), 4 is #291 (c438877), 5 is #292 (c14a418), 6 is #293 (f743117). All six items are done, except:
+[2026-11-27-correctness-security.md](2026-11-27-correctness-security.md): All six items are done, except:
 
 | Status | What |
 |---|---|
