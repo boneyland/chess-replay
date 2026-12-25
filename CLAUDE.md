@@ -17,6 +17,7 @@ Render static site built from `main` on every push (auto-deploy; publishes `out/
 ## Workflow
 - App changes (anything that changes the page as served: `app/`, `vendor/`, `openings/`, `build.cjs`, `render.yaml`…) go on a branch as small commits with a PR against `main`; the PR preview is how the user checks it, merging deploys. Everything else (docs, CLAUDE.md, README, tests-only, tooling, demo video) is committed straight to `main`. Push and open PRs only when asked
 - `main`'s ruleset requires every CI job (`test`, `lint`, `browsers`, `android`, `ios`, `safari`); admins bypass it. A new, renamed or dropped job must be updated in the ruleset's checks too. Docs-only PRs start no CI (`paths-ignore`)
+- A bug fix comes with a test that fails without it: run it against the old code and see it fail. In a hook or view, move the rule into a plain module and test it in node if that's small; else add a live test. If neither is practical, say so in the PR, with the reason. New rules (what is stored, when a search runs, what a move is rated) go in a plain module from the start. Purely visual changes need screenshots, not tests
 - Visual changes: screenshot desktop (1440×900) and phone, show the PNG paths, and put them in the PR description with captions (the `pr-screenshots` skill)
 - The user uses desktop Firefox. For layout changes (columns, overflow, height caps) screenshot Chromium and Firefox Developer Edition (`firefox.launch({ channel: 'moz-firefox', executablePath: '/usr/bin/firefox-devedition' })`); they have diverged before. Playwright's Firefox has no phone emulation and a 1366×768 headless full screen
 - Board/overlay checks: drive with real `page.mouse` input, not `dispatchEvent`
@@ -24,7 +25,7 @@ Render static site built from `main` on every push (auto-deploy; publishes `out/
 
 ## Docs
 - Spec: `docs/spec.md` (principles, contents) → `docs/spec/<area>.md`, plus `docs/roadmap.md`, `docs/known-gaps.md`, `docs/decisions.md` (append). Update them when a feature is designed, built or decided; a built roadmap item moves into its area file. `docs/plans/` holds past implementation plans as written
-- `docs/audits/`: dated audit reports (the `audit` skill) with Fix plans; check the newest before debt or cleanup work
+- `docs/audits/`: dated audit reports (the `audit` skill) with Fix plans; check the ones covering the files you're changing before debt or cleanup work
 - `docs/parts.md` names the page's parts (Game info, Transport bar, Dock…), each with class `part-<name>`. Use these names with the user, not code names; a new main part gets a name, class and row
 - `LAYOUT.md` pins every vendored/downloaded file by SHA-256 (checked by `tests/pins.test.cjs`)
 - `games/` and `.superpowers/` are untracked; never commit them

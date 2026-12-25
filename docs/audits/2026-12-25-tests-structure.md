@@ -265,6 +265,6 @@ Node tests read only in part: lichess-core, queen-core and tablebase-analysis (b
 
 ## Not checked
 - Nothing was run in a browser: the live-suite findings and the view bugs are read from the code. Run in node: `splitGames`, the takeback, `fmtDate`, `fmtClock`'s arithmetic, the mark on a move into mate, the column sweep, and the 17 rules broken on purpose.
-- The mediums and highs were checked against the cited code, or by a grep for the missing test; the lows mostly weren't.
+- Most highs and mediums were checked against the cited code, or by a grep for the missing test; the lows mostly weren't. These mediums rest partly or wholly on the agent's evidence: the Android address-bar swipe, the safe-area insets, the pinned board's end geometry, the export styles and layers never compared, the layout grid's missing sizes, the settings against `TWEAK_DEFAULTS`, the Lichess client's untested timeout and abort, and MusicLibrary's missing tests. So do the counts of rule changes under Structure: the commits exist, but not every diff was read.
 - How often CI skips the two real-cloud tests, what Lichess's tablebase answers with castling rights, whether the CI images carry ffmpeg, and whether the ruleset's required checks match the job names: all need the network.
 - `docs/`, `.claude/skills/` and the pinned third-party files were out of scope.
