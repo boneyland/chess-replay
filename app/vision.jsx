@@ -287,7 +287,8 @@ function VisionDialog({ again, onRead, onClose }) {
       if (live.current.alive) setErr(VISION_BAD_FILE);
       return;
     }
-    if (!live.current.alive) {
+    // Read board pressed while it decoded: the picture being read stays
+    if (!live.current.alive || live.current.reading) {
       bitmap.close();
       return;
     }
