@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadUnit } = require('./load.cjs');
+const { loadUnit, fixture } = require('./load.cjs');
 loadUnit('chess-core.js');
+loadUnit('edit-core.js');
 const CC = window.ChessCore;
 const PGN = '[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 *';
 const analysis = (engine) => ({
@@ -673,7 +674,7 @@ test('parseFen takes castling rights in any order, as Edit position does, and wr
   const fen = 'r3k2r/8/8/8/8/8/8/R3K2R w QKqk - 0 1';
   assert.equal(CC.parseFen(fen).fen, 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
   assert.equal(CC.parseFen(fen).pos.castle, 'KQkq');
-  assert.ok(window.EditCore === undefined || window.EditCore.fromFen(fen).setup);
+  assert.equal(window.EditCore.fromFen(fen).setup.castle, 'KQkq');
 });
 test('readFen keeps what the pieces allow and says what it dropped', () => {
   const r = CC.readFen('r3k3/8/8/8/8/8/8/4K2R w KQkq e3 0 1');
@@ -1723,4 +1724,192 @@ test('fileStem keeps the players’ surnames in any script, and no path characte
   const long = stem('A'.repeat(80), '丁'.repeat(80));
   assert.equal([...long].length, 50);
   assert.equal(long, 'A'.repeat(50));
+});
+
+// audit 2026-12-25, item 2: rules no test noticed being broken
+test('SAN names every move of the fixture games as python-chess does', () => {
+  for (const g of fixture('openings-expected.json')) {
+    let pos = CC.posFromFen(CC.START_FEN);
+    const sans = g.ucis.map((u) => {
+      const s = CC.applyUci(pos, u);
+      pos = s.pos;
+      return s.san;
+    });
+    assert.deepEqual(sans, g.sans, g.name);
+  }
+});
+
+test('SAN disambiguation: the file, else the rank, else the square, and only against a piece that could go there', () => {
+  const san = (fen, uci) => CC.applyUci(CC.posFromFen(fen), uci).san;
+  assert.equal(san('4k3/8/8/8/8/8/K7/R6R w - - 0 1', 'a1d1'), 'Rad1', 'two on a rank: the file');
+  assert.equal(san('4k3/8/8/8/8/5N2/8/1N2K3 w - - 0 1', 'b1d2'), 'Nbd2', 'neither file nor rank shared: the file');
+  assert.equal(san('4k3/8/8/R7/8/8/8/R3K3 w - - 0 1', 'a1a3'), 'R1a3', 'two on a file: the rank');
+  assert.equal(san('4k3/8/8/R7/8/p7/8/R3K3 w - - 0 1', 'a5a3'), 'R5xa3', 'before the x of a capture');
+  // queens on e4, h4 and h1, all reaching e1: h4 shares its file with one and its rank with the other
+  assert.equal(san('8/k7/8/8/4Q2Q/8/K7/7Q w - - 0 1', 'h4e1'), 'Qh4e1');
+  assert.equal(san('8/k7/8/8/4Q2Q/8/K7/7Q w - - 0 1', 'e4e1'), 'Qee1');
+  assert.equal(san('8/k7/8/8/4Q2Q/8/K7/7Q w - - 0 1', 'h1e1'), 'Q1e1');
+  // the knight on e2 is pinned to its king, so the one on b1 needs no telling apart
+  assert.equal(san('k3r3/8/8/8/8/8/4N3/1N2K3 w - - 0 1', 'b1c3'), 'Nc3');
+  assert.equal(san('k7/8/8/8/8/8/4N3/1N2K3 w - - 0 1', 'b1c3'), 'Nbc3', 'the same without the pin');
+});
+
+test('standard queenside castling: each rule, for both sides, on the board and in a PGN', () => {
+  // each case for White; Black's is the board upside down with the colours swapped
+  const flip = (placement) =>
+    placement
+      .split('/')
+      .reverse()
+      .join('/')
+      .replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+  const cases = [
+    ['4k3/8/8/8/8/8/8/R3K3', true, 'nothing in the way'],
+    ['1r2k3/8/8/8/8/8/8/R3K3', true, 'b1 attacked: only the rook crosses it'],
+    ['r3k3/8/8/8/8/8/8/R3K3', true, 'the rook attacked'],
+    ['2r1k3/8/8/8/8/8/8/R3K3', false, 'into check on c1'],
+    ['3rk3/8/8/8/8/8/8/R3K3', false, 'through check on d1'],
+    ['4r1k1/8/8/8/8/8/8/R3K3', false, 'out of check'],
+    ['4k3/8/8/8/8/8/8/RN2K3', false, 'a piece on b1'],
+    ['4k3/8/8/8/8/8/8/Rn2K3', false, 'an enemy piece on b1'],
+    ['4k3/8/8/8/8/8/8/R1B1K3', false, 'a piece on c1'],
+    ['4k3/8/8/8/8/8/8/R2QK3', false, 'a piece on d1'],
+  ];
+  const sq = CC.sqIndex;
+  for (const [white, ok, why] of cases)
+    for (const side of ['w', 'b']) {
+      const [placement, from, to, right] = side === 'w' ? [white, 'e1', 'c1', 'Q'] : [flip(white), 'e8', 'c8', 'q'],
+        fen = `${placement} ${side} ${right} - 0 1`,
+        at = `${why} (${side})`,
+        step = CC.userMove(CC.posFromFen(fen), sq(from), sq(to)),
+        read = () => CC.buildGame({ pgn: `[SetUp "1"]\n[FEN "${fen}"]\n\n1${side === 'w' ? '.' : '...'} O-O-O *` });
+      assert.equal(!!step, ok, at);
+      if (!ok) {
+        assert.throws(read, /not a legal move/, at);
+        continue;
+      }
+      assert.match(step.san, /^O-O-O\+?$/, at);
+      const y = from[1];
+      assert.equal(step.board[sq('c' + y)], side === 'w' ? 'K' : 'k', at);
+      assert.equal(step.board[sq('d' + y)], side === 'w' ? 'R' : 'r', at);
+      assert.equal(step.board[sq('a' + y)], null, at);
+      assert.deepEqual(read().plies[0].pos.b, step.board, at);
+      // the same position without the right
+      assert.equal(
+        CC.userMove(CC.posFromFen(`${placement} ${side} - - 0 1`), sq(from), sq(to)),
+        null,
+        `${at}, no right`,
+      );
+    }
+});
+
+test('a game with only PGN evals: each move marked by its drop in win chances, either side of each threshold', () => {
+  // the last move, by side, comes after a level position and loses its mover cp centipawns
+  const rated = (side, cp, mark = '') => {
+    const ev = (v) => `{[%eval ${(v / 100).toFixed(2)}]}`;
+    const pgn =
+      side === 'w' ? `1. e4 ${ev(0)} e5 ${ev(0)} 2. Nf3${mark} ${ev(-cp)} *` : `1. e4 ${ev(0)} e5${mark} ${ev(cp)} *`;
+    return CC.buildGame({ pgn }).plies.at(-1);
+  };
+  // from level, 10, 20 and 30 points of win chance (WIN_DROP) go at 55, 111 and 169 centipawns
+  for (const side of ['w', 'b']) {
+    for (const [cp, mark, cls] of [
+      [54, null, 'none'],
+      [55, '?!', 'inaccuracy'],
+      [110, '?!', 'inaccuracy'],
+      [111, '?', 'mistake'],
+      [168, '?', 'mistake'],
+      [169, '??', 'blunder'],
+    ]) {
+      const p = rated(side, cp);
+      assert.deepEqual([p.mark || null, p.cls, p.loss], [mark, cls, cp], `${side} loses ${cp}`);
+    }
+    const good = rated(side, -300);
+    assert.deepEqual([good.mark || null, good.loss || 0], [null, 0], `${side} gains 300`);
+    assert.equal(rated(side, 300, '!').mark, '!', "the PGN's own mark stands");
+  }
+});
+
+test('evals carry over the moves without one, and the clocks start from the first ones without a TimeControl', () => {
+  const fills = (pgn) => CC.buildGame({ pgn }).plies.map(CC.plyCp);
+  assert.deepEqual(fills('1. e4 e5 {[%eval 0.35]} 2. Nf3 Nc6 *'), [20, 35, 35, 35]);
+  const mated = fills('1. e4 e5 {[%eval 0.35]} 2. Nf3 {[%eval #-4]} Nc6 *');
+  assert.ok(mated[2] < -900, 'a mate score is far down');
+  assert.equal(mated[3], mated[2], 'and is carried too');
+  // a custom start has no +0.20 edge: the first known eval goes back to its first move
+  const fen = '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n\n';
+  assert.deepEqual(fills(fen + '1. e4 Kd7 {[%eval 1.50]} 2. e5 *'), [150, 150, 150]);
+  const start = (pgn) => CC.buildGame({ pgn }).clockStart;
+  assert.equal(start('1. e4 {[%clk 0:04:58]} e5 {[%clk 0:03:51]} *'), 300, 'the fuller clock, up to the minute');
+  assert.equal(start('1. e4 {[%clk 0:08:10]} e5 {[%clk 0:10:00]} *'), 600);
+  assert.equal(start('1. e4 e5 *'), 0);
+});
+
+// a game of n plies, knights out and back; say: what follows a ply's move, by its index
+const shuffled = (n, say = {}) => {
+  const sans = ['Nf3', 'Nf6', 'Ng1', 'Ng8'];
+  let pgn = '';
+  for (let i = 0; i < n; i++) pgn += `${i % 2 ? '' : i / 2 + 1 + '. '}${sans[i % 4]}${say[i] || ''} `;
+  return CC.buildGame({ pgn: pgn + '*' });
+};
+const nearly = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a}, not ${b}`);
+
+test('timing: a move holds for its comment’s reading time, a marked one with nothing to read a little longer', () => {
+  const M = shuffled(40, {
+    11: ` {${'a'.repeat(44)}}`,
+    12: ` {${'b'.repeat(220)}}`,
+    13: ' {ab}',
+    14: '?',
+    15: '??',
+    16: `?? {${'c'.repeat(44)}}`,
+    17: '!',
+  });
+  const { d } = CC.timing(M, { secondsPerMove: 1.6, keyHold: 1.5, readSpeed: 22 });
+  nearly(d[10], 1.6, 'a plain move');
+  nearly(d[11], 2, '44 characters at 22 a second');
+  nearly(d[12], 6, '220 characters, held at the 6 s cap');
+  nearly(d[13], 1.6, 'a short comment takes no less than a plain move');
+  nearly(d[14], 1.6 + 1.5, 'a mistake');
+  nearly(d[15], 1.6 + 1.5 * 1.3, 'a blunder');
+  nearly(d[16], 2, 'a blunder with a comment holds for the comment');
+  nearly(d[17], 1.6 + 1.5, 'a good move');
+  M.plies[11].queenText = 'q'.repeat(22);
+  nearly(CC.timing(M, { secondsPerMove: 1.6, readSpeed: 22 }).d[11], 3, "Queen's sentence is read too");
+  const mate = CC.buildGame({ pgn: '1. f3 e5 2. g4 Qh4# *' });
+  nearly(CC.timing(mate, { secondsPerMove: 1.6, keyHold: 1.5 }).d[3], 1.6 + 1.5 * 1.3, 'checkmate');
+});
+
+test('timing: Faster opening shortens only the opening’s moves with no mark or comment', () => {
+  const M = shuffled(40, { 2: ' {ab}', 3: '?!', 25: '??' }),
+    [, a, b] = CC.plan(M)[0];
+  assert.equal(a, 0);
+  assert.ok(b > 3 && b < 25, `the opening ends at ply ${b}`);
+  const slow = CC.timing(M, {}).d,
+    fast = CC.timing(M, { fastOpening: true }).d;
+  slow.forEach((s, i) => nearly(fast[i], i <= b && i !== 2 && i !== 3 ? s * 0.55 : s, `ply ${i}`));
+});
+
+test('timing: a long game is squeezed into 5:00, every move by the same share', () => {
+  const o = { secondsPerMove: 1.6, keyHold: 1.5 },
+    long = CC.timing(shuffled(200, { 50: '??' }), o);
+  assert.equal(CC.timing(shuffled(40), o).capped, false);
+  assert.equal(long.capped, true);
+  assert.ok(long.total <= 300 && long.total > 298, `${long.total} s`);
+  nearly(long.d[50] / long.d[0], (1.6 + 1.5 * 1.3) / 1.6, 'a blunder still holds longer');
+});
+
+test('withSearches with several lines: all but the played one go into the game, replacing the analysis’s', () => {
+  const A = analysis({ name: 'Stockfish 19' });
+  A.moves[1].classification = 'inaccuracy';
+  const M = CC.buildGame({ pgn: PGN, analysis: A });
+  const line = (k, cp, ...pv) => ({ k, cp, depth: 30, pv });
+  const lines = [line(1, 20, 'c7c5', 'g1f3'), line(2, 25, 'e7e5', 'g1f3'), line(3, 30, 'e7e6', 'd2d4')];
+  const G = CC.withSearches(M, (i) => (i === 0 ? { cp: 20, pv: lines[0].pv, lines } : null));
+  assert.equal(G.plies[0].nextLines, lines);
+  assert.deepEqual(G.plies[1].best, { uci: 'c7c5', line: ['c5', 'Nf3'], more: [['e6', 'd4']] });
+  assert.match(CC.annotatedPgn(G).replace(/\n/g, ' '), /\(1\.\.\. c5 2\. Nf3\) \(1\.\.\. e6 2\. d4\)/);
+  // a deeper search of one line drops the several it replaces
+  const one = CC.withSearches(G, (i) => (i === 0 ? { cp: 15, pv: ['c7c5'], lines: null } : null));
+  assert.equal('nextLines' in one.plies[0], false);
+  assert.deepEqual(one.plies[1].best, { uci: 'c7c5', line: ['c5'] });
+  assert.equal(G.plies[0].nextLines, lines, 'the game given is left as it was');
 });

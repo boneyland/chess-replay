@@ -456,3 +456,107 @@ test("an earlier track's refused play() leaves the track loaded since alone", as
     await settle();
   }
 });
+
+// track `id` of the three playing (or held silent, when o says muted)
+const playTrack = async (id, o = {}) => {
+  P.set({ on: true, volume: 40, ids: [A, B, C], current: id, ...o });
+  await settle();
+  pending[nameOf(id)]();
+  await settle();
+  assert.equal(P.state().playing, id);
+};
+
+test('muted, nothing starts the music: not Next, the window coming back, nor turning it on; unmuting does', async () => {
+  const set = (o) => P.set({ on: true, volume: 40, ids: [A, B, C], current: A, ...o });
+  await playTrack(A);
+  const el = FakeAudio.last;
+  assert.equal(el.paused, false);
+  set({ muted: true });
+  assert.equal(el.paused, true);
+  P.next();
+  await settle();
+  pending[nameOf(B)]();
+  await settle();
+  assert.equal(P.state().playing, B, 'the next track is loaded');
+  assert.equal(el.paused, true, 'and silent');
+  winFire('blur');
+  winFire('focus');
+  await settle();
+  assert.equal(el.paused, true, 'the window coming back');
+  set({ muted: false });
+  await settle();
+  assert.equal(el.paused, false, 'unmuted');
+  assert.equal(P.state().playing, B);
+  off();
+  await playTrack(A, { muted: true });
+  assert.equal(el.paused, true, 'turned on while muted');
+  set({ muted: false });
+  await settle();
+  assert.equal(el.paused, false);
+  off();
+});
+
+test('an error event left over from the first try does not skip the track its second try is playing', async () => {
+  await playTrack(B); // the one element is made by the first track
+  const el = FakeAudio.last;
+  off();
+  P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
+  await settle();
+  const tries = refuseTimes(el, 1);
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(tries(), 1);
+  assert.equal(P.state().playing, A);
+  starts.length = 0;
+  // setting the source again cleared the element's error; the event was already queued
+  assert.equal(el.error, null);
+  el.on.error.forEach((f) => f());
+  await settle();
+  assert.equal(P.state().playing, A);
+  assert.equal(P.state().error, '');
+  assert.deepEqual(starts, [], 'no other track loaded');
+  off();
+});
+
+test('unticking the playing track moves on to the one after it that is still ticked', async () => {
+  for (const [playing, ids, next] of [
+    [B, [A, C], C],
+    [C, [A, B], A],
+    [B, [A], A],
+  ]) {
+    await playTrack(playing);
+    P.set({ on: true, volume: 40, ids, current: playing });
+    assert.equal(P.state().loading, next, `${titleOf(playing)} unticked`);
+    off();
+    await settle();
+  }
+  await playTrack(B);
+  P.set({ on: true, volume: 40, ids: [B, C], current: B });
+  assert.equal(P.state().loading, null, 'unticking another leaves it playing');
+  assert.equal(P.state().playing, B);
+  off();
+});
+
+test('a context whose resume() never settles: the music waits for the next click', async () => {
+  await playTrack(B); // the one context is made by the first track
+  off();
+  const ctx = FakeContext.last,
+    resume = ctx.resume;
+  ctx.state = 'suspended';
+  ctx.resume = () => new Promise(() => {});
+  try {
+    await playTrack(A);
+    // the player gives resume() 300 ms
+    for (let i = 0; i < 100 && !P.state().waiting; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(P.state().waiting, true);
+    assert.equal(FakeAudio.last.paused, true, 'not playing on into silence');
+  } finally {
+    ctx.resume = resume;
+    ctx.state = 'running';
+  }
+  click();
+  await settle();
+  assert.equal(P.state().waiting, false);
+  assert.equal(FakeAudio.last.paused, false);
+  off();
+});

@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs'),
+  path = require('path');
 const { loadUnit } = require('./load.cjs');
 loadUnit('chess-core.js');
 loadUnit('board-core.js');
@@ -1150,4 +1152,84 @@ test('resigning, agreeing or claiming a draw after the flag fell is a loss on ti
     assert.equal(r.game.clock.left.w, 0, `${end.name}: the clock is stored at 0, not negative`);
   }
   assert.deepEqual(P.claimDraw(g, 7500).game.result, { result: '1/2-1/2', reason: 'repetition' }, 'in time');
+});
+
+test('a takeback after the flag fell ends the game on time, the moves left on the board', () => {
+  const moves = [
+    ['e2e4', 0],
+    ['e7e5', 1000],
+  ];
+  // White to move with 5:03, running since 1000
+  for (const [who, g] of [
+    ['vs human', game('5+3', moves)],
+    ['vs Stockfish', sfGame('w', '5+3', moves)],
+  ]) {
+    assert.equal(P.takeback(g, 1000 + 290000).game.result, null, `${who}: in time`);
+    const late = P.takeback(g, 1000 + 303000);
+    assert.deepEqual(late.game.result, { result: '0-1', reason: 'time', side: 'w' }, who);
+    assert.deepEqual(B.ucis(late), ['e2e4', 'e7e5'], who);
+    assert.equal(late.game.clock.left.w, 0, who);
+    assert.equal(late.game.clock.since, null, who);
+  }
+});
+
+// chasolver (vendor/chasolver.wasm) looks for a mate by any legal moves: lockedDead must never call dead what it can win
+test('lockedDead agrees with chasolver', () => {
+  const bytes = fs.readFileSync(path.join(__dirname, '..', 'vendor', 'chasolver.wasm'));
+  const { exports: X } = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+  const solve = (fen, side) => {
+    const b = Buffer.from(fen, 'utf8');
+    new Uint8Array(X.memory.buffer, X.buf(), b.length).set(b);
+    return ['unwinnable', 'winnable', 'undecided', 'refused'][X.solve(b.length, side === 'w' ? 0 : 1)];
+  };
+  const dead = (fen) => P.lockedDead(CC.parseFen(fen).pos);
+  for (const fen of [
+    '8/8/1k6/p1p1p1p1/P1P1P1P1/8/4K3/8 w - - 0 1',
+    '4k3/4b3/8/p1p1p1p1/P1P1P1P1/8/7K/8 b - - 0 29',
+    '8/8/1k6/p1p1p1p1/P1P1P1P1/8/4K3/2b5 w - - 0 1',
+    '7k/p7/P1p1p3/1pP1Pp2/1PK2Pp1/6Pb/8/8 w - - 0 1',
+    '8/6p1/4BpPp/1k2pP1P/1p1pP2K/1PpP4/2P5/8 w - - 0 1',
+    '8/2p5/2Ppkp1p/1p1PpP1P/1P2P1p1/5pP1/3K1P2/6B1 b - - 0 1',
+    '3k4/p1b3p1/Pp1p1pP1/1PpP1P2/p1P1p2p/P3P2P/5K2/8 w - - 0 1',
+    '6k1/8/5b1p/p1p1p1pP/P1P1PpP1/5P2/8/2K3b1 w - - 0 1',
+  ]) {
+    assert.equal(dead(fen), true, fen);
+    assert.deepEqual([solve(fen, 'w'), solve(fen, 'b')], ['unwinnable', 'unwinnable'], fen);
+  }
+  // a way through for a king, a bishop that reaches a pawn, a pawn that can move, one that can take
+  for (const fen of [
+    '8/8/1k6/p1p1p3/P1P1P3/8/4K3/8 w - - 0 1',
+    '4k3/3b4/8/p1p1p1p1/P1P1P1P1/8/7K/8 b - - 0 1',
+    '8/8/1k6/p1p1p1p1/P1P1P1P1/8/4K2P/8 w - - 0 1',
+    '8/8/1k6/p1p1p1pp/P1P1P1PP/8/4K3/8 w - - 0 1',
+  ]) {
+    assert.equal(dead(fen), false, fen);
+    assert.ok([solve(fen, 'w'), solve(fen, 'b')].includes('winnable'), fen);
+  }
+});
+
+test('a Stockfish game from a position, and a claimed fifty-move draw, survive a reload', () => {
+  const reload = (b) => B.restore(JSON.parse(JSON.stringify(B.save(b))));
+  let g = P.start(playAll(B.fromFen(), ['e2e4', 'e7e5', 'g1f3']), null, '2026.12.25', {
+    mode: 'stockfish',
+    you: 'b',
+    keep: true,
+  });
+  for (const u of ['b8c6', 'f1b5', 'a7a6']) g = P.move(g, CC.stepFromUci(B.pos(g), u), 0);
+  g = P.addCritique(g, { j: 3, cls: 'mistake', best: 'g8f6' });
+  assert.equal(g.game.critique.length, 1);
+  const r = reload(g);
+  assert.deepEqual(r.game, g.game);
+  assert.equal(r.game.from, 3);
+  assert.deepEqual(B.ucis(r), B.ucis(g));
+  // a flagged move from before the game is dropped
+  const early = { ...g, game: { ...g.game, critique: [{ j: 1, cls: 'mistake', best: 'c7c5' }] } };
+  assert.deepEqual(reload(early).game.critique, []);
+
+  const fifty = P.claimDraw(game(null, [['a1a2', 0]], '4k3/8/8/8/8/8/4P3/R3K3 w - - 99 80'), 0);
+  assert.deepEqual(fifty.game.result, { result: '1/2-1/2', reason: 'fifty' });
+  assert.deepEqual(reload(fifty).game.result, fifty.game.result);
+  // one move short of it, the same stored result isn't believed
+  const short = game(null, [['a1a2', 0]], '4k3/8/8/8/8/8/4P3/R3K3 w - - 98 80');
+  assert.equal(reload({ ...short, game: { ...short.game, result: fifty.game.result } }).game.result, null);
 });

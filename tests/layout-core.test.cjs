@@ -4,7 +4,7 @@ const { loadUnit } = require('./load.cjs');
 loadUnit('layout-core.js');
 const LC = window.LayoutCore;
 const VIEWS = ['replay', 'free', 'game', 'edit'];
-const PANELS = ['header', 'moves', 'comment', 'analysis', 'plot', 'tray', 'panel'];
+const PANELS = ['header', 'moves', 'comment', 'analysis', 'plot', 'tray', 'panel', 'dock'];
 const boxes = (L) => PANELS.filter((k) => L[k]).map((k) => [k, L[k]]);
 // MoveList's chrome as it draws it (tx() sizes, 0.8 × the text): the panel's padding (2 × 16), title row (15 × 1.4)
 // and its margin (12), and the borders (2, not scaled); the tight panel (off the desktop in one column, and on a
@@ -25,6 +25,39 @@ test('two columns on a desktop', () => {
   assert.equal(L.plot.x + L.plot.w, 1440 - 12);
 });
 
+// every box of L inside the w × h stage and clear of the others, the board, the eval bar and the player bars included
+function checkBoxes(L, w, h, id) {
+  const all = boxes(L);
+  const b = { x: L.board.x, y: L.board.y, w: L.board.size, h: L.board.size };
+  all.push(['board', b]);
+  if (L.eval) all.push(['eval', { x: L.eval.x, y: b.y, w: L.eval.w, h: b.h }]);
+  // over and under the board, or in a column beside it, level with its top and foot
+  const { h: bh, gap, side } = L.bars;
+  all.push(
+    ['top bar', side ? { ...side, y: b.y, h: bh } : { x: b.x, y: b.y - gap - bh, w: b.w, h: bh }],
+    ['bottom bar', side ? { ...side, y: b.y + b.h - bh, h: bh } : { x: b.x, y: b.y + b.h + gap, w: b.w, h: bh }],
+  );
+  // a flowing box's height is its contents' (the view lays the column out), so only its width and start are checked; the
+  // page it is on scrolls, so in a very short window its board may end below the fold
+  const scrolls = L.flow && h <= 320;
+  for (const [k, x] of all)
+    assert.ok(
+      x.x >= -0.5 && x.y >= -0.5 && x.x + x.w <= w + 0.5 && (x.flow || scrolls || x.y + x.h <= h + 0.5),
+      `${id}: ${k} outside ${JSON.stringify(x)}`,
+    );
+  const fixed = all.filter(([, x]) => !x.flow);
+  for (let i = 0; i < fixed.length; i++)
+    for (let j = i + 1; j < fixed.length; j++)
+      assert.ok(!overlap(fixed[i][1], fixed[j][1]), `${id}: ${fixed[i][0]} overlaps ${fixed[j][0]}`);
+  if (L.flow)
+    for (const [k, x] of all.filter(([, x]) => x.flow))
+      assert.ok(
+        x.y >= L.flow.top - 0.5 && Math.abs(x.x - L.flow.x) < 0.5 && Math.abs(x.w - L.flow.w) < 0.5,
+        `${id}: ${k} off the flowing column`,
+      );
+}
+
+// [dw, dh]: a viewport as large as the stage, and one larger by the Transport bar and the stage's padding
 test('boxes stay inside and never overlap', () => {
   for (const [w, h] of [
     [1920, 1000],
@@ -36,40 +69,45 @@ test('boxes stay inside and never overlap', () => {
     [390, 770],
     [320, 500],
     [2560, 1000],
-  ]) {
+  ])
+    for (const [name, text] of Object.entries(LC.TEXT_SIZES))
+      for (const view of VIEWS)
+        for (const video of [false, true])
+          for (const [dw, dh] of [
+            [0, 0],
+            [20, 82],
+          ]) {
+            const id = `${w}x${h} in ${w + dw}x${h + dh} ${name} ${view} video=${video}`;
+            const L = LC.compute({ w, h, vw: w + dw, vh: h + dh, text, view, video });
+            assert.ok(L.board.size >= 200, `${id}: board ${L.board.size}`);
+            checkBoxes(L, w, h, id);
+            if (video) assert.equal(L.h, h, id);
+          }
+});
+
+test('boxes stay inside and never overlap in a short window with the Transport bar in the sidebar', () => {
+  let docked = 0,
+    beside = 0;
+  for (const [w, h] of [
+    [863, 286],
+    [863, 407],
+    [740, 300],
+    [667, 375],
+    [667, 300],
+    [568, 320],
+    [568, 260],
+    [769, 257],
+  ])
     for (const [name, text] of Object.entries(LC.TEXT_SIZES))
       for (const view of VIEWS)
         for (const video of [false, true]) {
-          const id = `${w}x${h} ${name} ${view} video=${video}`;
-          const L = LC.compute({ w, h, text, view, video });
-          assert.ok(L.board.size >= 200, `${id}: board ${L.board.size}`);
-          const all = boxes(L);
-          const b = { x: L.board.x, y: L.board.y, w: L.board.size, h: L.board.size };
-          all.push(['board', b]);
-          if (L.eval) all.push(['eval', { x: L.eval.x, y: b.y, w: L.eval.w, h: b.h }]);
-          all.push(
-            ['top bar', { x: b.x, y: b.y - L.bars.gap - L.bars.h, w: b.w, h: L.bars.h }],
-            ['bottom bar', { x: b.x, y: b.y + b.h + L.bars.gap, w: b.w, h: L.bars.h }],
-          );
-          // a flowing box's height is its contents' (the view lays the column out), so only its width and start are checked
-          for (const [k, x] of all)
-            assert.ok(
-              x.x >= -0.5 && x.y >= -0.5 && x.x + x.w <= w + 0.5 && (x.flow || x.y + x.h <= L.h + 0.5),
-              `${id}: ${k} outside ${JSON.stringify(x)} (h ${L.h})`,
-            );
-          const fixed = all.filter(([, x]) => !x.flow);
-          for (let i = 0; i < fixed.length; i++)
-            for (let j = i + 1; j < fixed.length; j++)
-              assert.ok(!overlap(fixed[i][1], fixed[j][1]), `${id}: ${fixed[i][0]} overlaps ${fixed[j][0]}`);
-          if (L.flow)
-            for (const [k, x] of all.filter(([, x]) => x.flow))
-              assert.ok(
-                x.y >= L.flow.top - 0.5 && Math.abs(x.x - L.flow.x) < 0.5 && Math.abs(x.w - L.flow.w) < 0.5,
-                `${id}: ${k} off the flowing column`,
-              );
-          if (video) assert.equal(L.h, h, id);
+          const id = `${w}x${h} docked ${name} ${view} video=${video}`,
+            L = LC.compute({ w, h, vw: w + 8, vh: h, text, view, video, dock: true });
+          checkBoxes(L, w, h, id);
+          if (L.dock) docked++;
+          if (L.bars.side) beside++;
         }
-  }
+  assert.ok(docked > 100 && beside > 10, `${docked} docked, ${beside} with the player bars beside the board`);
 });
 
 // a video in a very short window (a phone held sideways, 568×260): the board gives up its 200 px so the player bars and
@@ -629,4 +667,56 @@ test('the paused one-column page pins a smaller board once scrolled past it', ()
   // a game (no eval bar) starts the board where the eval bar would be
   const g = LC.compute({ w: 382, h: 803, vw: 390, vh: 844, cols: 1, view: 'game', pinned: true });
   assert.ok(!g.eval && g.board.x === 0, 'game');
+});
+
+// what each column count leaves of the viewport for the stage's area, [width, height] (shell.html: the stage's padding
+// and gap and the Transport bar)
+const leaves = (vw, vh) => ({
+  1: [8, 49],
+  2: vw < 600 || vh < 500 ? [20, 63] : vw < 1181 ? [20, 68] : [32, 82],
+});
+
+// Stage measures its area and picks the columns; the layout it then draws changes the area, which is measured again
+test('the column count settles in every window, from either count', () => {
+  let guarded = 0;
+  for (let vw = 360; vw <= 1600; vw += 20)
+    for (let vh = 300; vh <= 1300; vh += 10)
+      for (const text of [1, 1.3])
+        for (const from of [1, 2]) {
+          const room = leaves(vw, vh),
+            area = (cols) => ({ w: vw - room[cols][0], h: vh - room[cols][1], vw, vh, text });
+          const run = (next) => {
+            const seen = [from];
+            for (let i = 0; i < 6; i++) seen.push(next(seen[i]));
+            return seen;
+          };
+          const settled = (seen) => new Set(seen.slice(3)).size === 1;
+          const off = {},
+            picked = run((was) => LC.pickColumns({ ...area(was), was, off }));
+          assert.ok(settled(picked), `${vw}x${vh} text ${text}: ${picked}`);
+          // by the size alone some windows switch for good
+          if (!settled(run((was) => LC.columns({ ...area(was), prevCols: was })))) guarded++;
+        }
+  assert.ok(guarded > 0, 'no window here needs the guard');
+});
+
+test('a one-column window stays so while two columns would leave over a quarter of the height empty', () => {
+  // not tall for its width, and the board beside the sidebar over 380 px: only the empty height decides
+  const at = (prevCols) => LC.columns({ w: 780, h: 595, prevCols });
+  assert.equal(at(1), 1);
+  assert.equal(at(2), 2);
+  assert.equal(at(null), 2);
+  assert.equal(LC.columns({ w: 780, h: 560, prevCols: 1 }), 2, 'shorter: less of it empty');
+});
+
+test("the export's scale and size: the screen's density, the longer side at most 1920 px, even sides", () => {
+  assert.equal(LC.exportScale(800, 600, 2), 2);
+  assert.equal(LC.exportScale(1440, 900, 2), 1920 / 1440);
+  assert.equal(LC.exportScale(390, 844, 3), 1920 / 844, 'by the height when that is longer');
+  assert.equal(LC.exportScale(2560, 1440, 1), 0.75, 'a larger page is scaled down');
+  assert.equal(LC.exportScale(800, 600, undefined), 1);
+  assert.equal(LC.exportPx(1440, 1920 / 1440), 1920);
+  assert.equal(LC.exportPx(391, 1), 390);
+  assert.equal(LC.exportPx(390.9, 1.5), 586);
+  assert.equal(LC.exportPx(0, 1), 2, 'never nothing');
 });

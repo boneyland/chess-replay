@@ -730,3 +730,31 @@ test('keyAtOneThread: a stopped run’s key at one thread, the rest as it was', 
   );
   for (const bad of ['', 'not json', '{"threads":4}', 'null', '"x"']) assert.equal(A.keyAtOneThread(bad), null, bad);
 });
+
+// SFEngine's cancel() answers with the last score it had, not null: a search cut short must not pass for a finished one
+test('a stopped search’s last score is not kept, so a resumed run searches that position again', async () => {
+  const ctl = new AbortController(),
+    kept = [];
+  let calls = 0;
+  const engine = {
+    search() {
+      calls++;
+      if (calls < 3) return { promise: Promise.resolve({ cp: calls, depth: 22, pv: [], best: null }), cancel() {} };
+      let done;
+      const promise = new Promise((r) => (done = r));
+      setTimeout(() => ctl.abort(), 0);
+      return { promise, cancel: () => done({ cp: 99, depth: 6, pv: [], best: null }) };
+    },
+  };
+  const out = await A.runAnalysis({
+    engine,
+    ...SCHOLAR,
+    headers: {},
+    signal: ctl.signal,
+    onProgress: () => {},
+    onSearched: (R) => kept.push(R.map((r) => r.cp)),
+  });
+  assert.equal(out, null);
+  assert.equal(calls, 3);
+  assert.deepEqual(kept, [[1], [1, 2]]);
+});
