@@ -988,6 +988,8 @@ for (const name of BROWSERS)
             'kept in chess-music-1',
           );
           // the speaker mutes the music too: paused where it is, Settings says so, and unmuted it goes on from there
+          // (muted 6 s in, so that a track started over couldn't be back there within the 4 s allowed below)
+          await p.waitForFunction(() => window.MusicPlayer.sounding().time >= 6, null, { timeout: 30000 });
           await p.getByRole('button', { name: 'Mute sounds and music' }).click();
           await p.waitForFunction(() => window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
           await p.getByText('Muted by the speaker button').waitFor({ timeout: 5000 });
@@ -997,7 +999,14 @@ for (const name of BROWSERS)
           assert.equal((await player()).playing, 'b:goldberg-29', 'still the same track');
           await p.getByRole('button', { name: 'Unmute', exact: true }).click();
           await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
-          assert.ok((await p.evaluate(() => window.MusicPlayer.sounding().time)) >= at, 'went on from there');
+          // WebKit's clock reads up to about a second behind for a moment after a resume (no seek, no reload), then is
+          // past where it was: PR 308's CI read it in that moment
+          await p
+            .waitForFunction((t) => window.MusicPlayer.sounding().time >= t, at, { timeout: 4000 })
+            .catch(async (e) => {
+              const now = await p.evaluate(() => window.MusicPlayer.sounding().time);
+              throw new Error(`the music didn't go on from ${at} s: at ${now} s (${e.message})`);
+            });
           assert.equal(await p.getByRole('button', { name: 'Mute sounds and music' }).count(), 1);
           // Next three times at once: only the last choice plays, whatever finishes downloading first
           const next = p.getByRole('button', { name: 'Next', exact: true });
