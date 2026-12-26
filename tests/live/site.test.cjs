@@ -776,6 +776,9 @@ for (const name of BROWSERS)
         async () => {
           const g = await open(browser, { width: 1440, height: 900 });
           const p = g.page;
+          // the single-thread engine: Firefox's threaded one can hang on its searches three times over, which ends the run,
+          // and the line then measured was each move's own search, starting over at each (main, 2026-12-01 and 12-26)
+          await p.addInitScript(spyEngine, { noSharedMemory: true });
           await p.addInitScript(() => {
             try {
               if (!sessionStorage.getItem('seeded')) {
@@ -821,6 +824,11 @@ for (const name of BROWSERS)
             await p.waitForTimeout(250);
           }
           const w = await p.evaluate(() => window.__bar);
+          assert.equal(
+            await p.getByRole('button', { name: /^Analyse the game: analysing/ }).count(),
+            1,
+            'the game analysis still runs, so the line is its own',
+          );
           const drops = w
             .slice(1)
             .map((x, i) => w[i] - x)
@@ -1656,33 +1664,42 @@ for (const name of BROWSERS)
             await page.keyboard.press('ArrowRight');
             await steady();
           }
-          // a step glides its pieces; Play straight after stops the glide (as an export starting does: no glide in a video)
-          const glides = () =>
-            page.evaluate(
-              () =>
-                document
-                  .getAnimations()
-                  .filter((a) => a.playState === 'running' && a.effect && a.effect.target instanceof HTMLImageElement)
-                  .length,
-            );
+          // a step glides its pieces; Play straight after stops the glide (as an export starting does: no glide in a video).
+          // The glide runs 100 times slower here: its 0.28 s can pass before a slow WebKit in CI answers the first look
+          // (2026-11-23, 11-27 and 12-26), and one that ended by itself would count as stopped
+          await page.evaluate(() => {
+            const animate = Element.prototype.animate;
+            window.__animate = animate;
+            Element.prototype.animate = function (...args) {
+              const a = animate.apply(this, args);
+              if (this instanceof HTMLImageElement) a.playbackRate = 0.01;
+              return a;
+            };
+          });
+          // whether any piece glides, once that is `want` (or 5 s have passed)
+          const gliding = (want) =>
+            page
+              .waitForFunction(
+                (want) =>
+                  want ===
+                  document
+                    .getAnimations()
+                    .some((a) => a.playState === 'running' && a.effect && a.effect.target instanceof HTMLImageElement),
+                want,
+                { timeout: 5000 },
+              )
+              .then(
+                () => want,
+                () => !want,
+              );
           await page.keyboard.press('ArrowRight');
-          // the glide starts once React has drawn the step: WebKit in CI draws a frame only every 0.3 s or so
-          const glided = await page
-            .waitForFunction(
-              () =>
-                document
-                  .getAnimations()
-                  .some((a) => a.playState === 'running' && a.effect && a.effect.target instanceof HTMLImageElement),
-              null,
-              { timeout: 2000 },
-            )
-            .then(
-              () => true,
-              () => false,
-            );
-          assert.ok(glided, 'the step glides');
+          assert.equal(await gliding(true), true, 'the step glides');
           await page.keyboard.press('Space');
-          assert.equal(await glides(), 0, 'Play stopped the glide');
+          assert.equal(await gliding(false), false, 'Play stopped the glide');
+          await page.evaluate(() => {
+            Element.prototype.animate = window.__animate;
+            delete window.__animate;
+          });
           await page.keyboard.press('Space');
           await head.focus();
           await page.keyboard.press('Home');
@@ -3004,8 +3021,10 @@ for (const name of BROWSERS)
               });
               await p.screenshot({ path: path.join(OUT, `${host}-layout-${w}x${h}-${view}-${text}.png`) });
             };
-            // the sample game paused at move 20
-            await p.locator('[data-ply="38"]').click();
+            // the sample game paused at move 20, picked by keyboard: a click first scrolls the move into view, and the
+            // one-column page settling after that scroll can put another move under the pointer before the press lands
+            // (320×568 in Firefox on a slow runner, 2026-11-21 and 12-14)
+            await p.locator('[data-ply="38"]').press('Enter');
             await p
               .locator('.plabel')
               .filter({ hasText: /^20\. / })
