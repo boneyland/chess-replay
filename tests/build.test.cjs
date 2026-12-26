@@ -98,6 +98,55 @@ test('the policy allows CDN scripts by their exact URLs, not their hosts', () =>
   );
 });
 
+// The live tests replace the page's fetch for these services, so a host missing from the policy would show nowhere else.
+// Every https origin the page's code names (comments dropped) is either one it talks to, in connect-src, or one it only
+// links to: a new one fails here until it is put in API_HOSTS (build.cjs) or, for a link, below
+test('the policy lets the page reach every service its code talks to', () => {
+  const { loadUnit } = require('./load.cjs');
+  const { jsx, plain } = require(path.join(ROOT, 'build-js.cjs'));
+  const page = fs.readFileSync(path.join(ROOT, 'out', 'site', 'chess-game-video.html'), 'utf8');
+  const connect = page
+    .match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)[1]
+    .split('; ')
+    .find((d) => d.startsWith('connect-src '))
+    .split(' ');
+  const LINKS = [
+    'https://chess-replay.onrender.com',
+    'https://creativecommons.org',
+    'https://github.com',
+    'https://polyformproject.org',
+    'https://www.apache.org',
+    'https://www.gnu.org',
+  ];
+  // data the page shows as links: where the piece sets and the music come from
+  const CREDITS = ['piece-sets.js', 'music-core.js', 'sample-analysis.js'];
+  const app = path.join(ROOT, 'app'),
+    found = new Map();
+  for (const f of fs.readdirSync(app).filter((f) => /\.jsx?$/.test(f) && f !== 'sw.js' && !CREDITS.includes(f))) {
+    const code = (/x$/.test(f) ? jsx : plain)(fs.readFileSync(path.join(app, f), 'utf8'), f);
+    for (const [u] of code.matchAll(/https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+/gi)) found.set(u, f);
+  }
+  for (const [u, f] of found)
+    assert.ok(connect.includes(u) || LINKS.includes(u), `${u} (${f}) is in neither connect-src nor the links`);
+  // the services themselves, by name: a scan that found nothing would pass the loop above
+  loadUnit('chess-core.js');
+  loadUnit('lichess-core.js');
+  const L = window.LichessCore,
+    START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const asked = [
+    L.tablebaseUrl(START),
+    L.cloudUrl(START, 1),
+    L.explorerUrl(START, {}),
+    'https://huggingface.co/oauth/token',
+    'https://boneyland-queen-pawn-8.hf.space/gradio_api',
+    'https://unpkg.com/stockfish',
+  ].map((u) => new URL(u).origin);
+  for (const o of asked) {
+    assert.ok(connect.includes(o), o + ' in connect-src');
+    assert.ok(found.has(o), o + " in the page's code");
+  }
+});
+
 test('render.yaml lets no other site frame the page', () => {
   const yaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8');
   const h = Object.fromEntries(
@@ -538,4 +587,38 @@ test('the built site serves the bundled music from music/, byte for byte, and sw
     'no track kept at install',
   );
   assert.match(sw, new RegExp(`^const MUSIC_CACHE = '${window.MusicCore.CACHE}';`, 'm'));
+});
+
+// Render deploys only when a file its buildFilter names changes: a file the build reads that it leaves out would wait for
+// the next deploy to go live (vision/** was missing once). The build runs here with its reads recorded
+test("render.yaml's buildFilter covers every file the build reads", () => {
+  const spy = path.join(ROOT, 'tests', 'fixtures', 'record-reads.cjs'),
+    list = path.join(ROOT, 'tests', 'out', 'build-reads.json');
+  fs.mkdirSync(path.dirname(list), { recursive: true });
+  fs.rmSync(list, { force: true });
+  execFileSync(process.execPath, ['-r', spy, path.join(ROOT, 'build.cjs')], {
+    cwd: ROOT,
+    env: { ...process.env, RECORD_READS: list },
+  });
+  const reads = JSON.parse(fs.readFileSync(list, 'utf8'))
+    .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+    .filter((f) => !f.startsWith('../') && !f.startsWith('out/'));
+  for (const f of [
+    'build.cjs',
+    'build-js.cjs',
+    'render.yaml',
+    'app/shell.html',
+    'openings/a.tsv',
+    'vision/ort.wasm.min.mjs',
+  ])
+    assert.ok(reads.includes(f), f + ' recorded');
+  const yaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8'),
+    block = yaml.match(/^( *)buildFilter:\n\1 {2}paths:\n((?:\1 {4}- .+\n)+)/m);
+  assert.ok(block, 'buildFilter with paths');
+  const paths = [...block[2].matchAll(/- (.+)/g)].map((m) => m[1].trim());
+  const covered = (f) => paths.some((p) => (p.endsWith('/**') ? f.startsWith(p.slice(0, -2)) : f === p));
+  assert.deepEqual(
+    [...new Set(reads)].filter((f) => !covered(f)),
+    [],
+  );
 });

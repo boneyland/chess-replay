@@ -16,20 +16,46 @@ const MUSIC = window.MusicCore.CACHE;
 const VISION = window.VisionCore.CACHE,
   OLD_VISION = VISION.replace(/\d+$/, (n) => n - 1);
 
+let built = false; // once for the file: every test reads the same build
+
 // Loads the built sw.js in a vm with a fake self, caches and fetch, and dispatches fetch events at it
 // status: what the network answers (200 unless given; offline: the fetch fails); fetched gets each URL, fetchOpts the
 // options a URL was fetched with; windows: the ids of the site's open windows (clients.matchAll); reg: the registration
 // tampered: a CDN answers a wrong body, which a fetch given its integrity refuses (as the browser's does)
-function load({ status = 200, offline = false, windows = [], reg = {}, tampered = false } = {}) {
-  execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
+// missing: the files next to the page the network doesn't have, on which cache.addAll fails as the browser's does
+// answer: (url, how many times it has been asked for, the fetch's options) → a Response, a promise of one or an error to
+// throw, in place of the network's usual answer (undefined: the usual one)
+// pageTimeout, keepTimeout: PAGE_TIMEOUT_MS and KEEP_TIMEOUT_MS, in ms
+function load({
+  status = 200,
+  offline = false,
+  windows = [],
+  reg = {},
+  tampered = false,
+  missing = [],
+  answer = () => undefined,
+  pageTimeout,
+  keepTimeout,
+} = {}) {
+  if (!built) built = !!execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
   // the prune a moment after a visit to the page runs at once (awaited through held)
-  const src = fs
-    .readFileSync(path.join(ROOT, 'out', 'site', 'sw.js'), 'utf8')
-    .replace(/^const PRUNE_DELAY_MS = \d+;/m, 'const PRUNE_DELAY_MS = 0;');
+  let src = fs.readFileSync(path.join(ROOT, 'out', 'site', 'sw.js'), 'utf8');
+  for (const [name, ms] of [
+    ['PRUNE_DELAY_MS', 0],
+    ['PAGE_TIMEOUT_MS', pageTimeout],
+    ['KEEP_TIMEOUT_MS', keepTimeout],
+  ]) {
+    if (ms === undefined) continue;
+    const line = new RegExp(`^const ${name} = \\d+;`, 'm');
+    assert.match(src, line);
+    src = src.replace(line, `const ${name} = ${ms};`);
+  }
   const stores = {},
     puts = [],
+    added = [],
     fetched = [],
     fetchOpts = [],
+    waited = { skipped: false },
     handlers = {};
   const store = (name) => stores[name] || (stores[name] = new Map());
   const caches = {
@@ -39,7 +65,13 @@ function load({ status = 200, offline = false, windows = [], reg = {}, tampered 
         puts.push([name, u]);
         store(name).set(u, r);
       },
-      addAll: async () => {},
+      // all or nothing: one file missing rejects, and none is kept
+      addAll: async (urls) => {
+        added.push([name, [...urls]]);
+        const gone = urls.find((u) => missing.includes(u));
+        if (gone) throw new TypeError('Request failed: ' + gone);
+        for (const u of urls) store(name).set(u, new Response('from network'));
+      },
     }),
     match: async (u, { cacheName } = {}) =>
       cacheName in stores ? stores[cacheName].get(typeof u === 'string' ? u : u.url) : undefined,
@@ -51,14 +83,20 @@ function load({ status = 200, offline = false, windows = [], reg = {}, tampered 
     addEventListener: (t, f) => {
       handlers[t] = f;
     },
-    skipWaiting: async () => {},
+    skipWaiting: async () => {
+      waited.skipped = true;
+    },
     registration: reg,
     clients: { claim: async () => {}, matchAll: async () => windows.map((id) => ({ id })) },
   };
   // a same-origin answer, as the browser's fetch gives one (Node's Response says 'default')
   const fakeFetch = async (req, opts) => {
-    fetched.push(typeof req === 'string' ? req : req.url);
+    const url = typeof req === 'string' ? req : req.url;
+    fetched.push(url);
     fetchOpts.push(opts);
+    const own = await answer(url, fetched.filter((u) => u === url).length, opts);
+    if (own instanceof Error) throw own;
+    if (own) return own;
     if (offline) throw new TypeError('Failed to fetch');
     if (tampered && opts && opts.integrity) throw new TypeError('Failed integrity metadata check');
     return Object.defineProperty(new Response('from network', { status }), 'type', {
@@ -114,7 +152,22 @@ function load({ status = 200, offline = false, windows = [], reg = {}, tampered 
     await done;
   };
   const VERSION = src.match(/^const VERSION = '([0-9a-f]+)';/m)[1];
-  return { stores, store, puts, fetched, fetchOpts, held, fetchEvent, activate, install, VERSION, windows, src };
+  return {
+    stores,
+    store,
+    puts,
+    added,
+    waited,
+    fetched,
+    fetchOpts,
+    held,
+    fetchEvent,
+    activate,
+    install,
+    VERSION,
+    windows,
+    src,
+  };
 }
 
 const WASM = 'https://site.test/vision/ort.wasm.min.mjs';
@@ -404,4 +457,88 @@ test('a CDN file with no pinned hash goes with the integrity the page asked for,
   const u = 'https://fonts.gstatic.com/s/x.woff2';
   await (await sw.fetchEvent(u)).text();
   assert.ok(!sw.fetchOpts[0].integrity, 'none pinned, none asked');
+});
+
+const LOCAL_OF = (src) => JSON.parse(src.match(/^const LOCAL = (\[.*?\]);/m)[1]);
+
+test("install keeps the page and every file next to it in this deploy's copy, then takes over", async () => {
+  const sw = load();
+  await sw.install();
+  const LOCAL = LOCAL_OF(sw.src);
+  assert.equal(LOCAL[0], PAGE);
+  assert.deepEqual(sw.added, [['chess-replay-' + sw.VERSION, LOCAL]]);
+  assert.equal(sw.waited.skipped, true, 'skipWaiting');
+});
+
+// a worker that installed without one of its files would take over and serve an offline page that breaks
+test('a file next to the page that is missing fails the install, and the old worker stays', async () => {
+  const gone = LOCAL_OF(load().src).find((f) => /\.wasm$/.test(f));
+  const sw = load({ missing: [gone] });
+  await assert.rejects(sw.install(), new RegExp('Request failed: ' + gone));
+  assert.equal(sw.waited.skipped, false, 'no skipWaiting');
+});
+
+// a CDN file: three tries, and one that never arrives doesn't fail the install (it is kept when the page first uses it)
+test('install tries a CDN file three times, whether it errs, fails or never answers', async () => {
+  const hang = (opts) =>
+    new Promise((_, no) => opts.signal.addEventListener('abort', () => no(new TypeError('aborted'))));
+  const bad = {
+    'an error status': () => new Response('busy', { status: 503 }),
+    'a failed fetch': () => new TypeError('Failed to fetch'),
+    'no answer': (opts) => hang(opts),
+  };
+  for (const [what, fail] of Object.entries(bad)) {
+    const u = REMOTE_OF(load().src).find((x) => /react\.production/.test(x));
+    for (const failing of [2, 3]) {
+      const sw = load({
+        keepTimeout: 20,
+        answer: (url, n, opts) => (url === u && n <= failing ? fail(opts) : undefined),
+      });
+      await sw.install();
+      const says = `${what}, ${failing} times`;
+      assert.equal(sw.fetched.filter((x) => x === u).length, 3, says);
+      assert.equal(
+        sw.puts.some((p) => p[1] === u),
+        failing < 3,
+        says + ': kept only if the last try answered',
+      );
+      assert.equal(sw.waited.skipped, true, says + ': installed all the same');
+    }
+  }
+});
+
+test("install keeps the font files the fonts' stylesheet names", async () => {
+  const font = 'https://fonts.gstatic.com/s/ibm/x.woff2';
+  const sw = load({
+    answer: (url) =>
+      /^https:\/\/fonts\.googleapis\.com\//.test(url)
+        ? new Response(`@font-face{src:url(${font}) format('woff2')}@font-face{src:url(${font}) format('woff2')}`)
+        : undefined,
+  });
+  await sw.install();
+  assert.deepEqual(
+    sw.puts.filter((p) => p[1] === font),
+    [['chess-replay-' + sw.VERSION, font]],
+  );
+});
+
+// a connection that is up but gets nothing through: the page comes from the copy rather than after the browser's own timeout
+test('a page the network never answers comes from the kept copy once PAGE_TIMEOUT_MS is over', async () => {
+  const never = () => new Promise(() => {});
+  const sw = load({ pageTimeout: 0, answer: never });
+  sw.store('chess-replay-' + sw.VERSION).set(PAGE, new Response('kept page', { status: 200 }));
+  const late = new Promise((_, no) => setTimeout(no, 5000, new Error('no answer in 5 s')).unref());
+  const r = await Promise.race([sw.fetchEvent('https://site.test/', 'GET', 'navigate'), late]);
+  assert.equal(await r.text(), 'kept page');
+  assert.equal(r.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+});
+
+test('a page slower than PAGE_TIMEOUT_MS with no kept copy is waited for', async () => {
+  const slow = (url) =>
+    new Promise((ok) =>
+      setTimeout(() => ok(Object.defineProperty(new Response('late page'), 'type', { value: 'basic' })), 50),
+    );
+  const sw = load({ pageTimeout: 0, answer: slow });
+  const r = await sw.fetchEvent('https://site.test/', 'GET', 'navigate');
+  assert.equal(await r.text(), 'late page');
 });

@@ -30,7 +30,7 @@ const pw = (() => {
   }
 })();
 const { serve } = require('./serve.cjs');
-const { loadedOn, boardBox, settled, square, namePending, engineOn } = require('./board.cjs');
+const { loadedOn, boardBox, settled, square, namePending, engineOn, rated } = require('./board.cjs');
 
 const ROOT = path.join(__dirname, '..', '..');
 const OUT = path.join(ROOT, 'tests', 'out', 'live');
@@ -97,6 +97,13 @@ async function shareFen(p) {
   await dialog.waitFor({ state: 'detached', timeout: 5000 });
   return fen;
 }
+// every page open() gave the running subtest, for the check after it (checkErrors)
+const opened = [];
+// known (set on what open() returned): a pattern for the errors a subtest means to cause
+const checkErrors = (gs) => {
+  const errs = gs.flatMap((g) => (g.closed || g.errors.splice(0)).filter((e) => !(g.known && g.known.test(e))));
+  assert.deepEqual(errs, [], 'errors on the page during this subtest');
+};
 // opts: the context's options, and newViewer: true for a page with no settings stored (the Stockfish switch left at its default)
 async function open(browser, viewport, opts) {
   const { newViewer, ...ctxOpts } = opts || {};
@@ -154,29 +161,46 @@ async function open(browser, viewport, opts) {
     if (!(webkit && wasmCut(`${e.message} ${e.stack || ''}`)))
       errors.push(e.message + (e.stack ? ' ' + e.stack.split('\n').slice(0, 3).join(' | ') : ''));
   });
-  return { ctx, page, errors };
+  const g = { ctx, page, errors };
+  // the errors up to the context's close: WebKit logs what the close itself cuts off
+  const close = ctx.close.bind(ctx);
+  ctx.close = (...a) => {
+    if (!g.closed) g.closed = [...errors];
+    return close(...a);
+  };
+  opened.push(g);
+  return g;
 }
-// Lichess's real cloud evaluation, as some tests use it: the answers it sends (status codes) are recorded from the context
-// on, and cloudShown waits for the page to show one. Where Lichess sent no 200 (it rate-limits GitHub's shared runners
-// with a 429, or doesn't answer in time: CI, 2026-11-27, four failures in a day while local runs passed) the subtest is
-// skipped with what Lichess sent; a 200 the page never shows still fails
-const watchCloud = (ctx) => {
-  const got = [];
-  ctx.on('response', (r) => {
-    if (r.url().startsWith('https://lichess.org/api/cloud-eval')) got.push(r.status());
-  });
-  return got;
-};
-const cloudShown = async (st, p, got) => {
-  try {
-    await p.waitForFunction(() => /cloud depth \d+/i.test(document.body.innerText), null, { timeout: 20000 });
-    return true;
-  } catch (e) {
-    if (got.includes(200)) throw e;
-    st.skip(`Lichess's cloud evaluation sent no answer (${got.length ? got.join(', ') : 'nothing'})`);
-    return false;
-  }
-};
+// Lichess's cloud evaluation, faked: the page's own fetch answers (a Playwright route in Firefox leaks into later
+// contexts: the next tests' offline reload and explorer scroll failed on GitHub after one). The real one was asked until
+// 2026-12-26: it rate-limits GitHub's shared runners, and the tests then skipped themselves.
+// any: the answer for every position; known: answers by FEN (its first four fields), any other position a 404, as Lichess
+// answers one it never analysed; play: any's line is the first of these moves that is legal there. The FENs asked are in
+// the page's window.__cloud
+const CLOUD_E4 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cloud-e4-3lines.json'), 'utf8'));
+const cloudKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
+const fakeCloud = (ctx, spec) =>
+  ctx.addInitScript(({ any, known, play }) => {
+    const f = window.fetch;
+    window.__cloud = [];
+    window.fetch = function (u) {
+      if (!String(u).startsWith('https://lichess.org/api/cloud-eval')) return f.apply(this, arguments);
+      const fen = new URL(String(u)).searchParams.get('fen');
+      window.__cloud.push(fen);
+      let ans = any || (known && known[fen.split(' ').slice(0, 4).join(' ')]);
+      if (ans && play) {
+        const pos = window.ChessCore.posFromFen(fen);
+        const move = play.find((m) => window.ChessCore.applyUci(pos, m));
+        ans = { ...ans, fen, pvs: [{ ...ans.pvs[0], moves: move }] };
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(ans || { error: 'No cloud evaluation available for that position' }), {
+          status: ans ? 200 : 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    };
+  }, spec);
 // the elements reaching past the window's right edge, when the page scrolls sideways (none when it doesn't)
 // every running animation and transition done (dialogs rise, menus fade): a measure taken mid-way reads a scaled, shifted box
 // the time-based animations only: a scroll-driven one (the pinned board's shrink, shell.html's .pin-morph) never
@@ -422,17 +446,22 @@ for (const name of BROWSERS)
       }
       const browser = await LAUNCH[name]();
       t.after(() => browser.close());
-      const { ctx, page, errors } = await open(browser, { width: 1440, height: 900 });
+      const shared = await open(browser, { width: 1440, height: 900 }),
+        { ctx, page, errors } = shared;
       // a subtest's own contexts close after it, failed or not: one that threw before its ctx.close() left its page
       // running (a Stockfish search with it) for the rest of the run, and Firefox's later 3 s waits timed out (CI, 2026-11-17)
-      t.afterEach(() =>
-        Promise.all(
-          browser
-            .contexts()
-            .filter((c) => c !== ctx)
+      // Then no page it used, the shared one included, may have logged an error
+      t.afterEach(async () => {
+        const pages = [shared, ...opened.splice(0).filter((g) => g !== shared)];
+        await Promise.all(
+          pages
+            .filter((g) => g !== shared)
+            .map((g) => g.ctx)
+            .concat(browser.contexts().filter((c) => c !== ctx))
             .map((c) => c.close().catch(() => {})),
-        ),
-      );
+        );
+        checkErrors(pages);
+      });
       // requests go through the page (same origin), so they take the browser's network path and proxy
       const get = (p) =>
         page.evaluate(async (u) => {
@@ -896,14 +925,7 @@ for (const name of BROWSERS)
         // the panel's text is upper-cased by CSS, so innerText reads it that way
         const panel = page.getByText(/your move ·/i);
         await panel.waitFor({ timeout: 5000 });
-        await page.waitForFunction(
-          () =>
-            /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(document.body.innerText),
-          null,
-          { timeout: 45000 },
-        );
-        const text = await panel.innerText();
-        assert.doesNotMatch(text, /can’t run here|stopped/i, text);
+        await rated(page, 45000);
         await page.screenshot({ path: path.join(OUT, host + '-own-move.png') });
         assert.deepEqual(errors, []);
       });
@@ -927,7 +949,8 @@ for (const name of BROWSERS)
       await t.test(
         'desktop: background music plays from a kept copy, and a file of your own survives a reload',
         async () => {
-          const { ctx: c2, page: p, errors: errs } = await open(browser, { width: 1440, height: 900 });
+          const g = await open(browser, { width: 1440, height: 900 }),
+            { ctx: c2, page: p, errors: errs } = g;
           await p.goto(base, { waitUntil: 'load' });
           await p.locator('.dock-primary').waitFor({ state: 'attached' });
           const player = () => p.evaluate(() => ({ ...window.MusicPlayer.state(), ...window.MusicPlayer.sounding() }));
@@ -1060,8 +1083,9 @@ for (const name of BROWSERS)
           // (music.js fail()). The line is left out there; the asserts above that no track was skipped catch the
           // failure that matters
           const wk = browser.browserType().name() === 'webkit';
+          if (wk) g.known = /^Failed to load resource \(blob:http:\/\/[^)]*:0\)$/;
           assert.deepEqual(
-            errs.filter((e) => !(wk && /^Failed to load resource \(blob:http:\/\/[^)]*:0\)$/.test(e))),
+            errs.filter((e) => !(g.known && g.known.test(e))),
             [],
           );
           await c2.close();
@@ -1616,7 +1640,12 @@ for (const name of BROWSERS)
                 t0,
                 { timeout: 8000, polling: 100 },
               )
-              .catch(() => {});
+              .catch(async (e) => {
+                const shown = await page.evaluate(() => window.__shown);
+                throw new Error(
+                  `${cancel ? 'a cancelled drag' : 'a let-go'} at ${(t0 + 0.35).toFixed(2)} s: the playhead never moved, or stopped inside the move (from ${t0} s it showed ${shown.join(', ') || 'nothing new'}): ${e.message}`,
+                );
+              });
             const t1 = await now();
             // inside the move is t0 + 0.12 up to its landing and badge (0.9 s after); settled is t0 or past that
             assert.ok(
@@ -1659,6 +1688,107 @@ for (const name of BROWSERS)
           await page.keyboard.press('Home');
         },
       );
+
+      // the seek bar with a real mouse: a press goes to its place, a drag takes the playhead along, the let-go keeps it
+      // there (but for the settle out of a move), and the mouse moving on without its button leaves it alone
+      await t.test('desktop: a click and a drag on the seek bar move the playhead', async () => {
+        const sk = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = sk.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await settled(p);
+        const bar = await p.getByRole('slider', { name: 'Playhead' }).boundingBox();
+        const time = (cls) =>
+          p.evaluate((c) => {
+            const [m, x] = document.querySelector(c).textContent.split(':');
+            return +m * 60 + +x;
+          }, cls);
+        const total = await time('.ptime-total');
+        const to = (k, o) => p.mouse.move(bar.x + k * bar.width, bar.y + bar.height / 2, o);
+        // the playhead within `off` seconds of that part of the bar
+        const at = async (k, off, what) => {
+          for (const end = Date.now() + 5000; Date.now() < end; await p.waitForTimeout(50))
+            if (Math.abs((await time('.ptime')) - k * total) <= off) return;
+          assert.fail(`${what}: the playhead is at ${await time('.ptime')} s, not ${(k * total).toFixed(2)} s`);
+        };
+        const px = (2 * total) / bar.width; // two pixels of the bar, in seconds
+        assert.ok((await time('.ptime')) < 0.2 * total, 'the start is left of the press');
+        await to(0.3);
+        await p.mouse.down();
+        await at(0.3, px, 'the press');
+        await to(0.7, { steps: 6 });
+        await at(0.7, px, 'the drag');
+        await to(0.5, { steps: 6 });
+        await at(0.5, px, 'the drag back');
+        await p.mouse.up();
+        // the settle takes the playhead on or back out of a move's slide
+        await p.waitForTimeout(1500);
+        await at(0.5, 2, 'the let-go');
+        const left = await time('.ptime');
+        await to(0.9, { steps: 6 });
+        await p.waitForTimeout(300);
+        assert.equal(await time('.ptime'), left, 'no button held: the playhead stays');
+        assert.deepEqual(sk.errors, []);
+        await sk.ctx.close();
+      });
+
+      // the eval graph with a real mouse: a click goes to the move under it, a drag through the moves it crosses; a
+      // right-click seeks nothing, and a press whose release is lost ends once the mouse moves with no button held
+      await t.test('desktop: the eval graph goes to a move by click and drag, not by right-click', async () => {
+        const eg = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = eg.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await settled(p);
+        const box = await p.locator('.part-eval-graph svg').boundingBox(),
+          N = await p.locator('.moves-list [data-ply]').count();
+        assert.ok(N > 30, `the sample game's moves (${N})`);
+        const to = (ply, o) => p.mouse.move(box.x + ((ply + 1) / N) * box.width, box.y + box.height / 2, o);
+        // the Moves panel's Tab stop is the move shown
+        const shown = () =>
+          p.evaluate(() => +document.querySelector('.moves-list [data-ply][tabindex="0"]').dataset.ply);
+        const at = (ply, what) =>
+          p
+            .waitForFunction(
+              (n) => +document.querySelector('.moves-list [data-ply][tabindex="0"]').dataset.ply === n,
+              ply,
+              { timeout: 5000 },
+            )
+            .catch(async () => assert.fail(`${what}: move ${await shown()} is shown, not ${ply}`));
+        await to(8);
+        await p.mouse.down();
+        await at(8, 'the press');
+        await p.mouse.up();
+        await to(20, { steps: 4 });
+        await p.waitForTimeout(300);
+        assert.equal(await shown(), 8, 'moving over the graph only hovers');
+        await p.mouse.click(box.x + (21 / N) * box.width, box.y + box.height / 2, { button: 'right' });
+        await to(24, { steps: 4 });
+        await p.waitForTimeout(300);
+        assert.equal(await shown(), 8, 'a right-click goes nowhere');
+        await p.keyboard.press('Escape'); // the context menu, where the browser shows one
+        await to(12);
+        await p.mouse.down();
+        await at(12, 'the second press');
+        await to(28, { steps: 8 });
+        await at(28, 'the drag');
+        await to(16, { steps: 8 });
+        await at(16, 'the drag back');
+        await p.mouse.up();
+        // a release the page never hears of (under a menu, outside the window)
+        await p.evaluate(() =>
+          window.addEventListener('pointerup', (e) => e.stopImmediatePropagation(), { capture: true, once: true }),
+        );
+        await to(10);
+        await p.mouse.down();
+        await at(10, 'the third press');
+        await p.mouse.up();
+        await to(26, { steps: 4 });
+        await p.waitForTimeout(300);
+        assert.equal(await shown(), 10, 'after a lost release the mouse only hovers');
+        assert.deepEqual(eg.errors, []);
+        await eg.ctx.close();
+      });
 
       // the Moves panel scrolls like the opening explorer: a mouse drag scrolls it, selects nothing and picks no move
       await t.test('desktop: the Moves panel scrolls with the wheel and a mouse drag', async () => {
@@ -1928,12 +2058,7 @@ for (const name of BROWSERS)
         await fl.page.screenshot({ path: path.join(OUT, host + '-flipped.png') });
         // the move started Stockfish: a reload that cuts off its loading files is logged by WebKit as errors (worker script
         // and wasm "due to access control checks", and an [object Event]), so the reload waits for the move's verdict
-        await fl.page.waitForFunction(
-          () =>
-            /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(document.body.innerText),
-          null,
-          { timeout: 60000 },
-        );
+        await rated(fl.page, 60000);
         // the flip is remembered
         await fl.page.reload({ waitUntil: 'load' });
         await fl.page.locator('.dock-primary').waitFor();
@@ -2084,12 +2209,7 @@ for (const name of BROWSERS)
             .waitFor({ timeout: 5000 }),
         );
         // the verdict's search loading cut off by the context's close is an error in WebKit
-        await p.waitForFunction(
-          () =>
-            /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(document.body.innerText),
-          null,
-          { timeout: 60000 },
-        );
+        await rated(p, 60000);
         assert.deepEqual(ph.errors, []);
         await ph.ctx.close();
       });
@@ -2424,6 +2544,96 @@ for (const name of BROWSERS)
         assert.deepEqual(fx.errors, []);
         await fx.ctx.close();
       });
+      // an export that fails says why, in a box as modal as the overlay it replaces: no key reaches the page behind, Esc
+      // or Close leaves nothing inert and puts the focus back, nothing is saved, and the next export works
+      await t.test(
+        'desktop: a failed export says why, closes, and can be tried again',
+        { timeout: 120000 },
+        async () => {
+          const fx = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+          const p = fx.page;
+          fx.known = /^Export failed/; // logged for its stack
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          // the third frame's draw throws while __fail is set
+          await p.evaluate(() => {
+            const make = window.ExportDraw.compositor;
+            window.__fail = true;
+            window.ExportDraw.compositor = (...a) => {
+              const c = make(...a),
+                draw = c.draw;
+              let n = 0;
+              c.draw = (...b) => {
+                if (window.__fail && ++n === 3) throw new RangeError('the third frame broke');
+                return draw(...b);
+              };
+              return c;
+            };
+            window.__keys = 0;
+            window.addEventListener('keydown', () => window.__keys++);
+          });
+          const downloads = [];
+          p.on('download', (d) => downloads.push(d));
+          const exportNow = async () => {
+            const dialog = await openShare(p);
+            await p.getByRole('radio', { name: 'WebP' }).click();
+            await p
+              .locator('#tw-webp-width')
+              .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
+            await p.locator('#tw-clip-from').selectOption({ index: 1 });
+            await p.locator('#tw-clip-to').selectOption({ index: 1 });
+            await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+          };
+          const failed = p.getByRole('alertdialog', { name: 'Export failed' }),
+            running = p.getByRole('dialog', { name: 'Exporting' });
+          for (const how of ['Esc', 'Close']) {
+            await exportNow();
+            await assert.doesNotReject(failed.waitFor({ timeout: 60000 }), `${how}: the failure shows`);
+            assert.equal(await failed.locator('.export-err').innerText(), 'RangeError: the third frame broke');
+            assert.equal(await running.count(), 0, `${how}: no export running behind it`);
+            assert.ok(
+              await p.evaluate(() => !!document.querySelector('[aria-label="Share and export"]').closest('[inert]')),
+              `${how}: the page behind is inert`,
+            );
+            const label = await p.locator('.plabel').textContent(),
+              keys = await p.evaluate(() => window.__keys);
+            await p.keyboard.press('ArrowRight');
+            await p.keyboard.press('Tab');
+            assert.equal(
+              await p.evaluate(() => document.activeElement.textContent),
+              'Close',
+              `${how}: Tab stays on Close`,
+            );
+            assert.equal(await p.evaluate(() => window.__keys), keys, `${how}: no key reached the page`);
+            assert.equal(await p.locator('.plabel').textContent(), label);
+            if (how === 'Esc') {
+              await p.screenshot({ path: path.join(OUT, host + '-export-failed.png') });
+              await p.keyboard.press('Escape');
+            } else await failed.getByRole('button', { name: 'Close' }).click();
+            await assert.doesNotReject(failed.waitFor({ state: 'detached', timeout: 5000 }), `${how} closes it`);
+            assert.equal(await p.locator('[inert]').count(), 0, `${how}: nothing left inert`);
+            assert.equal(
+              await p.evaluate(() => document.activeElement.getAttribute('aria-label')),
+              'Share and export',
+              `${how}: the focus is back on the button that opened the export`,
+            );
+            assert.equal(downloads.length, 0, `${how}: nothing saved`);
+          }
+          await p.evaluate(() => (window.__fail = false));
+          const saved = p.waitForEvent('download', { timeout: 90000 });
+          await exportNow();
+          await saved;
+          await assert.doesNotReject(running.waitFor({ state: 'detached', timeout: 10000 }));
+          assert.equal(await failed.count(), 0, 'the next export works');
+          const logged = fx.errors.filter((e) => fx.known.test(e));
+          assert.equal(logged.length, 2, 'each failure logged once: ' + logged.join(' | '));
+          assert.deepEqual(
+            fx.errors.filter((e) => !fx.known.test(e)),
+            [],
+          );
+          await fx.ctx.close();
+        },
+      );
       // the export's overlay is modal: the page behind it is inert (a Tab or a key there once put frames from the wrong
       // moment into the file), the focus stays in it, a file dropped meanwhile is refused (and kept from the browser), and
       // once it closes the focus is back on the button that opened the export
@@ -2992,29 +3202,20 @@ for (const name of BROWSERS)
       // one, up to three, then runs one thread
       // the verdict on the move just made, and what the page's engines did if it never comes
       const verdictOn = (p, timeout) =>
-        p
-          .waitForFunction(
-            () =>
-              /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(
-                document.body.innerText,
-              ),
-            null,
-            { timeout },
-          )
-          .catch(async (e) => {
-            const at = await p.evaluate(() => ({
-              now: Math.round(performance.now()),
-              urls: window.__sf.urls.map((u) => u.split('/').pop()),
-              at: window.__sf.at,
-              ended: window.__sf.ended,
-              posted: window.__sf.posted.slice(-6),
-              text: (document.body.innerText.match(/(your move|thinking|Starting|Stockfish)[^\n]{0,80}/gi) || []).slice(
-                0,
-                6,
-              ),
-            }));
-            throw new Error(`${e.message}\n${JSON.stringify(at)}`);
-          });
+        rated(p, timeout).catch(async (e) => {
+          const at = await p.evaluate(() => ({
+            now: Math.round(performance.now()),
+            urls: window.__sf.urls.map((u) => u.split('/').pop()),
+            at: window.__sf.at,
+            ended: window.__sf.ended,
+            posted: window.__sf.posted.slice(-6),
+            text: (document.body.innerText.match(/(your move|thinking|Starting|Stockfish)[^\n]{0,80}/gi) || []).slice(
+              0,
+              6,
+            ),
+          }));
+          throw new Error(`${e.message}\n${JSON.stringify(at)}`);
+        });
       const ownMoveRated = async (p, timeout = 60000) => {
         await settled(p);
         const b = await boardBox(p);
@@ -3042,7 +3243,6 @@ for (const name of BROWSERS)
             );
           });
         await verdictOn(p, timeout);
-        assert.doesNotMatch(await p.getByText(/your move ·/i).innerText(), /can’t run here|stopped/i);
         return p.evaluate(() => window.__sf);
       };
       const threadedOf = (seen) => seen.urls.filter((u) => /stockfish-19-lite\.js$/.test(u)).length,
@@ -3295,11 +3495,6 @@ for (const name of BROWSERS)
             await p.mouse.up();
             // three threaded tries, each up to Full's 30 s load timeout and the 9 s probe, then the single-thread engine's start
             await verdictOn(p, 150000);
-            assert.doesNotMatch(
-              await p.getByText(/your move ·/i).innerText(),
-              /can’t run here|stopped/i,
-              single ? 'single kept' : 'not kept',
-            );
             const seen = await p.evaluate(() => window.__sf);
             assert.equal(seen.urls.filter((u) => /stockfish-19-lite\.js$/.test(u)).length, 3, seen.urls.join(' '));
             assert.equal(
@@ -3358,27 +3553,18 @@ for (const name of BROWSERS)
           await p.mouse.move(tt.x, tt.y, { steps: 8 });
           await p.mouse.up();
           // what the page saw, if the verdict never comes (WebKit timed out here on GitHub, 2026-10-27)
-          await p
-            .waitForFunction(
-              () =>
-                /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(
-                  document.body.innerText,
-                ),
-              null,
-              { timeout: 45000 },
-            )
-            .catch(async (e) => {
-              const at = await p.evaluate(() => ({
-                isolated: crossOriginIsolated,
-                urls: window.__sf.urls,
-                posted: window.__sf.posted.slice(-6),
-                text: (
-                  document.body.innerText.match(/(your move|thinking|Starting|Stockfish)[^\n]{0,80}/gi) || []
-                ).slice(0, 6),
-              }));
-              throw new Error(`${e.message}\n${JSON.stringify(at)}\nerrors: ${JSON.stringify(nb.errors)}`);
-            });
-          assert.doesNotMatch(await p.getByText(/your move ·/i).innerText(), /can’t run here|stopped/i);
+          await rated(p, 45000).catch(async (e) => {
+            const at = await p.evaluate(() => ({
+              isolated: crossOriginIsolated,
+              urls: window.__sf.urls,
+              posted: window.__sf.posted.slice(-6),
+              text: (document.body.innerText.match(/(your move|thinking|Starting|Stockfish)[^\n]{0,80}/gi) || []).slice(
+                0,
+                6,
+              ),
+            }));
+            throw new Error(`${e.message}\n${JSON.stringify(at)}\nerrors: ${JSON.stringify(nb.errors)}`);
+          });
           const seen = await p.evaluate(() => window.__sf);
           assert.ok(
             seen.urls.some((u) => /stockfish-19-lite-single\.js$/.test(u)) &&
@@ -3426,7 +3612,6 @@ for (const name of BROWSERS)
               .sort((a, b) => parseFloat(getComputedStyle(b).fontSize) - parseFloat(getComputedStyle(a).fontSize))[0];
             return s ? s.textContent : null;
           });
-        const verdict = /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i;
         const drag = async (b, from, to) => {
           const f = square(b, from),
             tt = square(b, to);
@@ -3457,10 +3642,7 @@ for (const name of BROWSERS)
         );
         await drag(b, 'e2', 'e4');
         await assert.doesNotReject(label.filter({ hasText: /1\. e4/ }).waitFor({ timeout: 5000 }));
-        await p.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), verdict.source, {
-          timeout: 45000,
-        });
-        assert.doesNotMatch(await panel('Analysis'), /can’t run here|stopped/i);
+        await rated(p, 45000);
         // Black's move, by the same viewer
         await drag(b, 'e7', 'e5');
         await assert.doesNotReject(label.filter({ hasText: /1… e5/ }).waitFor({ timeout: 5000 }));
@@ -3469,9 +3651,7 @@ for (const name of BROWSERS)
         await assert.doesNotReject(label.filter({ hasText: /2\. Nf3/ }).waitFor({ timeout: 5000 }));
         await p.keyboard.press('ArrowLeft');
         await assert.doesNotReject(label.filter({ hasText: /1… e5/ }).waitFor({ timeout: 5000 }));
-        await p.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), verdict.source, {
-          timeout: 45000,
-        });
+        await rated(p, 45000);
         await p.waitForTimeout(1500);
         assert.equal(await headline(), '1… e5');
         assert.match(await label.innerText(), /1… e5/);
@@ -3526,9 +3706,7 @@ for (const name of BROWSERS)
             .filter({ hasText: /1\. e4/ })
             .waitFor({ timeout: 5000 }),
         );
-        await ph.page.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), verdict.source, {
-          timeout: 45000,
-        });
+        await rated(ph.page, 45000);
         await ph.page.screenshot({ path: path.join(OUT, host + '-board-phone.png') });
         assert.deepEqual(ph.errors, []);
         await ph.ctx.close();
@@ -4046,12 +4224,12 @@ for (const name of BROWSERS)
         const p = ep.page;
         await p.addInitScript(() => {
           try {
-            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfTime: 1 }));
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfTime: 4 }));
           } catch (e) {}
         });
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
-        // a two-move game, analysed in a few seconds
+        // a two-move game, analysed in about ten seconds: long enough that the editor is open before it ends
         await p.getByRole('button', { name: 'Import game' }).click();
         // typed, not filled: Firefox over WebDriver BiDi can miss fill()'s text (see typeFen)
         await p.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }).click();
@@ -4069,13 +4247,17 @@ for (const name of BROWSERS)
         await p.getByRole('button', { name: 'Edit position' }).click();
         const field = p.getByRole('textbox', { name: 'FEN' });
         await assert.doesNotReject(field.waitFor({ timeout: 5000 }));
+        // the finished run's analysis, stored with the game
+        const analysed = () => !!JSON.parse(localStorage.getItem('chess-video.files.v1') || '{}').analysis;
+        assert.equal(await p.evaluate(analysed), false, 'the analysis is still running as the editor opens');
         await typeFen(field, '4k3/8/8/8/8/8/8/4K3 w - - 0 1');
         await p.getByRole('button', { name: 'Settings' }).click();
         await p.keyboard.press('Escape');
         await p.getByRole('button', { name: 'Menu', exact: true }).click();
         await p.keyboard.press('Escape');
         assert.equal(await field.isVisible(), true, 'Esc closed the menus, not the editor');
-        await p.waitForTimeout(8000);
+        await p.waitForFunction(analysed, null, { timeout: 60000 });
+        await p.waitForTimeout(500);
         assert.equal(await field.inputValue(), '4k3/8/8/8/8/8/8/4K3 w - - 0 1', 'the editor outlived the analysis');
         assert.deepEqual(ep.errors, []);
         await ep.ctx.close();
@@ -5998,20 +6180,16 @@ for (const name of BROWSERS)
         assert.deepEqual(ta.errors, []);
         await ta.ctx.close();
       });
-      // Lichess's cloud evaluation (the real service), off by default: on, the free board's position asks it once (the
+      // Lichess's cloud evaluation (faked), off by default: on, the free board's position asks it once (the
       // start's before and after are one position) and its deeper answer shows, labelled; a position it hasn't analysed
       // falls back to Stockfish; Prefer cloud leaves the browser engine idle where the cloud is deep enough
       await t.test(
         'desktop: the cloud evaluation shows on the free board only when on, and a miss falls back to Stockfish',
-        async (st) => {
+        async () => {
           const ce = await open(browser, { width: 1440, height: 900 });
           const p = ce.page,
-            sent = [],
-            got = watchCloud(ce.ctx);
-          ce.ctx.on('request', (r) => {
-            if (r.url().startsWith('https://lichess.org/api/cloud-eval'))
-              sent.push(new URL(r.url()).searchParams.get('fen'));
-          });
+            sent = () => p.evaluate(() => window.__cloud);
+          await fakeCloud(ce.ctx, { known: { [cloudKey(CLOUD_E4.fen)]: CLOUD_E4 } });
           const text = () => p.evaluate(() => document.body.innerText);
           const E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
           await p.goto(base, { waitUntil: 'load' });
@@ -6019,7 +6197,7 @@ for (const name of BROWSERS)
           await setUpFen(p, E4);
           await p.waitForFunction(() => /depth \d+/i.test(document.body.innerText), null, { timeout: 20000 });
           await p.waitForTimeout(1000);
-          assert.deepEqual(sent, [], 'nothing sent with the setting off');
+          assert.deepEqual(await sent(), [], 'nothing sent with the setting off');
           assert.doesNotMatch(await text(), /cloud depth/i);
           await p.getByRole('button', { name: 'Settings' }).click();
           await p.getByRole('tab', { name: 'Online' }).click();
@@ -6027,19 +6205,16 @@ for (const name of BROWSERS)
           assert.equal(await p.getByRole('switch', { name: /Prefer cloud/ }).count(), 1);
           await p.keyboard.press('Escape');
           await setUpFen(p, E4.replace(' 0 1', ' 0 2')); // the same position, a new board
-          if (!(await cloudShown(st, p, got))) return ce.ctx.close();
+          await p.waitForFunction(() => /cloud depth 60/i.test(document.body.innerText), null, { timeout: 20000 });
           // one position asked (its before and after are one); a request cut off by a re-render may go again
-          assert.deepEqual(
-            [...new Set(sent.map((f) => f.split(' ').slice(0, 4).join(' ')))],
-            [E4.split(' ').slice(0, 4).join(' ')],
-          );
-          const asked = sent.length;
+          assert.deepEqual([...new Set((await sent()).map(cloudKey))], [cloudKey(E4)]);
+          const asked = (await sent()).length;
           assert.equal(await p.locator('[title^="Lichess cloud, depth"]').count(), 1);
           await p.screenshot({ path: path.join(OUT, host + '-cloud-eval.png') });
           // a position the cloud has never seen: a 404, then Stockfish's search
           await setUpFen(p, 'r1b1k2r/pp3ppp/2n1p3/q7/1b1P4/2N2N1P/PP1B1PP1/R2QKB1R b KQkq - 0 9');
-          for (let i = 0; i < 50 && sent.length <= asked; i++) await p.waitForTimeout(100);
-          assert.equal(sent.length, asked + 1);
+          await p.waitForFunction((n) => window.__cloud.length > n, asked, { timeout: 5000 });
+          assert.equal((await sent()).length, asked + 1);
           await p.waitForTimeout(1000); // the 404's answer
           await p.waitForFunction(
             () => /(^|\s)depth \d+/i.test(document.body.innerText) && !/cloud depth/i.test(document.body.innerText),
@@ -6054,16 +6229,11 @@ for (const name of BROWSERS)
           await setUpFen(p, E4.replace(' 0 1', ' 0 3'));
           await p.waitForFunction(() => /cloud depth \d+/i.test(document.body.innerText), null, { timeout: 20000 });
           assert.doesNotMatch(await text(), /Thinking/i);
-          assert.equal(sent.length, asked + 1, 'from the cache');
+          assert.equal((await sent()).length, asked + 1, 'from the cache');
           // nothing to go deeper on: a timed search in the browser doesn't reach the cloud's depth 60
           await p.waitForTimeout(1000);
           assert.equal(await p.getByRole('button', { name: /^Go deeper/ }).count(), 0);
-          // the browser logs the miss's 404 itself, or a 429 when CI's runners have asked Lichess too often (the
-          // page backs off for a minute, LichessCore)
-          assert.deepEqual(
-            ce.errors.filter((e) => !/status of (404|429) .*lichess\.org\/api\/cloud-eval/.test(e)),
-            [],
-          );
+          assert.deepEqual(ce.errors, []);
           await ce.ctx.close();
         },
       );
@@ -6198,8 +6368,9 @@ for (const name of BROWSERS)
             'here',
             'the switch is remembered',
           );
+          ex.known = /status of 401/;
           assert.deepEqual(
-            ex.errors.filter((e) => !/status of 401/.test(e)),
+            ex.errors.filter((e) => !ex.known.test(e)),
             [],
           );
           await ex.ctx.close();
@@ -6292,15 +6463,11 @@ for (const name of BROWSERS)
       // Go deeper on a loaded analysis's move asks the cloud (the setting on): with Stockfish off, stepping onto the move
       // sends nothing and the analysis's eval stands; with it on, Go deeper's first level runs by itself (auto) and the
       // cloud's deeper answer shows, labelled
-      await t.test("desktop: Go deeper on an analysed move takes the cloud's answer", async (st) => {
+      await t.test("desktop: Go deeper on an analysed move takes the cloud's answer", async () => {
         const gd = await open(browser, { width: 1440, height: 900 });
         const p = gd.page,
-          sent = [],
-          got = watchCloud(gd.ctx);
-        gd.ctx.on('request', (r) => {
-          if (r.url().startsWith('https://lichess.org/api/cloud-eval'))
-            sent.push(new URL(r.url()).searchParams.get('fen'));
-        });
+          sent = () => p.evaluate(() => window.__cloud);
+        await fakeCloud(gd.ctx, { any: CLOUD_E4, play: ['g8f6', 'd7d5'] });
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
         await p.getByRole('button', { name: 'Settings' }).click();
@@ -6312,10 +6479,10 @@ for (const name of BROWSERS)
         await p.locator('[data-ply="0"]').click();
         const deeper = p.getByRole('button', { name: /^Go deeper/ });
         await p.waitForTimeout(800);
-        assert.deepEqual(sent, [], "with Stockfish off, the analysis's eval stands");
+        assert.deepEqual(await sent(), [], "with Stockfish off, the analysis's eval stands");
         await sfSwitch.click();
-        if (!(await cloudShown(st, p, got))) return gd.ctx.close();
-        assert.equal(new Set(sent).size, 1, "the move's position asked");
+        await p.waitForFunction(() => /cloud depth 60/i.test(document.body.innerText), null, { timeout: 20000 });
+        assert.equal(new Set(await sent()).size, 1, "the move's position asked");
         await p.screenshot({ path: path.join(OUT, host + '-cloud-go-deeper.png') });
         // Stockfish switched off (its deeper search likely still running): the cloud's answer stays, the + goes, and no
         // frame in between shows the analysis's or Stockfish's eval instead (sampled every frame for a second, and after
@@ -6357,21 +6524,9 @@ for (const name of BROWSERS)
         async () => {
           const gl = await open(browser, { width: 1440, height: 900 });
           const p = gl.page;
-          // the page's own fetch answers for the cloud (a Playwright route in Firefox leaks into later contexts)
-          await gl.ctx.addInitScript(() => {
-            const f = window.fetch;
-            window.fetch = function (u) {
-              if (!String(u).startsWith('https://lichess.org/api/cloud-eval')) return f.apply(this, arguments);
-              const fen = new URL(String(u)).searchParams.get('fen'),
-                pos = window.ChessCore.posFromFen(fen);
-              const move = ['a2a3', 'h2h3', 'a7a6', 'h7h6'].find((m) => window.ChessCore.applyUci(pos, m));
-              return Promise.resolve(
-                new Response(JSON.stringify({ fen, knodes: 1000, depth: 60, pvs: [{ moves: move, cp: 321 }] }), {
-                  status: 200,
-                  headers: { 'Content-Type': 'application/json' },
-                }),
-              );
-            };
+          await fakeCloud(gl.ctx, {
+            any: { knodes: 1000, depth: 60, pvs: [{ cp: 321 }] },
+            play: ['a2a3', 'h2h3', 'a7a6', 'h7h6'],
           });
           await p.addInitScript(() => {
             try {
@@ -6636,21 +6791,24 @@ for (const name of BROWSERS)
           await p
             .getByRole('button', { name: /^Analyse the game: analysing/ })
             .waitFor({ state: 'detached', timeout: 60000 });
-          const rated = /your move · .*(stockfish’s choice|cp vs|as good as)/i;
-          await p.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), rated.source, {
-            timeout: 30000,
-          });
+          await rated(p, 30000);
           const sf = await p.evaluate(() => window.__sf.posted);
           const hashes = sf.filter((m) => m.startsWith('setoption name Hash'));
           assert.equal(hashes[0], 'setoption name Hash value 32', "the run's hash table");
           assert.equal(hashes[hashes.length - 1], 'setoption name Hash value 64', "the live searches' after it");
-          // the run's two threads, then the live searches' one after it: no switching back and forth during the run
-          // (a page that can't run threads sends none)
-          const threads = sf.filter((m) => m.startsWith('setoption name Threads')).map((m) => +m.split(' ').pop());
-          assert.ok(
-            threads.length <= 3 && threads.indexOf(1, threads.indexOf(2)) >= threads.lastIndexOf(2),
-            'threads set: ' + threads.join(', '),
-          );
+          // the run's two threads, then the live searches' one after it: no switching back and forth during the run. An
+          // engine replaced part-way (Firefox's can hang) is told its count again; a page that can't run threads, or
+          // whose threaded engines all failed, ends on the single-thread build and sends none
+          const threads = sf.filter((m) => m.startsWith('setoption name Threads')).map((m) => +m.split(' ').pop()),
+            urls = await p.evaluate(() => window.__sf.urls),
+            threaded = /stockfish-19-lite\.js$/.test(urls[urls.length - 1]);
+          if (name === 'chromium') assert.ok(threaded, 'Chromium runs threads: ' + urls.join(' '));
+          if (threaded)
+            assert.deepEqual(
+              threads.filter((n, i) => n !== threads[i - 1]),
+              [2, 1],
+              'threads set: ' + threads.join(', '),
+            );
           assert.deepEqual(g.errors, []);
           await g.ctx.close();
         },
@@ -6721,31 +6879,11 @@ for (const name of BROWSERS)
       await t.test(
         'desktop: Prefer cloud takes a depth-25 cloud answer with asm.js, while Lite still searches',
         async () => {
-          const cloud = JSON.parse(
-            fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cloud-e4-3lines.json'), 'utf8'),
-          );
           const E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
           for (const asm of [true, false]) {
             const ac = await open(browser, { width: 1440, height: 900 });
             const p = ac.page;
-            // the page's own fetch answers for the cloud: a Playwright route in Firefox leaks into later contexts (the next
-            // tests' offline reload and explorer scroll failed on GitHub after one)
-            await ac.ctx.addInitScript(
-              (ans) => {
-                const f = window.fetch;
-                window.fetch = function (u) {
-                  return String(u).startsWith('https://lichess.org/api/cloud-eval')
-                    ? Promise.resolve(
-                        new Response(JSON.stringify(ans), {
-                          status: 200,
-                          headers: { 'Content-Type': 'application/json' },
-                        }),
-                      )
-                    : f.apply(this, arguments);
-                };
-              },
-              { ...cloud, depth: 25 },
-            );
+            await fakeCloud(ac.ctx, { any: { ...CLOUD_E4, depth: 25 } });
             if (asm)
               await ac.ctx.addInitScript(() => {
                 const v = WebAssembly.validate;
@@ -6788,25 +6926,9 @@ for (const name of BROWSERS)
       // the Stockfish switch off stops only the local engine: Lichess's cloud evaluation (its setting on) still shows, and
       // nothing is searched
       await t.test('desktop: with Stockfish switched off, the cloud evaluation still shows', async () => {
-        const cloud = JSON.parse(
-          fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cloud-e4-3lines.json'), 'utf8'),
-        );
         const ac = await open(browser, { width: 1440, height: 900 });
         const p = ac.page;
-        // the page's own fetch answers for the cloud (see Prefer cloud's test)
-        await ac.ctx.addInitScript(
-          (ans) => {
-            const f = window.fetch;
-            window.fetch = function (u) {
-              return String(u).startsWith('https://lichess.org/api/cloud-eval')
-                ? Promise.resolve(
-                    new Response(JSON.stringify(ans), { status: 200, headers: { 'Content-Type': 'application/json' } }),
-                  )
-                : f.apply(this, arguments);
-            };
-          },
-          { ...cloud, depth: 25 },
-        );
+        await fakeCloud(ac.ctx, { any: { ...CLOUD_E4, depth: 25 } });
         await p.addInitScript(spyEngine, {});
         await p.addInitScript(() => {
           try {
@@ -7093,12 +7215,7 @@ for (const name of BROWSERS)
             .waitFor({ timeout: 5000 }),
         );
         // a book move is rated like any other
-        await p.waitForFunction(
-          () =>
-            /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(document.body.innerText),
-          null,
-          { timeout: 45000 },
-        );
+        await rated(p, 45000);
         await row(p, 'c5').click();
         await assert.doesNotReject(label.filter({ hasText: /1… c5/ }).waitFor({ timeout: 5000 }));
         await named(p, /Sicilian Defense/);
@@ -8284,15 +8401,7 @@ for (const name of BROWSERS)
             await p.mouse.down();
             await p.mouse.move(to.x, to.y, { steps: 8 });
             await p.mouse.up();
-            await p.waitForFunction(
-              () =>
-                /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i.test(
-                  document.body.innerText,
-                ),
-              null,
-              { timeout: 45000 },
-            );
-            assert.doesNotMatch(await p.getByText(/your move ·/i).innerText(), /can’t run here|stopped/i);
+            await rated(p, 45000);
           }
           await p.screenshot({ path: path.join(OUT, host + '-offline.png') });
           await off.ctx.setOffline(false);
@@ -8348,10 +8457,7 @@ for (const name of BROWSERS)
           await p.mouse.down();
           await p.mouse.move(to.x, to.y, { steps: 8 });
           await p.mouse.up();
-          const rated = /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i;
-          await p.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), rated.source, {
-            timeout: 60000,
-          });
+          await rated(p, 60000);
           assert.match(await p.evaluate(() => document.body.innerText), /depth \d+/i);
           assert.equal(await engineSelect.inputValue(), 'Lite');
           // picking Full before it is downloaded opens the engine menu, at its Download button
@@ -8392,10 +8498,7 @@ for (const name of BROWSERS)
           // "thinking"
           await p.getByRole('button', { name: 'Engine options' }).click();
           await p.waitForFunction(() => /depth \d+/i.test(document.body.innerText), null, { timeout: 60000 });
-          await p.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), rated.source, {
-            timeout: 60000,
-          });
-          assert.doesNotMatch(await p.getByText(/your move ·/i).innerText(), /can’t run here|stopped/i);
+          await rated(p, 60000);
           const seen = await p.evaluate(() => window.__sf);
           assert.ok(
             seen.urls.some((u) => u.startsWith('blob:')),
@@ -8441,6 +8544,21 @@ for (const name of BROWSERS)
       // Export at screen size: the saved WebP is the page without the transport bar: the viewport's width by the stage
       // area's height and the stage's padding above and below it (one column's area padding too), at the screen's density
       // (held to 1920 px on its longer side), whatever the page was scrolled to. Two moves, at the full width, to keep the canvas small
+      // framesOf(p), called before an export starts: how many frames it said it draws ("Frame 3 of 24"), read once it is over
+      const framesOf = async (p) => {
+        await p.evaluate(() => {
+          window.__exportFrames = null;
+          const look = () => {
+            const l = document.querySelector('.part-exporting-dialog .export-line'),
+              m = l && /^Frame \d+ of (\d+)/.exec(l.textContent);
+            if (m) window.__exportFrames = +m[1];
+          };
+          if (window.__exportObs) window.__exportObs.disconnect();
+          window.__exportObs = new MutationObserver(look);
+          window.__exportObs.observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        return () => p.evaluate(() => window.__exportFrames);
+      };
       const exportSize = async (p, tag) => {
         const area = await p.locator('.stage-area').evaluate((el) => {
           const cs = getComputedStyle(el),
@@ -8467,6 +8585,8 @@ for (const name of BROWSERS)
         await p.locator('#tw-webp-width').selectOption({ index: 0 });
         await p.locator('#tw-clip-from').selectOption({ index: 1 });
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
+        const fps = parseInt(await p.locator('#tw-fps').inputValue(), 10),
+          frames = await framesOf(p);
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 120000 }),
           p.getByRole('button', { name: /^Export animated WebP/ }).click(),
@@ -8493,11 +8613,19 @@ for (const name of BROWSERS)
               y: buf.readUIntLE(at + 11, 3) * 2,
               w: buf.readUIntLE(at + 14, 3) + 1,
               h: buf.readUIntLE(at + 17, 3) + 1,
+              ms: buf.readUIntLE(at + 20, 3),
             });
           at += 8 + len + (len & 1);
         }
         assert.ok(anmf.length >= 2, 'the clip has several frames');
-        assert.deepEqual(anmf[0], { x: 0, y: 0, ...got }, 'the first frame is the whole canvas');
+        const { ms: first, ...whole } = anmf[0];
+        assert.ok(first > 0, 'the first frame shows for a while');
+        assert.deepEqual(whole, { x: 0, y: 0, ...got }, 'the first frame is the whole canvas');
+        // a frame that didn't change lengthens the one before, so the file lasts as long as the clip however few it holds
+        const N = await frames(),
+          lasts = anmf.reduce((x, f) => x + f.ms, 0);
+        assert.ok(N > anmf.length, `some of the ${N} frames were held (${anmf.length} in the file)`);
+        assert.ok(Math.abs(lasts - (N * 1000) / fps) <= 1, `${N} frames at ${fps} fps last ${lasts} ms`);
         for (const f of anmf) assert.ok(f.x + f.w <= got.w && f.y + f.h <= got.h, 'a frame inside the canvas');
         return { area, got };
       };
@@ -8623,27 +8751,47 @@ for (const name of BROWSERS)
         const p = dk.page;
         await openShare(p);
         await p.locator('#tw-fps').selectOption('8 fps');
-        // the samples of an MP4's video track: its stts box (found by walking the boxes, as the video data can hold the
-        // same four letters), as [count, delta] pairs
-        const samples = (buf) => {
+        // an MP4's tracks by kind ('vide', 'soun'), each from its stts box (found by walking the boxes, as the media can hold
+        // the same four letters): runs, its [count, seconds] pairs; count, its samples; total and longest, in seconds
+        const tracks = (buf) => {
           if (buf.toString('latin1', 4, 8) !== 'ftyp') return null; // a browser with no H.264 encoder writes WebM, which has no stts
-          const find = (from, to, path) => {
+          const boxes = (from, to) => {
+            const out = [];
             for (let at = from; at + 8 <= to; ) {
-              const size = buf.readUInt32BE(at) || to - at,
-                type = buf.toString('latin1', at + 4, at + 8);
-              if (type === path[0]) return path.length === 1 ? { at, size } : find(at + 8, at + size, path.slice(1));
+              const size = buf.readUInt32BE(at) || to - at;
+              out.push({ type: buf.toString('latin1', at + 4, at + 8), at, size });
               at += size;
             }
-            return null;
+            return out;
           };
-          const box = find(0, buf.length, ['moov', 'trak', 'mdia', 'minf', 'stbl', 'stts']),
-            n = buf.readUInt32BE(box.at + 12),
-            out = [];
-          for (let k = 0; k < n; k++)
-            out.push([buf.readUInt32BE(box.at + 16 + 8 * k), buf.readUInt32BE(box.at + 20 + 8 * k)]);
-          return { out, count: out.reduce((x, [c]) => x + c, 0), ticks: out.reduce((x, [c, d]) => x + c * d, 0) };
+          const kids = (b, type) => boxes(b.at + 8, b.at + b.size).filter((k) => k.type === type),
+            kid = (b, ...types) => types.reduce((x, type) => kids(x, type)[0], b);
+          const moov = boxes(0, buf.length).find((b) => b.type === 'moov');
+          return Object.fromEntries(
+            kids(moov, 'trak').map((trak) => {
+              const mdia = kid(trak, 'mdia'),
+                hdlr = kid(mdia, 'hdlr'),
+                stts = kid(mdia, 'minf', 'stbl', 'stts'),
+                scale = buf.readUInt32BE(kid(mdia, 'mdhd').at + 20);
+              const runs = Array.from({ length: buf.readUInt32BE(stts.at + 12) }, (_, k) => [
+                buf.readUInt32BE(stts.at + 16 + 8 * k),
+                buf.readUInt32BE(stts.at + 20 + 8 * k) / scale,
+              ]);
+              return [
+                buf.toString('latin1', hdlr.at + 16, hdlr.at + 20),
+                {
+                  runs,
+                  count: runs.reduce((x, [c]) => x + c, 0),
+                  total: runs.reduce((x, [c, d]) => x + c * d, 0),
+                  longest: Math.max(...runs.map(([, d]) => d)),
+                },
+              ];
+            }),
+          );
         };
+        // the file's tracks, and how many frames the export said it draws
         const exportMp4 = async (tag) => {
+          const frames = await framesOf(p);
           const [dl] = await Promise.all([
             p.waitForEvent('download', { timeout: 200000 }),
             p.getByRole('button', { name: /^Export video \(MP4/ }).click(),
@@ -8651,7 +8799,7 @@ for (const name of BROWSERS)
           const file = path.join(OUT, `${host}-${tag}.mp4`);
           await dl.saveAs(file);
           await p.getByRole('dialog', { name: 'Exporting' }).waitFor({ state: 'detached', timeout: 5000 });
-          return fs.readFileSync(file);
+          return { ...tracks(fs.readFileSync(file)), N: await frames() };
         };
         await p.locator('#tw-clip-from').selectOption({ index: 0 });
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
@@ -8660,67 +8808,47 @@ for (const name of BROWSERS)
           'false',
           'off by default',
         );
-        const cfrFile = await exportMp4('cfr'),
-          cfr = samples(cfrFile);
-        // the soundtrack's packet lengths (stts, in the audio track's timescale): WebKitGTK's encoder once stamped packets of
-        // 0.5–2.5 s and jumped the track's clock back, so players stuttered; every packet must be short and the track as long
-        // as the picture
-        if (cfr) {
-          const boxes = (from, to) => {
-            const out = [];
-            for (let at = from; at + 8 <= to; ) {
-              const size = cfrFile.readUInt32BE(at) || to - at;
-              out.push({ type: cfrFile.toString('latin1', at + 4, at + 8), at, size });
-              at += size;
-            }
-            return out;
-          };
-          const kid = (b, type) => boxes(b.at + 8, b.at + b.size).find((k) => k.type === type);
-          const traks = boxes(0, cfrFile.length)
-            .filter((b) => b.type === 'moov')
-            .flatMap((m) => boxes(m.at + 8, m.at + m.size))
-            .filter((b) => b.type === 'trak');
-          const track = (kind) => {
-            const mdia = traks
-              .map((tk) => kid(tk, 'mdia'))
-              .find((m) => cfrFile.toString('latin1', kid(m, 'hdlr').at + 16, kid(m, 'hdlr').at + 20) === kind);
-            if (!mdia) return null;
-            const stts = kid(kid(kid(mdia, 'minf'), 'stbl'), 'stts'),
-              scale = cfrFile.readUInt32BE(kid(mdia, 'mdhd').at + 20),
-              n = cfrFile.readUInt32BE(stts.at + 12);
-            let total = 0,
-              longest = 0,
-              count = 0;
-            for (let k = 0; k < n; k++) {
-              const c = cfrFile.readUInt32BE(stts.at + 16 + 8 * k),
-                d = cfrFile.readUInt32BE(stts.at + 20 + 8 * k);
-              total += (c * d) / scale;
-              longest = Math.max(longest, d / scale);
-              count += c;
-            }
-            return { total, longest, count };
-          };
-          const sound = track('soun'),
-            picture = track('vide');
-          if (sound) {
-            assert.ok(sound.longest <= 0.12, `no audio packet longer than 0.12 s (longest ${sound.longest} s)`);
-            assert.ok(sound.count >= sound.total / 0.12, `${sound.count} audio packets for ${sound.total} s`);
-            assert.ok(
-              Math.abs(sound.total - picture.total) < 0.5,
-              `audio ${sound.total} s against picture ${picture.total} s`,
-            );
-          }
+        const cfr = await exportMp4('cfr');
+        if (name === 'chromium') assert.ok(cfr.vide, 'Chromium writes an MP4');
+        // the move sounds, on by default, are in the file. Only Chromium is held to it: elsewhere the browser may have no
+        // encoder for them
+        // The soundtrack's packet lengths: WebKitGTK's encoder once stamped packets of 0.5–2.5 s and jumped the track's clock
+        // back, so players stuttered; every packet must be short and the track as long as the picture
+        const soundOf = (f, tag) => {
+          if (name === 'chromium') assert.ok(f.soun, `${tag}: a sound track`);
+          if (!f.soun) return;
+          assert.ok(f.soun.longest <= 0.12, `${tag}: no audio packet longer than 0.12 s (longest ${f.soun.longest} s)`);
+          assert.ok(f.soun.count >= f.soun.total / 0.12, `${tag}: ${f.soun.count} packets for ${f.soun.total} s`);
+          assert.ok(
+            Math.abs(f.soun.total - f.vide.total) < 0.5,
+            `${tag}: audio ${f.soun.total} s against picture ${f.vide.total} s`,
+          );
+        };
+        // Firefox's H.264 encoder reorders frames (B-frames), and a variable-rate file's lengths then go to the wrong ones:
+        // the last held picture came out 0.125 s long, not 0.5 s, and the file 0.125 s short (2026-12-26, a page bug noted in
+        // docs/audits/2026-12-25-tests-structure.md). Until it is fixed that file may be up to 0.5 s off there
+        const lasts = (f, tag, off = 0.01) =>
+          assert.ok(
+            Math.abs(f.vide.total - f.N / 8) < off,
+            `${tag}: ${f.N} frames at 8 fps last ${f.vide.total} s, not ${f.N / 8} s`,
+          );
+        if (cfr.vide) {
+          soundOf(cfr, 'constant');
+          lasts(cfr, 'constant');
+          assert.equal(cfr.vide.count, cfr.N, 'constant frame rate: every frame is in the file');
+          assert.equal(cfr.vide.runs.length, 1, 'constant frame rate: every sample is the same length');
         }
-        if (cfr) assert.equal(cfr.out.length, 1, 'constant frame rate: every sample is the same length');
         await openShare(p); // the export closed the dialog
         await p.getByRole('switch', { name: 'Variable frame rate' }).click();
         assert.ok(await p.getByRole('button', { name: /^Export video \(MP4, up to 8 fps, variable/ }).isVisible());
-        const vfr = samples(await exportMp4('vfr'));
-        assert.equal(!!vfr, !!cfr, 'both files are the same container');
-        if (vfr) {
-          assert.ok(vfr.count < cfr.count, `fewer samples (${vfr.count} < ${cfr.count})`);
-          assert.ok(vfr.out.length > 1, 'uneven sample lengths');
-          assert.ok(Math.abs(vfr.ticks / vfr.count - cfr.ticks / cfr.count) > 0, 'a longer average sample');
+        const vfr = await exportMp4('vfr');
+        assert.equal(!!vfr.vide, !!cfr.vide, 'both files are the same container');
+        if (vfr.vide) {
+          soundOf(vfr, 'variable');
+          assert.equal(vfr.N, cfr.N, 'the same clip');
+          lasts(vfr, 'variable', name === 'firefox' ? 0.5 : 0.01);
+          assert.ok(vfr.vide.count < cfr.vide.count, `fewer samples (${vfr.vide.count} < ${cfr.vide.count})`);
+          assert.ok(vfr.vide.runs.length > 1, 'uneven sample lengths');
         }
         assert.deepEqual(dk.errors, []);
         await dk.ctx.close();

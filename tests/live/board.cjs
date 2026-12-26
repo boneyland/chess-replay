@@ -136,4 +136,18 @@ const engineOn = () => {
     if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, '{}');
   } catch (e) {}
 };
-module.exports = { loadedOn, boardBox, settled, square, namePending, engineOn };
+// Stockfish's verdict on the viewer's own move ("Your move · Stockfish's choice", "· 35 cp vs …"), once it shows: its
+// line of the page. "Can't run here" and "stopped" end the wait too, but as a failure: an engine that never ran rated nothing
+const VERDICT = /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i;
+const rated = async (page, timeout = 45000) => {
+  const said = await page.waitForFunction(
+    (re) => (document.body.innerText.match(new RegExp(re, 'i')) || [])[0],
+    VERDICT.source,
+    { timeout },
+  );
+  const line = await said.jsonValue();
+  if (/can’t run here|stopped/i.test(line)) throw new Error('Stockfish rated nothing: ' + line);
+  return line;
+};
+
+module.exports = { loadedOn, boardBox, settled, square, namePending, engineOn, rated };

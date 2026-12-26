@@ -618,6 +618,10 @@ const ce = console.error; console.error = (...a) => { __errs.push(a.map(String).
         await shot('flipped');
         // the move started Stockfish: its verdict comes before the reload, which would cut off its loading files
         await until((re) => new RegExp(re, 'i').test(document.body.innerText), 120000, 'no verdict', VERDICT.source);
+        assert.doesNotMatch(
+          await js(() => document.body.innerText.match(/your move ·[^\n]*/i)[0]),
+          /can’t run here|stopped/i,
+        );
         await fresh();
         const again = await kings();
         assert.ok(again.w < again.b, 'still flipped after a reload');

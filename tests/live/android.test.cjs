@@ -18,12 +18,11 @@ const pw = (() => {
   }
 })();
 const { serve } = require('./serve.cjs');
-const { loadedOn, boardBox, square, namePending } = require('./board.cjs');
+const { loadedOn, boardBox, square, namePending, rated } = require('./board.cjs');
 
 const ROOT = path.join(__dirname, '..', '..');
 const OUT = path.join(ROOT, 'tests', 'out', 'live');
 const PORT = 8767; // the same port on the device, through adb reverse
-const VERDICT = /your move · .*(stockfish’s choice|cp vs|as good as|can’t run here|stopped)/i;
 
 test('android · chrome · local build', async (t) => {
   // undone last first: t.after hooks run in the order they were added, which closed the device before Chrome
@@ -125,10 +124,7 @@ test('android · chrome · local build', async (t) => {
     }
     await page.getByText(/your move ·/i).waitFor({ timeout: 5000 });
     // the emulator runs the engine slowly
-    await page.waitForFunction((re) => new RegExp(re, 'i').test(document.body.innerText), VERDICT.source, {
-      timeout: 120000,
-    });
-    assert.doesNotMatch(await page.getByText(/your move ·/i).innerText(), /can’t run here|stopped/i);
+    await rated(page, 120000);
     await page.screenshot({ path: path.join(OUT, 'android-own-move.png') });
     assert.deepEqual(errors, []);
   });
