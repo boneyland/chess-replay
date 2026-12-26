@@ -191,7 +191,7 @@ Unchecked against the code unless noted; each is from its area agent's full read
 
 **Build, offline, vision, CI**
 - [low] [offline] [app/sw.js:94](../../app/sw.js#L94) - `prune()` deletes any `chess-vision-*` cache that isn't its own, a newer one included. If a new worker's install fails, the 56 MB download repeats on every visit.
-- [low] [bug] [app/vision-grid.js:167](../../app/vision-grid.js#L167) - `findBoard` passes `checkered` one averaged square size, so a non-square box at the picture's edge reads past the integral image (NaN), and the real grid is rejected.
+- ~~[low] [bug] [app/vision-grid.js:167](../../app/vision-grid.js#L167) - `findBoard` passes `checkered` one averaged square size, so a non-square box at the picture's edge reads past the integral image (NaN), and the real grid is rejected.~~ fixed in PR 305
 - [low] [race] [app/vision.jsx:270](../../app/vision.jsx#L270) - Of two quick picks or pastes, the last to decode wins, not the last chosen.
 - [low] [ci/security] [.github/workflows/test.yml:27](../../.github/workflows/test.yml#L27) - checkout keeps `persist-credentials: true` while `npm install` runs unlocked transitive install scripts. The token is `contents: read` only.
 - [low] [docs] [LAYOUT.md:207](../../LAYOUT.md#L207), CLAUDE.md (Position from image) - Both say activate deletes the older `chess-vision-*`. Since 2026-11-21 a later prune does.
