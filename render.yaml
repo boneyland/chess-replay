@@ -24,9 +24,11 @@ services:
         - build-js.cjs
         - render-headers.cjs
         - render.yaml
-    # each pull request gets a temporary deployment, linked on the PR; a Blueprint without this turns them off
+    # a pull request gets a temporary deployment, linked on the PR, only when asked for: the `render-preview` label, or
+    # [render preview] in its title (each push to it is then a build, which costs Render build minutes); a Blueprint
+    # without this turns them off
     previews:
-      generation: automatic
+      generation: manual
     # the bare domain serves the app; its file name stays the same as on the old notes site
     routes:
       - type: rewrite
