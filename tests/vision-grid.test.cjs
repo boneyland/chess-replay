@@ -245,3 +245,23 @@ test('ends: "8" over "1" read by shape, so letters down the side are no answer h
   assert.equal(VG.ends([A, ...mids, light]), 0, 'a narrow "1" under an "a": no two holes up top');
   assert.equal(VG.ends([EIGHT, EIGHT, ...mids.slice(1), ONE]), 0, 'the "8" end must carry the most ink');
 });
+
+// a board that fills the picture and whose squares are not quite square (50 × 47 px): the check of its
+// checkering used one averaged square size, so the last rows read past the picture and the board was refused
+test('findBoard: a board that fills the picture with non-square squares', () => {
+  for (const [sw, sh] of [
+    [50, 47],
+    [47, 50],
+    [50, 48],
+  ]) {
+    const w = 8 * sw,
+      h = 8 * sh,
+      g = new Uint8ClampedArray(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) g[y * w + x] = (Math.floor(x / sw) + Math.floor(y / sh)) % 2 ? 90 : 220;
+    const im = { g, w, h },
+      got = VG.findBoard(im);
+    assert.ok(got, `no grid found in ${w}×${h}`);
+    near(got, { x0: 0, y0: 0, x1: 1, y1: 1 }, im);
+  }
+});

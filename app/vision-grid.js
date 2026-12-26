@@ -164,7 +164,7 @@
     if (bx0 < -1 || by0 < -1 || bx1 > w + 1 || by1 > h + 1) return null;
     const c = (v, n) => Math.min(n, Math.max(0, v));
     const box = { x0: c(bx0, w), y0: c(by0, h), x1: c(bx1, w), y1: c(by1, h) };
-    if (!checkered(integral(im), box.x0, box.y0, (box.x1 - box.x0 + box.y1 - box.y0) / 16)) return null;
+    if (!checkered(integral(im), box.x0, box.y0, (box.x1 - box.x0) / 8, (box.y1 - box.y0) / 8)) return null;
     return { x0: box.x0 / w, y0: box.y0 / h, x1: box.x1 / w, y1: box.y1 / h };
   }
 
