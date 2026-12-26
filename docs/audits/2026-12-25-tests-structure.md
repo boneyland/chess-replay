@@ -36,7 +36,7 @@ Items 4–6 move rules without changing what the viewer sees. Before any code, e
 |---|---|
 | Partly done | Item 5's Cancel in the 'load' phase: the encoder library's load is still not raced (Medium, Export) |
 | Not done | Item 4's ride-along "no tablebase ask with castling rights" ([app/analysis-core.js:463](../../app/analysis-core.js#L463), [app/tablebase.jsx:34](../../app/tablebase.jsx#L34)); what Lichess answers is still unchecked |
-| Lows still open | `useFirstDead` caching null ([app/dead.jsx:66](../../app/dead.jsx#L66)); the column memory `off` rebuilt on Play/Pause ([app/engine.jsx:279](../../app/engine.jsx#L279)); two quick picks in Position from image ([app/vision.jsx:270](../../app/vision.jsx#L270)); `findBoard` with one averaged square size ([app/vision-grid.js:167](../../app/vision-grid.js#L167)); the eval bar during a line preview ([app/game-video-core.jsx:4763](../../app/game-video-core.jsx#L4763)) |
+| Lows still open | `useFirstDead` caching null ([app/dead.jsx:66](../../app/dead.jsx#L66)); the column memory `off` rebuilt on Play/Pause ([app/engine.jsx:279](../../app/engine.jsx#L279)); two quick picks in Position from image ([app/vision.jsx:270](../../app/vision.jsx#L270)); ~~`findBoard` with one averaged square size ([app/vision-grid.js:167](../../app/vision-grid.js#L167))~~ (fixed in PR 305); the eval bar during a line preview ([app/game-video-core.jsx:4763](../../app/game-video-core.jsx#L4763)) |
 
 The structure candidates named on 2026-11-11: `useStoredFiles` and `useEngineOpponent` are kept below. The Transport bar's `nav.current` hand-off has three slightly different shapes (only EditBoard sets `hasFirst`; GameVideo has no `first`), but no break was found.
 
