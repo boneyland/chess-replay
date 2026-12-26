@@ -1,50 +1,12 @@
 // ---------- loader ----------
 // Replaces the Claude Design host hooks: files load and save in the browser, and settings open from a page button.
-const STORE = 'chess-video.files.v1';
 const SAMPLE = {
   pgn: window.SAMPLE_PGN,
   analysis: window.SAMPLE_ANALYSIS,
   sampleNotes: window.SAMPLE_NOTES,
   sample: true,
 };
-// a free board is stored as { board: BoardCore.save(…), lastGame } (see commit) in the loaded game's place; one that no longer restores gives the sample.
-// A stored game that no longer reads (one kept before the reader got stricter) is dropped, and storedNote says so once,
-// rather than the error showing on every visit; a free board's lastGame that no longer reads is let go the same way
-let storedNote = '';
-const readsAsGame = (files) => {
-  try {
-    window.ChessCore.buildGame(files);
-    return '';
-  } catch (e) {
-    return e.message || String(e);
-  }
-};
-function readStored() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE) || 'null');
-    if (s && s.board) {
-      if (!window.BoardCore.restore(s.board)) return SAMPLE;
-      const last = s.lastGame && s.lastGame.files && !readsAsGame(s.lastGame.files) ? s.lastGame : undefined;
-      if (s.lastGame && !last)
-        try {
-          localStorage.setItem(STORE, JSON.stringify({ ...s, lastGame: last }));
-        } catch (e) {}
-      return { board: s.board, lastGame: last };
-    }
-    if (s && (s.pgn || s.analysis)) {
-      const why = readsAsGame(s);
-      if (!why) return s;
-      try {
-        localStorage.removeItem(STORE);
-      } catch (e) {}
-      storedNote = `The game kept from your last visit can’t be read any more (${why}), so the sample game is shown.`;
-    }
-  } catch (e) {}
-  return SAMPLE;
-}
 const PLAYBACK = '{"mode":"loop"}';
-// a picked or dropped file is read whole into the page, so a huge one (a dropped video, a PGN database) is refused first
-const MAX_FILE_BYTES = 50e6;
 // Files dragged over the window (the PGN overlay; Position from image's drop zone): over(e) on each dragover, off() once the
 // files leave the window, are dropped or the drag ends, drop(e) on a drop. No timer: Firefox fires dragover only while the
 // pointer moves, so a file held still would time out. Leaving is counted (dragenter up, dragleave down: the next element's
@@ -117,153 +79,38 @@ const droppedFiles = (e) => {
         .map((it) => it.getAsFile())
         .filter(Boolean);
 };
-// My games (GamesCore), read afresh for each change, so games kept by another tab stay
-const GAMES = 'chess-video.games.v1';
-const readGames = () => {
-  try {
-    return window.GamesCore.read(localStorage.getItem(GAMES));
-  } catch (e) {
-    return [];
-  }
-};
-// a stored list that can't be read is set aside here, once, before the next write replaces it
-const GAMES_UNREADABLE = 'chess-video.games.v1.unreadable';
-
-// The loaded game or board, as stored (STORE): files, the game they build (M; while a board shows, the last good game,
-// the sample on a fresh page, for the hooks that want one), the board restored from them, and the commits that store a
-// change and keep games in My games. stored: readStored()'s files to start from. setErr says what couldn't be stored; onCommit(keep) runs on each commit; clockRef
-// is the stage's { time }, the playhead a loaded game left for a board is kept at
-function useStoredFiles({ stored, setErr, onCommit, clockRef }) {
-  const [files, setFiles] = React.useState(stored);
-  const filesRef = React.useRef(files);
-  filesRef.current = files;
-  const lastGood = React.useRef(null);
-  const built = React.useMemo(() => {
-    if (files.board) return { M: lastGood.current || window.ChessCore.buildGame(SAMPLE) };
-    try {
-      return { M: window.ChessCore.buildGame(files) };
-    } catch (e) {
-      return { error: e.message };
-    }
-  }, [files]);
-  // the board's state, restored from its stored form (on a reload, a game's running clock charged for the time away); a
-  // board this page just committed is used as it is
-  const boardSaved = React.useRef(null);
-  const board = React.useMemo(
-    () =>
-      !files.board
-        ? null
-        : boardSaved.current && boardSaved.current.saved === files.board
-          ? boardSaved.current.board
-          : window.BoardCore.restore(files.board, Date.now()),
-    [files.board],
-  );
-  if (built.M) lastGood.current = built.M;
-  const M = built.M || lastGood.current || window.ChessCore.buildGame(SAMPLE);
-  // true when shown and stored; 'unstored' when shown but it couldn't be remembered (the error says so, and nothing is
-  // stored in its place, so a reload doesn't bring back what was there before); false when it isn't a game (not shown)
-  // keep: the editor stays open (an analysis finishing in the background isn't the viewer leaving it)
-  // The loaded game left for a board is kept in the board's place (lastGame: { files, at }, at its playhead) for Back to the
-  // loaded game; the board's own commits carry it, loading or replacing a game drops it
-  const commit = (next, keep) => {
-    if (!next.board)
-      try {
-        window.ChessCore.buildGame(next);
-      } catch (e) {
-        setErr(e.message);
-        return false;
-      }
-    const cur = filesRef.current;
-    let withLast = next;
-    if (next.board && !next.lastGame && !keep) {
-      const { lastGame, fromBoard, fromLastGame, ...game } = cur;
-      const last = cur.board
-        ? lastGame
-        : 'fromLastGame' in cur
-          ? fromLastGame
-          : cur.sample
-            ? null
-            : { files: game, at: clockRef.current ? clockRef.current.time : 0 };
-      if (last) withLast = { ...next, lastGame: last };
-    }
-    setErr('');
-    setFiles(withLast);
-    filesRef.current = withLast;
-    onCommit(keep);
-    try {
-      // the sample as it comes needs no storing; once its analysis is replaced (a run, Remove analysis) the change is kept
-      if (next.sample && !next.evalSource && next.analysis === SAMPLE.analysis) localStorage.removeItem(STORE);
-      else
-        try {
-          localStorage.setItem(STORE, JSON.stringify(withLast));
-        } catch (e) {
-          if (withLast === next) throw e;
-          setFiles(next);
-          filesRef.current = next;
-          localStorage.setItem(STORE, JSON.stringify(next));
-        }
-    } catch (e) {
-      try {
-        localStorage.removeItem(STORE);
-      } catch (e2) {}
-      setErr(
-        next.board
-          ? 'The board couldn’t be remembered after reload: the browser’s storage is full.'
-          : 'Loaded, but the files are too large to remember after reload.',
-      );
-      return 'unstored';
-    }
-    return true;
-  };
-  // a game is kept in My games as it goes; a full storage doesn't stop the board. The new list, or null when it couldn't
-  // be stored (with `fail` shown, unless null)
-  const updateGames = (fn, fail) => {
-    try {
-      const raw = localStorage.getItem(GAMES);
-      if (!window.GamesCore.readable(raw) && localStorage.getItem(GAMES_UNREADABLE) == null)
-        localStorage.setItem(GAMES_UNREADABLE, raw);
-    } catch (e) {
-      if (fail) setErr(fail);
-      return null;
-    }
-    const next = fn(readGames());
-    try {
-      localStorage.setItem(GAMES, JSON.stringify(next));
-      return next;
-    } catch (e) {
-      if (fail) setErr(fail);
-      return null;
-    }
-  };
-  // only a game that changed (a move, a takeback, its clocks or result) is kept again: stepping through it isn't, so a
-  // finished game deleted while on the board stays deleted, nor is a board brought back as it was left (back: Back to
-  // the free board). A board that couldn't be stored has said so already
-  const commitBoard = (b, { back = false } = {}) => {
-    const saved = window.BoardCore.save(b),
-      prev = board;
-    boardSaved.current = { saved, board: b };
-    const ok = commit({ board: saved }) === true;
-    if (b.game && !back && !(prev && prev.game === b.game && prev.steps === b.steps))
-      updateGames(
-        (list) => window.GamesCore.keep(list, b, Date.now()),
-        ok ? 'This game couldn’t be kept in My games: the browser’s storage is full.' : null,
-      );
-  };
-  // a game left (for another board, a loaded game, or by closing the page) is kept with its clock charged up to then, so
-  // Resume goes on from there; the stored board keeps its running clock, which a reload charges for the time away
-  const keepLeft = (b) => {
-    if (b && window.PlayCore.inProgress(b) && window.PlayCore.begun(b))
-      updateGames((list) => window.GamesCore.keep(list, window.PlayCore.pause(b, Date.now()), Date.now()), null);
-  };
+// The loaded game or board and what is stored of it (StoredFiles, which holds the rules): files, the game they build (M;
+// while a board shows, the last one built), the board, and the calls that change them, each redrawing the page and
+// saying what couldn't be stored (setErr). store: the page's StoredFiles; onCommit(keep) runs on each commit; clockRef is
+// the stage's { time }, the playhead a loaded game left for a board is kept at
+function useStoredFiles({ store, setErr, onCommit, clockRef }) {
+  const [{ files, board, M }, setHeld] = React.useState(store.get);
   const boardRef = React.useRef(board);
   boardRef.current = board;
+  const at = () => (clockRef.current ? clockRef.current.time : 0);
+  const told = (r, keep) => {
+    setErr(r.err);
+    if (r.shown) {
+      setHeld(store.get());
+      onCommit(keep);
+    }
+    return r.shown;
+  };
+  // true when shown (stored or not), false when it isn't a game. keep: the editor stays open (an analysis finishing in the
+  // background isn't the viewer leaving it)
+  const commit = (next, keep) => told(store.commit(next, at()), keep);
+  const commitBoard = (b, { back = false } = {}) => told(store.commitBoard(b, { back, at: at() }));
+  // the list without that game, or null when it couldn't be stored
+  const removeGame = (id) => {
+    const r = store.removeGame(id);
+    if (r.err) setErr(r.err);
+    return r.games;
+  };
   React.useEffect(() => {
-    const hide = () => keepLeft(boardRef.current);
-    window.addEventListener('pagehide', hide);
-    return () => window.removeEventListener('pagehide', hide);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- added once: keepLeft only reads storage and calls state setters, so the first render's works
-  }, []);
-  return { files, filesRef, built, board, boardRef, M, commit, commitBoard, updateGames, keepLeft };
+    window.addEventListener('pagehide', store.keepLeft);
+    return () => window.removeEventListener('pagehide', store.keepLeft);
+  }, [store]);
+  return { files, board, boardRef, M, commit, commitBoard, removeGame };
 }
 
 // Full screen hides the browser's bars, and the phone layouts grow into the space. The item shows only where the browser
@@ -386,20 +233,16 @@ function useScheme(pref) {
 }
 
 function GameApp() {
-  // the game analysis's Threads and Hash table were the live searches' until it had its own (2026-11-08): a viewer
-  // who stored those keeps them for the game analysis too (and a stopped run, keyed by them, still resumes), once
-  const [t, setTweak] = useTweaks(window.TWEAK_DEFAULTS, (s) =>
-    'sfGameThreads' in s || 'sfGameHash' in s
-      ? null
-      : { ...('sfThreads' in s && { sfGameThreads: s.sfThreads }), ...('sfHash' in s && { sfGameHash: s.sfHash }) },
-  );
+  const [t, setTweak] = useTweaks(window.TWEAK_DEFAULTS, window.SettingsStore.carryEngine);
   const scheme = useScheme(t.scheme || 'Auto');
   setPalette(scheme);
   // background music: one player above every view, so switching views or loading a game doesn't restart it
   const music = useMusic(t, setTweak);
-  // the stored files are read first: reading them says (storedNote) when a kept game was dropped
-  const [stored] = React.useState(readStored);
-  const [err, setErr] = React.useState(() => storedNote);
+  // the stored files are read first: reading them says (note) when a kept game was dropped
+  const [store] = React.useState(() =>
+    window.StoredFiles.create({ storage: window.pageStorage, now: Date.now, sample: SAMPLE }),
+  );
+  const [err, setErr] = React.useState(store.note);
   const [drag, setDrag] = React.useState(false);
   const [panel, setPanel] = React.useState(false);
   const [panelTab, setPanelTab] = React.useState('game'); // Settings' open tab, kept while the page is open
@@ -407,8 +250,8 @@ function GameApp() {
   const probe = React.useRef(null);
   const nav = React.useRef(null);
   const clockRef = React.useRef(null); // the stage's { time }, for the playhead a game is left at
-  const { files, filesRef, built, board, boardRef, M, commit, commitBoard, updateGames, keepLeft } = useStoredFiles({
-    stored,
+  const { files, board, boardRef, M, commit, commitBoard, removeGame } = useStoredFiles({
+    store,
     setErr,
     clockRef,
     onCommit: (keep) => {
@@ -746,7 +589,7 @@ function GameApp() {
   const closePlay = React.useCallback(() => setPlayOpen(null), []);
   const myGames = () => {
     closeOverlays();
-    setGamesOpen(readGames());
+    setGamesOpen(store.games());
   };
   const closeGames = React.useCallback(() => setGamesOpen(null), []);
   const openKeys = () => {
@@ -779,10 +622,7 @@ function GameApp() {
     });
   };
   const deleteGame = (id) => {
-    const next = updateGames(
-      (list) => window.GamesCore.remove(list, id),
-      'The game couldn’t be deleted: the browser’s storage is full.',
-    );
+    const next = removeGame(id);
     if (next) setGamesOpen(next);
   };
   // Import game's tiles and paste box (guard asked before the dialog opened): the picker's files close the dialog as they load
@@ -905,9 +745,9 @@ function GameApp() {
   const loadFiles = async (list) => {
     const batch = {};
     try {
-      const big = Array.from(list).find((f) => f.size > MAX_FILE_BYTES);
+      const big = window.StoredFiles.tooBig(list);
       if (big) {
-        setErr(`${big.name} is too large to load (over ${MAX_FILE_BYTES / 1e6} MB).`);
+        setErr(big);
         return;
       }
       for (const f of Array.from(list)) {
@@ -921,8 +761,7 @@ function GameApp() {
       return;
     }
     // the files as they are now, after the reads: an analysis or a load may have been committed meanwhile
-    const cur = filesRef.current,
-      onBoard = !!cur.board;
+    const cur = store.get().files;
     // Queen answers join the cache once the files with them are loaded, so their note counts against the game shown
     let answers = null;
     if (batch.queen) {
@@ -939,28 +778,13 @@ function GameApp() {
         return;
       }
     }
-    if (!batch.pgn && !batch.analysis && !batch.notes) {
-      setErr('That file isn’t a PGN, an analysis JSON or a notes file.');
-      return;
-    }
-    // a free board has no game for notes or an analysis to go with
-    if (onBoard && !batch.pgn) {
+    const { next, err: why } = window.StoredFiles.merge(batch, cur);
+    if (why) {
       if (answers) Q.merge(answers);
-      setErr('Load a PGN first: notes and analysis files go with a game.');
+      setErr(why);
       return;
     }
-    let next;
-    if (batch.pgn) {
-      next = { ...batch, gameIndex: 0 };
-      if (!batch.analysis && cur.analysis && !cur.sample) {
-        try {
-          window.ChessCore.buildGame({ ...next, analysis: cur.analysis });
-          next.analysis = cur.analysis;
-          next.analysisName = cur.analysisName;
-        } catch (e) {}
-      }
-    } else next = { ...(onBoard ? {} : cur), ...batch, sample: false };
-    const ok = commit(next) !== false;
+    const ok = commit(next);
     if (answers) {
       let game;
       if (ok && batch.pgn)
@@ -1044,7 +868,7 @@ function GameApp() {
   const analysis = useGameAnalysis(
     M,
     files,
-    () => filesRef.current,
+    () => store.get().files,
     (next) => commit(next, true),
     engine,
     ES.game,
@@ -1262,7 +1086,6 @@ function GameApp() {
       (files.sample ? ' (sample)' : '') +
       ' · ' +
       fmtLen(TM.total);
-  const shownErr = err || built.error;
 
   const fsLabel = fullscreenLabel(fullscreen.on);
   // a phone held sideways with its browser's bars showing (tiny) has Full screen on the transport bar too, by the menu:
@@ -1273,7 +1096,7 @@ function GameApp() {
       a={{ importGame, newBoard, editPosition, explore960, playHuman, playSf, myGames, openKeys, askQueen, openShare }}
       phone={phone}
       short={short}
-      shownErr={shownErr}
+      shownErr={err}
       status={status}
       askable={askable}
       queenOpen={queenOpen}
@@ -1562,7 +1385,7 @@ function GameApp() {
           onLeave={() => {
             const run = leave.run;
             setLeave(null);
-            keepLeft(board);
+            store.keepLeft();
             run();
           }}
         />
@@ -1596,7 +1419,7 @@ function GameApp() {
                 files={files}
                 board={board}
                 status={status}
-                err={shownErr}
+                err={err}
                 commit={commit}
                 commentary={
                   !board && (
@@ -1670,16 +1493,7 @@ class Recover extends React.Component {
     if (!this.state.error) return this.props.children;
     const reset = () => {
       try {
-        Object.keys(localStorage)
-          .filter(
-            (k) =>
-              k.startsWith('chess-video.') &&
-              k !== AUTH_STORE &&
-              k !== LI_AUTH_STORE &&
-              k !== GAMES &&
-              k !== GAMES_UNREADABLE,
-          )
-          .forEach((k) => localStorage.removeItem(k));
+        window.StoredFiles.keysToClear(Object.keys(localStorage)).forEach((k) => localStorage.removeItem(k));
       } catch (e) {}
       location.reload();
     };

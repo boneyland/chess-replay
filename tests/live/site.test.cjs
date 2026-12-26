@@ -7413,6 +7413,51 @@ for (const name of BROWSERS)
           await g.ctx.close();
         },
       );
+      // closing the page keeps the game being played with its clock charged and stopped (pagehide; the rules are
+      // StoredFiles', tested in node), and the board that comes back runs on
+      await t.test('desktop: a game being played is kept in My games when the page closes', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        const clocks = () =>
+          p.evaluate(() => ({
+            kept: JSON.parse(localStorage.getItem('chess-video.games.v1'))[0].board.game.clock,
+            board: JSON.parse(localStorage.getItem('chess-video.files.v1')).board.game.clock,
+          }));
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Play vs human' }).click();
+        await p.getByRole('radio', { name: '10+0' }).click();
+        await p.getByRole('button', { name: 'Start game' }).click();
+        await assert.doesNotReject(
+          p.getByRole('button', { name: 'Play (space)' }).waitFor({ state: 'detached', timeout: 5000 }),
+        );
+        const b = await boardBox(p),
+          from = square(b, 'e2'),
+          to = square(b, 'e4');
+        await p.mouse.move(from.x, from.y);
+        await p.mouse.down();
+        await p.mouse.move(to.x, to.y, { steps: 8 });
+        await p.mouse.up();
+        await assert.doesNotReject(
+          p
+            .locator('.plabel')
+            .filter({ hasText: /1\. e4/ })
+            .waitFor({ timeout: 5000 }),
+        );
+        assert.notEqual((await clocks()).kept.since, null, "Black's clock runs in the kept game as in the board's");
+        await p.waitForTimeout(1200);
+        await p.reload({ waitUntil: 'load' });
+        await loadedOn(p);
+        const { kept, board } = await clocks();
+        assert.ok(
+          kept.since === null && kept.left.b <= 600000 - 1200 && kept.left.w === 600000,
+          'kept stopped, the time used charged: ' + JSON.stringify(kept),
+        );
+        assert.notEqual(board.since, null, "the board's own clock still runs");
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
       // a finished game's moves replay with its record (PlayCore.pgn: names, result and why), and Back to the free board
       // doesn't keep it in My games again: one deleted there stays deleted (audit 2026-11-19, item 2)
       await t.test(

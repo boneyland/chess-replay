@@ -1,0 +1,210 @@
+// The loaded game or free board, as the page shows it and as the browser keeps it, and the games left for later (My
+// games, GamesCore). StoredFiles.create reads what the last visit kept; after that every change goes through it. It
+// knows no React and shows nothing: what couldn't be kept comes back as err, for the page to say.
+// The files are { pgn, pgnName, gameIndex, analysis, analysisName, notes, notesName, evalSource, … } for a game, plus
+// fromBoard (the board its moves came from, or was left for it) and fromLastGame (that board's lastGame); a free board
+// is { board: BoardCore.save(…), lastGame } in the game's place
+(function () {
+  const FILES = 'chess-video.files.v1',
+    GAMES = 'chess-video.games.v1',
+    // a stored list that can't be read is set aside here, once, before the next write replaces it
+    GAMES_UNREADABLE = 'chess-video.games.v1.unreadable',
+    // what Clear saved data leaves: My games and the two sign-ins (AUTH_STORE in queen.jsx, LI_AUTH_STORE in explorer.jsx)
+    KEPT = [GAMES, GAMES_UNREADABLE, 'chess-video.hf-auth.v1', 'chess-video.lichess-auth.v1'];
+  // a picked or dropped file is read whole into the page, so a huge one (a dropped video, a PGN database) is refused first
+  const MAX_FILE_BYTES = 50e6;
+  const build = (files) => window.ChessCore.buildGame(files);
+
+  // storage: localStorage's getItem, setItem and removeItem, any of which may throw; now(): a time in ms; sample: the
+  // sample game's files, shown when nothing is kept
+  function create({ storage, now, sample }) {
+    let note = '';
+
+    // A stored game that no longer reads (one kept before the reader got stricter) is dropped, and note says so, rather
+    // than the error showing on every visit; a free board's lastGame that no longer reads is let go the same way, and a
+    // board that no longer restores gives the sample
+    const unread = (files) => {
+      try {
+        build(files);
+        return '';
+      } catch (e) {
+        return e.message || String(e);
+      }
+    };
+    function read() {
+      try {
+        const s = JSON.parse(storage.getItem(FILES) || 'null');
+        if (s && s.board) {
+          if (!window.BoardCore.restore(s.board)) return sample;
+          const last = s.lastGame && s.lastGame.files && !unread(s.lastGame.files) ? s.lastGame : undefined;
+          if (s.lastGame && !last)
+            try {
+              storage.setItem(FILES, JSON.stringify({ ...s, lastGame: last }));
+            } catch (e) {}
+          return { board: s.board, lastGame: last };
+        }
+        if (s && (s.pgn || s.analysis)) {
+          const why = unread(s);
+          if (!why) return s;
+          try {
+            storage.removeItem(FILES);
+          } catch (e) {}
+          note = `The game kept from your last visit can’t be read any more (${why}), so the sample game is shown.`;
+        }
+      } catch (e) {}
+      return sample;
+    }
+
+    // { files, board, M }, replaced whole by each change. board: the board restored from files.board (on a reload, a
+    // game's running clock charged for the time away), null while a game shows. M: the game the files build; while a
+    // board shows, the last one built (the sample on a fresh page), for the parts of the page that want one
+    const first = read();
+    let held = first.board
+      ? { files: first, board: window.BoardCore.restore(first.board, now()), M: build(sample) }
+      : { files: first, board: null, M: build(first) };
+
+    // Files shown and stored: { shown, err }. shown is false when they aren't a game (err says why, and nothing
+    // changes). Shown but not stored, err says so, and nothing is stored in their place, so a reload doesn't bring back
+    // what was there before. board: the restored board, when the caller has it.
+    // The loaded game left for a board is kept in the board's place (lastGame: { files, at }, at its playhead) for Back
+    // to the loaded game; the board's own commits carry it, loading or replacing a game drops it
+    function put(next, at, board) {
+      let M = held.M;
+      if (!next.board)
+        try {
+          M = build(next);
+        } catch (e) {
+          return { shown: false, err: e.message };
+        }
+      const cur = held.files;
+      let withLast = next;
+      if (next.board && !next.lastGame) {
+        const { lastGame, fromBoard, fromLastGame, ...game } = cur;
+        const last = cur.board
+          ? lastGame
+          : 'fromLastGame' in cur
+            ? fromLastGame
+            : cur.sample
+              ? null
+              : { files: game, at: at || 0 };
+        if (last) withLast = { ...next, lastGame: last };
+      }
+      const show = (files) => {
+        held = { files, board, M };
+      };
+      show(withLast);
+      try {
+        // the sample as it comes needs no storing; once its analysis is replaced (a run, Remove analysis) the change is kept
+        if (next.sample && !next.evalSource && next.analysis === sample.analysis) storage.removeItem(FILES);
+        else
+          try {
+            storage.setItem(FILES, JSON.stringify(withLast));
+          } catch (e) {
+            if (withLast === next) throw e;
+            show(next);
+            storage.setItem(FILES, JSON.stringify(next));
+          }
+      } catch (e) {
+        try {
+          storage.removeItem(FILES);
+        } catch (e2) {}
+        return {
+          shown: true,
+          err: next.board
+            ? 'The board couldn’t be remembered after reload: the browser’s storage is full.'
+            : 'Loaded, but the files are too large to remember after reload.',
+        };
+      }
+      return { shown: true, err: '' };
+    }
+    // at: the playhead (s) a loaded game is left at
+    const commit = (next, at) =>
+      put(
+        next,
+        at,
+        !next.board ? null : next.board === held.files.board ? held.board : window.BoardCore.restore(next.board, now()),
+      );
+
+    const games = () => {
+      try {
+        return window.GamesCore.read(storage.getItem(GAMES));
+      } catch (e) {
+        return [];
+      }
+    };
+    // My games changed by fn, read afresh so games kept by another tab stay: the new list, or null when it couldn't be stored
+    function changeGames(fn) {
+      try {
+        const raw = storage.getItem(GAMES);
+        if (!window.GamesCore.readable(raw) && storage.getItem(GAMES_UNREADABLE) == null)
+          storage.setItem(GAMES_UNREADABLE, raw);
+        const next = fn(games());
+        storage.setItem(GAMES, JSON.stringify(next));
+        return next;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // A board shown and stored, its game kept in My games as it goes (a full storage doesn't stop the board). Only a game
+    // that changed (a move, a takeback, its clocks or result) is kept again: stepping through it isn't, so a finished game
+    // deleted while on the board stays deleted, nor is a board brought back as it was left (back: Back to the free board)
+    function commitBoard(b, { back = false, at = 0 } = {}) {
+      const prev = held.board,
+        r = put({ board: window.BoardCore.save(b) }, at, b);
+      if (!b.game || back || (prev && prev.game === b.game && prev.steps === b.steps)) return r;
+      const kept = changeGames((list) => window.GamesCore.keep(list, b, now()));
+      // a board that couldn't be stored has said so already
+      return kept || r.err
+        ? r
+        : { ...r, err: 'This game couldn’t be kept in My games: the browser’s storage is full.' };
+    }
+
+    // A game left (for another board, a loaded game, or by closing the page) is kept with its clock charged up to then, so
+    // Resume goes on from there; the stored board keeps its running clock, which a reload charges for the time away
+    function keepLeft() {
+      const b = held.board;
+      if (b && window.PlayCore.inProgress(b) && window.PlayCore.begun(b))
+        changeGames((list) => window.GamesCore.keep(list, window.PlayCore.pause(b, now()), now()));
+    }
+
+    // { games: the list without that game, err }; games is null when it couldn't be stored
+    function removeGame(id) {
+      const list = changeGames((l) => window.GamesCore.remove(l, id));
+      return { games: list, err: list ? '' : 'The game couldn’t be deleted: the browser’s storage is full.' };
+    }
+
+    return { note, get: () => held, commit, commitBoard, keepLeft, games, removeGame };
+  }
+
+  // Why these picked or dropped files (File, or { name, size }) aren't read at all, or ''
+  function tooBig(list) {
+    const big = Array.from(list).find((f) => f.size > MAX_FILE_BYTES);
+    return big ? `${big.name} is too large to load (over ${MAX_FILE_BYTES / 1e6} MB).` : '';
+  }
+
+  // What a batch of files read together ({ pgn, pgnName, analysis, analysisName, notes, notesName }, any of them) makes of
+  // the files shown (cur): { next } to commit, or { err }. A new PGN drops the old notes, and keeps the analysis only if
+  // it is of the same moves
+  function merge(batch, cur) {
+    if (!batch.pgn && !batch.analysis && !batch.notes)
+      return { err: 'That file isn’t a PGN, an analysis JSON or a notes file.' };
+    // a free board has no game for notes or an analysis to go with
+    if (cur.board && !batch.pgn) return { err: 'Load a PGN first: notes and analysis files go with a game.' };
+    if (!batch.pgn) return { next: { ...cur, ...batch, sample: false } };
+    const next = { ...batch, gameIndex: 0 };
+    if (!batch.analysis && cur.analysis && !cur.sample) {
+      try {
+        build({ ...next, analysis: cur.analysis });
+        next.analysis = cur.analysis;
+        next.analysisName = cur.analysisName;
+      } catch (e) {}
+    }
+    return { next };
+  }
+
+  // Of localStorage's keys, those the crash screen's Clear saved data removes
+  const keysToClear = (keys) => keys.filter((k) => k.startsWith('chess-video.') && !KEPT.includes(k));
+
+  window.StoredFiles = { create, tooBig, merge, keysToClear };
+})();

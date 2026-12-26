@@ -6,6 +6,7 @@ What each part of the repo is, with the pinned SHA-256 of every vendored file. B
   - `shell.html`: the page shell, its CSS and the settings defaults (`window.TWEAK_DEFAULTS`)
   - `theme.js`: the page's colours in both themes (`window.THEME`), which `build.cjs` writes into `shell.html`'s CSS and the views' palettes read
   - `game-app.jsx`: the app (the stored game or board, loading games, which menu, panel or dialog is open); `dock.jsx` the dock (`Dock`: Import game, Menu, Share and export, Settings, Full screen); `dialogs.jsx` the dock's dialogs (Import game, Play, Chess960, Leave, My games, Keyboard shortcuts) and `DialogBox`, which every dialog sits in; `settings-tabs.jsx` the Settings panel's tabs and the engine settings; `share-dialog.jsx` Share and export and the export settings; `tweaks.jsx` the Settings controls
+  - `stored-files.js`: the loaded game or board as shown and as stored, and when a game is kept in My games (`StoredFiles`, with the storage and the clock passed in); `useStoredFiles` in `game-app.jsx` draws it. `settings-store.js`: the stored settings (`SettingsStore`), used by `tweaks.jsx`
   - `engine.jsx`: the animation engine (the replay is one element tree drawn as a function of time); `game-video-core.jsx` the replay's scenes, the board's scaled space (`BoardSpace`) and text sizing (`tx()`)
   - `layout-core.js`: the page's layout (`LayoutCore`: one or two columns, the boxes for the board and panels, the export scale)
   - `chess-core.js`: PGN, analysis and notes turned into the game model the replay draws
