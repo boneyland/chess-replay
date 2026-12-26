@@ -313,24 +313,29 @@ try {
 
   // Safari lets a page start audio only in a user action, and a touch's pointerdown isn't one (its lift is): the move
   // sounds once unlocked only there, and never started on an iPhone. Nothing here hears the sound: what's checked is
-  // that one tap leaves the audio running
-  await t.test('one tap starts the audio', { timeout: 180000 }, async () => {
-    await browser.url(URL_);
-    await loaded();
-    const b = await boardBox(page),
-      p = square(b, 'e4');
-    assert.deepEqual(await js(() => window.__audio.map((c) => c.state)), [], 'audio made before any tap');
-    await tap(p.x, p.y);
+  // that one tap leaves the audio running. On a stalled Simulator (the tap test above took 40 to 109 s, against 2 to 3 s)
+  // it now and then never does: 5 s wasn't enough three times (2026-11-19, 11-20 and 12-26), nor 60 s in PR 308's run. So
+  // a try that fails is made again on a fresh page, three in all, each still with a single tap: an unlock Safari refuses
+  // (on the finger's landing, say) fails every one
+  await t.test('one tap starts the audio', { timeout: 240000 }, async () => {
     const state = () => js(() => window.__audio.map((c) => c.state).join(',') || 'none');
-    // a stalled Simulator starts the audio late: in the three runs where 5 s wasn't enough (2026-11-19, 11-20 and 12-26)
-    // the tap test above took 40 to 109 s, against 2 to 3 s where it was. Still one tap, however long the wait
-    const tapped = Date.now();
-    await browser
-      .waitUntil(async () => (await state()) === 'running', { timeout: 60000, interval: 250 })
-      .catch(() => {});
-    t.diagnostic(`after one ${ptr} tap: audio ${await state()}, ${Date.now() - tapped} ms later`);
+    let last;
+    for (let i = 1; i <= 3 && last !== 'running'; i++) {
+      await browser.url(URL_);
+      await loaded();
+      const b = await boardBox(page),
+        p = square(b, 'e4');
+      assert.deepEqual(await js(() => window.__audio.map((c) => c.state)), [], 'audio made before any tap');
+      await tap(p.x, p.y);
+      const tapped = Date.now();
+      await browser
+        .waitUntil(async () => (await state()) === 'running', { timeout: 20000, interval: 250 })
+        .catch(() => {});
+      last = await state();
+      t.diagnostic(`try ${i}, after one ${ptr} tap: audio ${last}, ${Date.now() - tapped} ms later`);
+    }
     if (ptr !== 'touch') t.diagnostic('taps arrive as mouse here, whose pointerdown counts: not a touch check');
-    assert.equal(await state(), 'running');
+    assert.equal(last, 'running');
   });
 
   await t.test('the service worker takes over the page', { timeout: 180000 }, async (st) => {

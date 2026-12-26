@@ -988,6 +988,10 @@ for (const name of BROWSERS)
             'kept in chess-music-1',
           );
           // the speaker mutes the music too: paused where it is, Settings says so, and unmuted it goes on from there
+          // (muted 6 s in, so that a track started over couldn't be back there within the 4 s allowed below; not in
+          // Firefox: with no sound device, as on CI's runners, its AudioContext never runs and the player holds the track)
+          if (name !== 'firefox')
+            await p.waitForFunction(() => window.MusicPlayer.sounding().time >= 6, null, { timeout: 30000 });
           await p.getByRole('button', { name: 'Mute sounds and music' }).click();
           await p.waitForFunction(() => window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
           await p.getByText('Muted by the speaker button').waitFor({ timeout: 5000 });
@@ -997,7 +1001,14 @@ for (const name of BROWSERS)
           assert.equal((await player()).playing, 'b:goldberg-29', 'still the same track');
           await p.getByRole('button', { name: 'Unmute', exact: true }).click();
           await p.waitForFunction(() => !window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
-          assert.ok((await p.evaluate(() => window.MusicPlayer.sounding().time)) >= at, 'went on from there');
+          // WebKit's clock reads up to about a second behind for a moment after a resume (no seek, no reload), then is
+          // past where it was: PR 308's CI read it in that moment
+          await p
+            .waitForFunction((t) => window.MusicPlayer.sounding().time >= t, at, { timeout: 4000 })
+            .catch(async (e) => {
+              const now = await p.evaluate(() => window.MusicPlayer.sounding().time);
+              throw new Error(`the music didn't go on from ${at} s: at ${now} s (${e.message})`);
+            });
           assert.equal(await p.getByRole('button', { name: 'Mute sounds and music' }).count(), 1);
           // Next three times at once: only the last choice plays, whatever finishes downloading first
           const next = p.getByRole('button', { name: 'Next', exact: true });
@@ -6832,6 +6843,77 @@ for (const name of BROWSERS)
           await g.ctx.close();
         },
       );
+      // a stopped game analysis goes on after a reload from the positions it had (GameRun's rules are tested in node: this
+      // is the page's part, its stored run and its engine)
+      await t.test('desktop: a game analysis stopped, then reloaded, resumes where it was', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        await p.addInitScript(spyEngine, {});
+        await p.addInitScript(() => {
+          try {
+            if (!sessionStorage.getItem('seeded')) {
+              sessionStorage.setItem('seeded', '1');
+              localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfTime: 1, sfGameThreads: 1 }));
+            }
+          } catch (e) {}
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Import game' }).click();
+        await p.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }).click();
+        await p.keyboard.type('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *');
+        await p.getByRole('button', { name: 'Open', exact: true }).click();
+        const dlg = p.getByRole('dialog', { name: 'Analyse the game' });
+        const kept = () =>
+          p.evaluate(() => {
+            const s = JSON.parse(localStorage.getItem('chess-video.sf-partial.v1') || 'null');
+            return s ? s.searched.length : 0;
+          });
+        await p
+          .getByRole('button', { name: /^Analyse with Stockfish/ })
+          .first()
+          .click();
+        await dlg.getByRole('button', { name: /^Analyse with Stockfish/ }).click();
+        await p.waitForFunction(
+          () => {
+            const s = JSON.parse(localStorage.getItem('chess-video.sf-partial.v1') || 'null');
+            return s && s.searched.length >= 3;
+          },
+          null,
+          { timeout: 60000 },
+        );
+        // the running analysis's dialog has Stop
+        if (!(await dlg.count())) await p.getByRole('button', { name: /^Analyse the game: analysing/ }).click();
+        await dlg.getByRole('button', { name: /^Stop/ }).click();
+        const resume = dlg.getByRole('button', { name: /^Resume from move \d+/ });
+        await resume.waitFor({ timeout: 5000 });
+        const n = await kept(),
+          label = (await resume.textContent()).match(/move \d+/)[0];
+        assert.ok(n >= 3 && n < 7, 'stopped part-way: ' + n);
+        await p.reload({ waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Analyse the game' }).click();
+        await resume.waitFor({ timeout: 5000 });
+        assert.equal((await resume.textContent()).match(/move \d+/)[0], label);
+        const before = await p.evaluate(() => window.__sf.posted.length);
+        await resume.click();
+        await p.waitForFunction(() => localStorage.getItem('chess-video.sf-partial.v1') === null, null, {
+          timeout: 60000,
+        });
+        await p.waitForFunction(
+          () => /_analysis\.json$/.test(JSON.parse(localStorage.getItem('chess-video.files.v1')).analysisName || ''),
+          null,
+          { timeout: 10000 },
+        );
+        // the first position it asks for is the one after those kept
+        const first = await p.evaluate(
+          (from) => window.__sf.posted.slice(from).find((m) => /^position .* moves /.test(m)),
+          before,
+        );
+        assert.equal(first.split(' moves ')[1].split(' ').length, n, first);
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
       await t.test("desktop: Go deeper says when Stockfish doesn't start", async () => {
         const gd = await open(browser, { width: 1440, height: 900 });
         const p = gd.page;
