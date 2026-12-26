@@ -4,7 +4,7 @@ Browser player for annotated chess games, at https://chess-replay.onrender.com/.
 
 ## Commands
 - `node build.cjs` - writes `out/site/`; `og:image` uses Render's `RENDER_EXTERNAL_URL`, else the Render site
-- `node --test --test-concurrency=1 tests/*.test.cjs` - JS tests (writes `tests/out/`); CI (`.github/workflows/test.yml`) runs them on every push to `main` and every PR, and Render's build runs them before building
+- `node --test --test-concurrency=1 tests/*.test.cjs` - JS tests (writes `tests/out/`); CI (`.github/workflows/test.yml`) runs them on every push to `main` and every PR; Render deploys a push to `main` only once its CI checks pass (`autoDeployTrigger: checksPass` in `render.yaml`), and its build runs `node build.cjs` only
 - Live browser tests (`tests/live/*.test.cjs`) and the README demo video (`node media/record-demo.cjs`): see the `browser-tests` skill. Sandbox disabled; never in deploy builds
 - `../chess-animator/.venv/bin/python -m unittest tests/check_browser_json.py` - checks the browser's analysis JSON against the Python pipeline; run after the JS tests
 - Format and lint before committing code: install once with `npm install --no-save --no-package-lock prettier@3.6.2 eslint@9.39.1 @eslint/js@9.39.1 eslint-plugin-react-hooks@7.0.1 globals@16.5.0 espree@10.4.0` (the `lint` job's versions; change both together; in the sandbox add `--cache $TMPDIR/npmcache`), then `npx prettier --write '**/*.{js,jsx,cjs,mjs}'` and `npx eslint .`. Prettier covers JavaScript only (`app/shell.html` stays hand-formatted). A reformat-only commit goes in `.git-blame-ignore-revs`
@@ -41,4 +41,4 @@ Browser player for annotated chess games, at https://chess-replay.onrender.com/.
 - Ask Queen calls the HF Space boneyland/queen-pawn-8 (`analyse_position`, answer parsed by `pyParse`). ZeroGPU quota is small (~20–33 s per position): never suggest whole-game runs without the cost
 - Lichess explorer (`app/explorer.jsx`): ask without a token and send it only after a 401 (the CORS preflight rejects `Authorization`). Its OAuth `state` starts `lichess.` so the HF handler skips it. The live test replaces the page's `fetch` for that host rather than routing (WebKit/Firefox limits)
 - Live tests pass upload fixtures as `{ name, mimeType, buffer }`: the flatpak Chromium reads a repo path as empty
-- Render's deploy build runs the full suite including real Stockfish, on purpose. If that test fails a deploy spuriously, skip just it there
+- Render's deploy build runs no tests (they cost its build minutes); CI does, and a failing check holds the deploy. A flaky check holds it too: re-run that job and Render deploys once every check passes
