@@ -46,7 +46,10 @@ const PARTS = {
   // one file: its two areas are its halves, cut at a function (the skill's step 2)
   replay: { 'Replay (two halves)': [...app('game-video-core.jsx')] },
   app: {
-    'App and stage': [...app('game-app.jsx engine.jsx')],
+    'App and stage': [
+      ...app('game-app.jsx stored-files.js settings-store.js engine.jsx'),
+      ...tests('stored-files settings-store'),
+    ],
     'Boards, layout, shell': [
       ...app('edit-board.jsx layout-core.js shell.html tweaks.jsx drag-scroll.js theme.js'),
       ...tests('layout-core drag-scroll'),

@@ -1,40 +1,14 @@
 // Settings panel + controls, adapted from Claude Design's tweaks-panel.jsx.
-// Values persist per viewer in localStorage instead of being written back by the design host.
+// Values persist per viewer in localStorage (SettingsStore) instead of being written back by the design host.
 
-const TWEAK_STORE = 'chess-video.tweaks.v1';
-
-// carry(stored): settings to add to what a returning viewer stored, read before anything else writes the store (a
-// setting renamed or split carries the old one's value over)
+// carry(stored): see SettingsStore.read
 function useTweaks(defaults, carry) {
-  const [values, setValues] = React.useState(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(TWEAK_STORE) || 'null') || {},
-        add = carry ? carry(stored) : null;
-      // a write that fails (full storage) still keeps what was read: the viewer's next change writes it all back
-      if (add && Object.keys(add).length) {
-        try {
-          localStorage.setItem(TWEAK_STORE, JSON.stringify({ ...stored, ...add }));
-        } catch (e) {}
-      }
-      return { ...defaults, ...stored, ...add };
-    } catch (e) {
-      return defaults;
-    }
-  });
-  // val, or a function of the setting's latest value (for a change built after an await, so two at once both land).
-  // Only this key is written over what's stored: another tab's newer settings (the music moving on in a background tab
-  // writes musicTrack) stay as that tab left them
+  const [values, setValues] = React.useState(() => window.SettingsStore.read(window.pageStorage, defaults, carry));
+  // val, or a function of the setting's latest value (for a change built after an await, so two at once both land)
   const setTweak = React.useCallback((key, val) => {
     setValues((prev) => {
       const next = { ...prev, [key]: typeof val === 'function' ? val(prev[key]) : val };
-      try {
-        let stored = null;
-        try {
-          stored = JSON.parse(localStorage.getItem(TWEAK_STORE) || 'null');
-        } catch (e) {}
-        const keep = stored && typeof stored === 'object' ? stored : {};
-        localStorage.setItem(TWEAK_STORE, JSON.stringify({ ...next, ...keep, [key]: next[key] }));
-      } catch (e) {}
+      window.SettingsStore.write(window.pageStorage, next, key);
       return next;
     });
   }, []);

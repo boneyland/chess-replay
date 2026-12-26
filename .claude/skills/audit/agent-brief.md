@@ -83,6 +83,6 @@ with a "Files read in full:" line and a "Not read in full:" line.
   Safari checks that pass when the page is broken.
 - **Tests, any part**: fakes that can't fail or answer unlike the real thing (`cancel()`, `addAll`); in the live suite,
   `.catch(() => {})` before the assertion, `if (x)` around it, fixed waits, page errors collected but never asserted.
-- **Structure, any part**: `useMoveEval` was the first done (`MoveEval`, PR 220). Kept on 2026-12-25, in that report's Fix
-  plan: `useStoredFiles`, `useGameAnalysis` and `useEngineOpponent`. Its "Structure candidates set aside" lists the
+- **Structure, any part**: `useMoveEval` was the first done (`MoveEval`, PR 220), `useStoredFiles` the second
+  (`StoredFiles`). Kept on 2026-12-25, in that report's Fix plan: `useGameAnalysis` and `useEngineOpponent`. Its "Structure candidates set aside" lists the
   others: name one again only if its rules changed since.
