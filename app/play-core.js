@@ -298,14 +298,13 @@
     return withGame(b, { clock: b.game.clock ? charged(b, now) : b.game.clock, result });
   }
 
-  // Whether a takeback can go: in a game in progress, with a move to take back (against Stockfish, one of the player's)
-  function canTakeback(b) {
-    if (!inProgress(b) || !played(b)) return false;
-    return !isSf(b) || b.steps.some((s, j) => j >= fromOf(b) && moverOf(b, j) === b.game.you);
-  }
+  // Whether a takeback can go at `now`: in a game in progress, with a move to take back (against Stockfish, one of the
+  // player's), and time left on each clock once the increments of the moves taken back come off
+  const canTakeback = (b, now) => takeback(b, now) !== b;
 
   // The last move taken back, while the game goes on: the time used stays used (a takeback never buys time), the move's
-  // increment goes with it, and the side to move's clock runs on, every move taken back too (the game has begun)
+  // increment goes with it, and the side to move's clock runs on, every move taken back too (the game has begun). null when
+  // the increment would take the mover's last time with it: refused, as a takeback never loses the game
   function takeOne(b, now) {
     const flagged = flag(b, now);
     if (flagged !== b) return flagged;
@@ -313,10 +312,12 @@
     let clock = b.game.clock;
     if (clock) {
       const c = charged(b, now),
-        mover = other(lastPos(b).turn);
+        mover = other(lastPos(b).turn),
+        left = c.left[mover] - parseTc(b.game.tc).inc;
+      if (left <= 0) return null;
       clock = {
         ...c,
-        left: { ...c.left, [mover]: c.left[mover] - parseTc(b.game.tc).inc },
+        left: { ...c.left, [mover]: left },
         since: now,
         clk: c.clk.slice(0, -1),
       };
@@ -324,14 +325,17 @@
     return withGame(prev, { clock });
   }
   // Against Stockfish, moves go until one of the player's has (its reply and the player's move, or just the player's move
-  // while it thinks), so it is the player's turn again; their critique goes with them. A flag fall on the way ends it there
+  // while it thinks), so it is the player's turn again; their critique goes with them. A flag fall on the way ends it there.
+  // The board as it was when there is nothing to take back, or it is refused (takeOne)
   function takeback(b, now) {
-    if (!canTakeback(b)) return b;
-    if (!isSf(b)) return takeOne(b, now);
+    if (!inProgress(b) || !played(b)) return b;
+    if (!isSf(b)) return takeOne(b, now) || b;
+    if (!b.steps.some((s, j) => j >= fromOf(b) && moverOf(b, j) === b.game.you)) return b;
     let x = b;
     for (;;) {
       const mine = moverOf(x, x.steps.length - 1) === x.game.you,
         y = takeOne(x, now);
+      if (!y) return b;
       if (y.game.result) return y;
       x = y;
       if (mine) break;

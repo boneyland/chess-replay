@@ -32,17 +32,17 @@ function useLichessRetry(client, name, key, failed) {
 function useTablebase(boardFen, on) {
   const LC = window.LichessCore;
   const fen = on && TB && boardFen && LC.pieceCount(boardFen) <= LC.TB_MAX_PIECES ? boardFen : null;
-  const [st, setSt] = React.useState({ fen: null, tb: null });
+  const [st, setSt] = React.useState({ key: null, tb: null }); // key: the tbKey it answers
   const hit = fen ? TB.tablebaseCached(fen) : undefined,
     tbKey = fen && LC.tbKey(fen);
-  const retry = useLichessRetry(TB, 'tablebase', tbKey, !!fen && !hit && st.fen === fen && st.tb === null);
+  const retry = useLichessRetry(TB, 'tablebase', tbKey, !!fen && !hit && st.key === tbKey && st.tb === null);
   React.useEffect(() => {
     if (!fen || hit) return;
     const ctl = new AbortController();
     const id = setTimeout(
       () =>
         TB.tablebase(fen, { signal: ctl.signal }).then((tb) => {
-          if (!ctl.signal.aborted) setSt({ fen, tb });
+          if (!ctl.signal.aborted) setSt({ key: tbKey, tb });
         }),
       TB_DEBOUNCE_MS,
     );
@@ -53,7 +53,7 @@ function useTablebase(boardFen, on) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tbKey stands for fen; a cached answer that lands later needs no new request; retry asks a failed one again
   }, [tbKey, retry]);
   if (!fen) return null;
-  const tb = hit || (st.fen === fen ? st.tb : undefined);
+  const tb = hit || (st.key === tbKey ? st.tb : undefined);
   const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
   return tb ? { state: 'ready', tb, turn } : { state: tb === null ? 'none' : 'loading', tb: null, turn };
 }

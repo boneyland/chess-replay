@@ -224,3 +224,14 @@ test("queen answers from a FEN start never mix with a standard game's", () => {
   assert.equal('start_fen' in Q.queenFile(cache, [], window.ChessCore.START_FEN), false);
   assert.equal(Q.queenFile(cache, [], fen).start_fen, fen);
 });
+
+test('afterState: a failed position offers Retry only while nothing else runs', () => {
+  const st = (o) => Q.afterState({ at: 5, can: true, done: false, calling: false, running: false, failed: [], ...o });
+  assert.equal(st({}), 'idle');
+  assert.equal(st({ failed: [5] }), 'failed');
+  assert.equal(st({ failed: [4] }), 'idle');
+  assert.equal(st({ failed: [5], calling: true }), 'busy', 'another call runs');
+  assert.equal(st({ failed: [5], running: true }), 'busy', 'a test runs');
+  assert.equal(st({ done: true, running: true }), 'done');
+  assert.equal(st({ can: false, failed: [5] }), 'none');
+});

@@ -605,7 +605,7 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
   if (sfGame) {
     const mine = turn === G.you;
     const trouble = down
-      ? sfDownText(down, why, P.canTakeback(board) ? 'Try again, Take back or Resign' : 'Try again or Resign')
+      ? sfDownText(down, why, P.canTakeback(board, now()) ? 'Try again, Take back or Resign' : 'Try again or Resign')
       : null;
     return (
       <React.Fragment>
@@ -654,7 +654,7 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
                       No hints left
                     </span>
                   ))}
-                {P.canTakeback(board) && (
+                {P.canTakeback(board, now()) && (
                   <FrameButton app color={C.dim} onClick={() => onChange(P.takeback(board, now()))}>
                     Take back
                   </FrameButton>
@@ -723,7 +723,7 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
                   Claim a draw
                 </FrameButton>
               )}
-              {P.canTakeback(board) && (
+              {P.canTakeback(board, now()) && (
                 <FrameButton app color={C.dim} onClick={() => onChange(P.takeback(board, now()))}>
                   Take back
                 </FrameButton>

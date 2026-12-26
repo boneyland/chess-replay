@@ -296,6 +296,7 @@
       cur = [];
       inMoves = false;
       ended = false;
+      depth = 0; // a variation never closed ends with its game
     };
     const RESULT = /^(?:1-0|0-1|1\/2-1\/2|½-½|\*)$/;
     // a line, or the part of one up to where a game's result is followed by more moves (header-less games on one line)
@@ -526,10 +527,30 @@
   };
   const ENGINE_MARK = { inaccuracy: '?!', mistake: '?', blunder: '??' };
   const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  // a month or day of 00 is an unknown one, as ?? is; with no month, only the year is said
   const fmtDate = (d) => {
-    const m = (d || '').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
-    return m ? `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}` : (d || '').replace(/\.\?\?/g, '');
+    const t = (d || '').replace(/\.00(?=\.|$)/g, '.??'),
+      m = t.match(/^(\d{4})\.(\d{2})\.(\d{2})$/),
+      month = m && MONTHS[+m[2] - 1];
+    return month ? `${+m[3]} ${month} ${m[1]}` : t.replace(/^(\d{4})\.\?\?.*$/, '$1').replace(/\.\?\?/g, '');
   };
+  // a clock's time from its seconds: m:ss, with tenths under 20 s (counted in tenths: 9.7 % 1 is a little under 0.7)
+  const fmtClock = (s) => {
+    s = Math.max(0, s);
+    if (s >= 20) return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const t = Math.floor(s * 10 + 1e-6);
+    return `0:${String(Math.floor(t / 10)).padStart(2, '0')}.${t % 10}`;
+  };
+  // the loaded files turned to another game of the PGN: the analysis and the notes were the game before's (notes are
+  // matched to moves by number only), so they go
+  const pickGame = (files, gameIndex) => ({
+    ...files,
+    gameIndex,
+    analysis: null,
+    analysisName: null,
+    notes: null,
+    notesName: null,
+  });
   const surname = (n) => (n || '').split(',')[0].trim();
   // a game's files' name (Share and export's downloads): the players' surnames, letters of any script, digits, - and _
   // kept (every other run of characters one _, so no path characters), at most 50 characters to leave room for the
@@ -2040,6 +2061,8 @@
     links,
     splitGames,
     fmtDate,
+    fmtClock,
+    pickGame,
     fmtLen,
     hasLegal,
     inCheck,

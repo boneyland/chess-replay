@@ -482,17 +482,25 @@
   // a text node: one line of it, in its parent's font
   function paintText(cx, t, s, place, a, k, rot, shadow) {
     const collapse = !/^(pre|pre-wrap|break-spaces)$/.test(s.whiteSpace);
-    let txt = collapse ? t.data.replace(/\s+/g, ' ') : t.data;
-    if (!txt.trim()) return;
+    if (!t.data.trim()) return;
     if (shadow) no('text under a filter');
     if (s.textShadow !== 'none' || (s.webkitTextStrokeWidth && px(s.webkitTextStrokeWidth) > 0)) no('text effect');
     const range = document.createRange();
     range.selectNodeContents(t);
+    let txt = t.data;
+    if (collapse) {
+      // from the first character that isn't a space to the last: a space at either end may show (between two boxes on a
+      // line) or not (at the line's ends), and the text is drawn from where its first character stands either way
+      const from = txt.search(/[^ \t\r\n\f]/),
+        to = txt.replace(/[ \t\r\n\f]+$/, '').length;
+      range.setStart(t, from);
+      range.setEnd(t, to);
+      txt = txt.slice(from, to).replace(/[ \t\r\n\f]+/g, ' ');
+    }
     const rects = [...range.getClientRects()].filter((r) => r.width > 0);
     if (rects.length !== 1) no('text on ' + rects.length + ' lines');
     const el = t.parentElement;
     if (s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth) no('cut text');
-    if (collapse) txt = txt.trim();
     if (s.textTransform === 'uppercase') txt = txt.toUpperCase();
     else if (s.textTransform === 'lowercase') txt = txt.toLowerCase();
     else if (s.textTransform !== 'none') no('text-transform ' + s.textTransform);

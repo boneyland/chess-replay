@@ -2383,6 +2383,43 @@ for (const name of BROWSERS)
           await fx.ctx.close();
         },
       );
+      // the encoders' own loads never answering (a stalled connection): Cancel still ends the export. The WebP's codec is
+      // held at its fetch, the video's at the browser's answer about what it can encode
+      await t.test('desktop: Cancel works while the encoder library loads', { timeout: 120000 }, async () => {
+        const fx = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = fx.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          window.__held = [];
+          const hold = (what) => new Promise(() => window.__held.push(what));
+          const f = window.fetch;
+          window.fetch = function (u) {
+            return /webp[^/]*\.wasm/.test(String(u)) ? hold('webp') : f.apply(this, arguments);
+          };
+          window.__holdVideo = () => {
+            if (window.VideoEncoder) window.VideoEncoder.isConfigSupported = () => hold('video');
+          };
+        });
+        const overlay = p.getByRole('dialog', { name: 'Exporting' });
+        const kinds = (await p.evaluate(() => 'VideoEncoder' in window)) ? ['webp', 'video'] : ['webp'];
+        for (const kind of kinds) {
+          const dialog = await openShare(p);
+          await p.getByRole('radio', { name: kind === 'webp' ? 'WebP' : 'MP4' }).click();
+          const go = dialog.getByRole('button', { name: /^Export (animated WebP|video)/ });
+          await go.waitFor({ timeout: 5000 });
+          if (kind === 'video') await p.evaluate(() => window.__holdVideo());
+          await go.click();
+          await p.waitForFunction((k) => window.__held.includes(k), kind, { timeout: 30000 });
+          assert.match(await overlay.innerText(), /Loading the encoder/, kind);
+          await overlay.getByRole('button', { name: 'Cancel' }).click();
+          await assert.doesNotReject(overlay.waitFor({ state: 'detached', timeout: 5000 }), `${kind}: Cancel ends it`);
+          assert.equal(await p.locator('[inert]').count(), 0, `${kind}: nothing left inert`);
+          assert.equal(await p.getByRole('alertdialog').count(), 0, `${kind}: no failure shown`);
+        }
+        assert.deepEqual(fx.errors, []);
+        await fx.ctx.close();
+      });
       // the export's overlay is modal: the page behind it is inert (a Tab or a key there once put frames from the wrong
       // moment into the file), the focus stays in it, a file dropped meanwhile is refused (and kept from the browser), and
       // once it closes the focus is back on the button that opened the export
@@ -3590,6 +3627,27 @@ for (const name of BROWSERS)
         );
         await p.getByRole('button', { name: 'Empty', exact: true }).click();
         assert.equal(await field.inputValue(), '8/8/8/8/8/8/8/8 w - - 0 1');
+        assert.deepEqual(ep.errors, []);
+        await ep.ctx.close();
+      });
+      // the primary button only: with a piece held from the tray, a right-click on the board once placed one
+      await t.test('desktop: Edit position takes no right-click', async () => {
+        const ep = await open(browser, { width: 1440, height: 900 });
+        const p = ep.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Edit position' }).click();
+        const field = p.getByRole('textbox', { name: 'FEN' });
+        await p.getByRole('button', { name: 'Start', exact: true }).click();
+        const start = await field.inputValue();
+        const queen = p.getByRole('button', { name: /white queen/i });
+        await queen.click();
+        const at = square(await editBox(p), 'e4');
+        await p.mouse.click(at.x, at.y, { button: 'right' });
+        assert.equal(await field.inputValue(), start, 'a right-click places nothing');
+        await p.mouse.click(at.x, at.y);
+        assert.match(await field.inputValue(), /^rnbqkbnr\/pppppppp\/8\/8\/4Q3\//, 'the left button places it');
         assert.deepEqual(ep.errors, []);
         await ep.ctx.close();
       });
@@ -8887,6 +8945,55 @@ for (const name of BROWSERS)
       // CSS fades a box with its contents as one (group opacity): the paused Moves panel's chips still to come (opacity
       // 0.5) show white text on a faded chip, where fading the chip and its text apart left the text grey. Checked against
       // the browser's own picture of the panel (its screenshot, on the page under it), not html2canvas's
+      // a text node between others on a line, as the title card's dash between the ratings: drawn where the browser puts it,
+      // its leading space kept
+      await t.test('desktop: the export draws the dash between the ratings where the page does', async () => {
+        const dk = await open(browser, { width: 1440, height: 900 });
+        await dk.page.goto(base, { waitUntil: 'load' });
+        await loadedOn(dk.page);
+        const got = await dk.page.evaluate(() => {
+          const el = document.querySelector('.stage-frame > div'),
+            box = document.createElement('div');
+          box.style.cssText =
+            'position: absolute; left: 20px; top: 20px; font: 500 22px monospace; color: rgb(255, 0, 0); white-space: normal';
+          const dash = document.createTextNode('   \u2014   ');
+          box.append(document.createTextNode('2800'), dash, document.createTextNode('2700'));
+          el.append(box);
+          const at = dash.data.indexOf('\u2014'),
+            r = document.createRange();
+          r.setStart(dash, at);
+          r.setEnd(dash, at + 1);
+          const b = box.getBoundingClientRect(),
+            d = r.getBoundingClientRect(),
+            Z = el.getBoundingClientRect().width / el.offsetWidth || 1;
+          const cv = window.ExportDraw.paintLayer(el, box, 1);
+          box.remove();
+          if (typeof cv === 'string') return { why: cv };
+          const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+          // the inked columns between the two numbers' boxes
+          const left = (d.left - b.left) / Z,
+            right = (d.right - b.left) / Z,
+            cols = [];
+          for (let x = 0; x < cv.width; x++) {
+            let ink = false;
+            for (let y = 0; y < cv.height; y++) if (px[(y * cv.width + x) * 4 + 3] > 60) ink = true;
+            if (ink) cols.push(x);
+          }
+          const char = right - left;
+          return {
+            left,
+            right,
+            before: cols.filter((x) => x > left - char + 1 && x < left - 1).length,
+            on: cols.filter((x) => x >= left && x < right).length,
+            char,
+          };
+        });
+        assert.equal(got.why, undefined);
+        assert.equal(got.before, 0, 'the space before the dash is empty: ' + JSON.stringify(got));
+        assert.ok(got.on > got.char * 0.6, 'the dash stands in its own place: ' + JSON.stringify(got));
+        assert.deepEqual(dk.errors, []);
+        await dk.ctx.close();
+      });
       await t.test('desktop: the export fades a box and what is in it as one', { timeout: 120000 }, async () => {
         const dk = await open(browser, { width: 1440, height: 900 });
         await dk.page.goto(base, { waitUntil: 'load' });
@@ -9699,6 +9806,10 @@ for (const name of BROWSERS)
             const s = await state();
             still = s.top === 0 && !s.pinned ? still + 1 : 0;
           }
+          // where the board pins (read while it's full size: the pinned board has no .pin-morph)
+          const pinAt = await p.evaluate(() =>
+            parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+          );
           // scrolled by script, by exact amounts (a wheel's distance differs by browser), each settling as a scroll does
           for (const [dy, pinned] of [
             [30, false],
@@ -9713,13 +9824,14 @@ for (const name of BROWSERS)
             // the settle's glide takes up to 250 ms of frames, and a loaded runner (WebKit on GitHub) draws them slowly:
             // wait for the layout it should reach rather than a fixed time, then check it
             // and for the page to hold still (the glide's last frame is still to come when it first reads right, and the next
-            // scroll would be written over)
+            // scroll would be written over). Pinned counts only from the pin on: a slow page still reads pinned part-way
+            // up, before it has drawn the scroll, and the glide back to the pin then wrote over the next one (CI's WebKit, 2026-12-25)
             let s,
               prev = null;
             for (const t0 = Date.now(); ; ) {
               await p.waitForTimeout(150);
               s = await state();
-              const right = s.pinned === pinned && (pinned || s.top === 0);
+              const right = s.pinned === pinned && (pinned ? s.top >= pinAt : s.top === 0);
               if ((right && prev && prev.top === s.top) || Date.now() - t0 > 8000) break;
               prev = s;
             }
