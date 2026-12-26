@@ -988,8 +988,10 @@ for (const name of BROWSERS)
             'kept in chess-music-1',
           );
           // the speaker mutes the music too: paused where it is, Settings says so, and unmuted it goes on from there
-          // (muted 6 s in, so that a track started over couldn't be back there within the 4 s allowed below)
-          await p.waitForFunction(() => window.MusicPlayer.sounding().time >= 6, null, { timeout: 30000 });
+          // (muted 6 s in, so that a track started over couldn't be back there within the 4 s allowed below; not in
+          // Firefox: with no sound device, as on CI's runners, its AudioContext never runs and the player holds the track)
+          if (name !== 'firefox')
+            await p.waitForFunction(() => window.MusicPlayer.sounding().time >= 6, null, { timeout: 30000 });
           await p.getByRole('button', { name: 'Mute sounds and music' }).click();
           await p.waitForFunction(() => window.MusicPlayer.sounding().paused, null, { timeout: 5000 });
           await p.getByText('Muted by the speaker button').waitFor({ timeout: 5000 });
