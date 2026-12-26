@@ -51,6 +51,7 @@ const units = [
   ['sf-engine.js', read(path.join(app, 'sf-engine.js'))],
   ['move-eval.js', read(path.join(app, 'move-eval.js'))],
   ['game-run.js', read(path.join(app, 'game-run.js'))],
+  ['engine-opponent.js', read(path.join(app, 'engine-opponent.js'))],
   ['kept-files.js', read(path.join(app, 'kept-files.js'))],
   ['sf-full.js', read(path.join(app, 'sf-full.js'))],
   ['vision.js', read(path.join(app, 'vision.js'))],

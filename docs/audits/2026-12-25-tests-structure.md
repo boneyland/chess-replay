@@ -26,7 +26,9 @@ Items 1 (PR #302), 2 and 3 are done. Items 1 and 4–7 are one PR each on a bran
 - [x] 5. **`GameRun`** (High, structure; PR #308, 2026-12-27): `useGameAnalysis` and the partial-run store out of `stockfish.jsx`, with node tests for Stop and Resume.
   Now `app/game-run.js`; the hook tells it what the page shows (`update`) and draws `get()`. The stop on an engine switch moved in from `game-app.jsx`, and `keyAtOneThread` from `analysis-core.js`. 50 rules were broken in a scratch copy, one at a time, and the node tests fail for each. One new live test stops a run, reloads and resumes it.
   Not fixed (it changes the page): the Low about a run that fell back to fewer threads or a smaller hash.
-- [ ] 6. **`EngineOpponent`** (High, structure): `useEngineOpponent` and the hint's state out of `free-board.jsx`, with node tests for takeback mid-search, the reply pause and Hint.
+- [x] 6. **`EngineOpponent`** (High, structure; PR #309, 2026-12-27): `useEngineOpponent` and the hint's state out of `free-board.jsx`, with node tests for takeback mid-search, the reply pause and Hint.
+  Now `app/engine-opponent.js`; the hook tells it the board shown (`update`) and draws `get()`. `hint()` puts the hint in the game itself. 61 rules were broken in a scratch copy, one at a time: the node tests fail for 59, and the other two only repeat a check made elsewhere (`PlayCore.addHint` refuses a hint on Stockfish's turn; a turn that is over starts no search).
+  One bug fixed with it (agreed 2026-12-27; reproduced in Chromium): a game loaded while Hint was still looking was replaced by the old board, as the cancelled search's move was put in it.
 - [ ] 7. **Pure parts out of the views**: `clockOf`, `evalNow`, `dropSquare`/`grabOffset`, the Go deeper store, `useExportSettings`' choices, into ChessCore or small plain files, each with node tests.
 
 The rest can ride along with the PR that touches the same file, or wait for the next audit.

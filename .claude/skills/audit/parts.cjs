@@ -29,8 +29,10 @@ const PARTS = {
       'tests/make_rating_expected.py',
     ],
     'Games and the free board': [
-      ...app('play-core.js board-core.js edit-core.js dead-core.js dead-worker.js dead.jsx free-board.jsx'),
-      ...tests('play-core board-core edit-core dead-core chasolver'),
+      ...app(
+        'play-core.js engine-opponent.js board-core.js edit-core.js dead-core.js dead-worker.js dead.jsx free-board.jsx',
+      ),
+      ...tests('play-core engine-opponent board-core edit-core dead-core chasolver'),
     ],
   },
   engines: {
