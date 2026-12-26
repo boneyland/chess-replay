@@ -684,10 +684,10 @@ for (const name of BROWSERS)
         const g = await open(browser, { width: 1440, height: 900 });
         const p = g.page,
           panel = p.locator('.part-analysis');
-        // a short time limit per search, so each verdict comes quickly
+        // a short time limit per live search (sfOwnTime; sfTime is the game analysis's), so each verdict comes quickly
         await p.addInitScript(() => {
           try {
-            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfTime: 1 }));
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfOwnTime: 1 }));
           } catch (e) {}
         });
         await p.goto(base, { waitUntil: 'load' });
@@ -698,12 +698,16 @@ for (const name of BROWSERS)
         await settled(p);
         await better.last().click();
         await p.mouse.move(5, 5);
-        await assert.doesNotReject(
-          panel
-            .filter({ hasText: /better line · .*(stockfish’s choice|cp vs|as good as)/i })
-            .waitFor({ timeout: 60000 }),
-          "the better line's last move rated",
-        );
+        // the engine starts here: Firefox's own hangs can use up its three threaded tries (up to the 10 s load time and the
+        // probe each) before one thread runs, which went past 60 s (main, 2026-12-26). The panel's text says where it was
+        await panel
+          .filter({ hasText: /better line · .*(stockfish’s choice|cp vs|as good as)/i })
+          .waitFor({ timeout: 120000 })
+          .catch(async (e) => {
+            throw new Error(
+              `the better line's last move not rated: ${e.message}\nThe panel: ${await panel.innerText()}`,
+            );
+          });
         await p.keyboard.press('Escape');
         const best = p.locator('.mv[role="button"][title^="Show best line"]');
         await best.first().waitFor({ timeout: 5000 });

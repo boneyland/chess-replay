@@ -22,9 +22,13 @@ const TYPES = {
   '.jpg': 'image/jpeg',
 };
 
+// every request the servers here got, in order (board.cjs says from it whether a page load that hung reached the server)
+const arrivals = [];
+
 function serve(dir, port = 0) {
   const root = path.resolve(dir);
   const server = http.createServer((req, res) => {
+    arrivals.push(`${req.method} ${req.url}`);
     let p;
     try {
       p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -69,4 +73,4 @@ if (require.main === module) {
     console.log('serving at ' + s.url),
   );
 }
-module.exports = { serve };
+module.exports = { serve, arrivals };

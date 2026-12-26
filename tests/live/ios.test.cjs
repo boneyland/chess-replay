@@ -314,7 +314,7 @@ try {
   // Safari lets a page start audio only in a user action, and a touch's pointerdown isn't one (its lift is): the move
   // sounds once unlocked only there, and never started on an iPhone. Nothing here hears the sound: what's checked is
   // that one tap leaves the audio running
-  await t.test('one tap starts the audio', { timeout: 60000 }, async () => {
+  await t.test('one tap starts the audio', { timeout: 180000 }, async () => {
     await browser.url(URL_);
     await loaded();
     const b = await boardBox(page),
@@ -322,10 +322,13 @@ try {
     assert.deepEqual(await js(() => window.__audio.map((c) => c.state)), [], 'audio made before any tap');
     await tap(p.x, p.y);
     const state = () => js(() => window.__audio.map((c) => c.state).join(',') || 'none');
+    // a stalled Simulator starts the audio late: in the three runs where 5 s wasn't enough (2026-11-19, 11-20 and 12-26)
+    // the tap test above took 40 to 109 s, against 2 to 3 s where it was. Still one tap, however long the wait
+    const tapped = Date.now();
     await browser
-      .waitUntil(async () => (await state()) === 'running', { timeout: 5000, interval: 250 })
+      .waitUntil(async () => (await state()) === 'running', { timeout: 60000, interval: 250 })
       .catch(() => {});
-    t.diagnostic(`after one ${ptr} tap: audio ${await state()}`);
+    t.diagnostic(`after one ${ptr} tap: audio ${await state()}, ${Date.now() - tapped} ms later`);
     if (ptr !== 'touch') t.diagnostic('taps arrive as mouse here, whose pointerdown counts: not a touch check');
     assert.equal(await state(), 'running');
   });

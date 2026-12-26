@@ -1,4 +1,6 @@
 // Board helpers shared by the live tests (site.test.cjs, android.test.cjs)
+const { arrivals } = require('./serve.cjs');
+
 // the page has rendered and the board has its pieces
 const loadedOn = async (page) => {
   await page.locator('.dock-primary').waitFor({ state: 'attached' });
@@ -52,10 +54,44 @@ const square = (b, name, flipped) =>
 
 // A goto or reload that times out says which requests were still loading and for how long: in CI a page sometimes
 // never fires load in 30 s, in every browser, and the error alone doesn't say what held it back
+const HTML_MS = 15000;
 function namePending(page) {
   const loading = new Map();
   page.on('request', (r) => loading.set(r, Date.now()));
   for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => loading.delete(r));
+  // WebKit in CI now and then never gets the page's own HTML from the local server (6 runs from 2026-11-19 to 12-26, also
+  // with the server's idle connections kept open; 58 loads in a row didn't show it on a laptop): a goto of a local page
+  // with no answer at all after HTML_MS is sent once more, and the log says whether the server ever got the first
+  const send = page.goto.bind(page);
+  page.goto = async (url, ...rest) => {
+    if (!/^http:\/\/127\.0\.0\.1[:/]/.test(url)) return send(url, ...rest);
+    const before = arrivals.length;
+    let answered = false,
+      timer;
+    const onAnswer = (r) => {
+      if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) answered = true;
+    };
+    page.on('response', onAnswer);
+    const first = send(url, ...rest);
+    first.catch(() => {}); // the second goto cuts it off
+    try {
+      const stuck = await Promise.race([
+        first.then(() => false),
+        new Promise((ok) => {
+          timer = setTimeout(() => ok(!answered), HTML_MS);
+        }),
+      ]);
+      if (!stuck) return await first;
+      const got = arrivals.slice(before);
+      console.log(
+        `goto ${url}: no answer in ${HTML_MS / 1000} s, sent again; the server got ${got.length ? got.join(', ') : 'no request'}`,
+      );
+      return await send(url, ...rest);
+    } finally {
+      clearTimeout(timer);
+      page.off('response', onAnswer);
+    }
+  };
   for (const m of ['goto', 'reload']) {
     const f = page[m].bind(page);
     page[m] = async (...args) => {
