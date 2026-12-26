@@ -4,8 +4,10 @@ services:
   - type: web
     name: chess-replay
     runtime: static
-    # the tests run first, so a failing push doesn't go live
-    buildCommand: node --test --test-concurrency=1 tests/*.test.cjs && node build.cjs
+    # GitHub CI (.github/workflows/test.yml) runs the tests, so the build only builds; a push goes live only once every CI
+    # check on it has passed, so a failing push doesn't go live (and Render's build minutes aren't spent on the tests)
+    buildCommand: node build.cjs
+    autoDeployTrigger: checksPass
     staticPublishPath: out/site
     envVars:
       - key: NODE_VERSION
