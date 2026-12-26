@@ -42,6 +42,7 @@ test('the built page inlines the plain units verbatim', () => {
     'app/sf-engine.js',
     'app/move-eval.js',
     'app/game-run.js',
+    'app/engine-opponent.js',
     'app/queen-core.js',
     'app/sfx-core.js',
     'app/webp-core.js',

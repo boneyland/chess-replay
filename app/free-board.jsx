@@ -232,184 +232,35 @@ function StartAnalysis({ board, ev, status, why, onLine, onHover }) {
 const gameTurn = (board) => (board.steps.length ? board.steps[board.steps.length - 1].pos : board.start.pos).turn;
 const sideName = (side) => (side === 'w' ? 'White' : 'Black');
 
-// Stockfish's reply lands no sooner than this after the player's move, so it reads as a reply rather than a jump
-// (within its think time, which the pause shares as it runs on Stockfish's clock: a low clock skips it)
-const REPLY_PAUSE_MS = 600;
-// the search of the position the player is to move in, the "before" of their move: long enough to rate it, then it stops
-// rather than run the CPU (a phone's battery) for as long as they think; their move stops it sooner. Whether the two
-// searches are deep enough to rate the move is PlayCore.rateMove's call. Neither it nor Stockfish's reply has a depth
-// limit: a capped depth ends an endgame search at once, short of a deep mate
-const BEFORE_SEARCH = { depth: null, movetimeMs: 5000 };
-const FLAGGED = ['inaccuracy', 'mistake', 'blunder'];
-
-// Stockfish's side of a game against it. While the player is to move it searches the position at 'own' priority (the
-// engine is idle then); the player's move stops that search, and the new position is searched at 'play' priority for
-// Stockfish's reply, played through PlayCore.move no sooner than REPLY_PAUSE_MS after the move. The player's move is rated
-// from the two searches, and a flagged one joins the critique in the same change. A result lands only on the board it was
-// searched for (the same game, the same moves, still going on): a takeback, a resign, a new game or leaving the board
-// cancels the searches and drops what they find. Returns { down, retry }: down 'unavailable' or 'stopped' when Stockfish
-// can't answer; retry() (Try again) or a takeback asks it again (a stopped engine restarts on the next engine.get()), so
-// a player whose Stockfish dies before its first move, with nothing to take back, needn't resign
+// Stockfish's side of the game on the board (EngineOpponent, which holds its rules), told the board before each paint and
+// drawn: { down, hint, retry, ask } (down and hint as its get() has them; retry: Try again; ask: Hint)
 function useEngineOpponent(board, onChange, sf) {
-  const B = window.BoardCore,
-    P = window.PlayCore,
-    G = board.game;
-  const active = !!G && G.mode === 'stockfish' && P.inProgress(board);
-  const moves = B.ucis(board, board.steps.length),
-    key = active ? G.id + '|' + moves.join(' ') : '';
-  const latest = React.useRef(null);
-  latest.current = { board, onChange };
-  // the "before" search of the position the player last moved from: { key, promise } (its result, or null)
-  const before = React.useRef(null);
-  const [down, setDown] = React.useState(null),
-    [tries, setTries] = React.useState(0);
-  React.useEffect(() => {
-    setDown(null);
-    if (!active) {
-      // a player's move that drew the game (stalemate, repetition…) gets no reply search: it is rated from the search before
-      // it, which the move stopped, against the draw's 0
-      const c = before.current,
-        drawn = P.drawnByYou(board),
-        n = moves.length,
-        list = moves.join(' ');
-      before.current = null;
-      if (!drawn || !c || c.key !== G.id + '|' + moves.slice(0, -1).join(' ')) return;
-      let live = true;
-      (async () => {
-        const bf = await c.promise;
-        const { board: b, onChange: set } = latest.current;
-        if (!live || !bf || !b.game || b.game.id !== G.id || b.steps.length !== n || B.ucis(b, n).join(' ') !== list)
-          return;
-        const j = n - 1,
-          played = b.steps[j],
-          best = window.AnalysisCore.bestOf(bf);
-        const cls =
-          best &&
-          P.rateMove({
-            before: bf,
-            after: { cp: 0, depth: bf.depth },
-            you: G.you,
-            playedIsBest: played.uci === best,
-            isCheckmate: false,
-          });
-        if (FLAGGED.includes(cls))
-          set(P.addCritique(b, { j, cls, best, text: P.critiqueText(played.pos, [], G.you, cls, false, drawn) }));
-      })();
-      return () => {
-        live = false;
-      };
-    }
-    const A = window.AnalysisCore,
-      CC = window.ChessCore,
-      id = G.id,
-      you = G.you,
-      fen = board.fen,
-      n = moves.length,
-      list = moves.join(' ');
-    let live = true,
-      handle = null,
-      timer = null;
-    const engine = async () => {
-      try {
-        return await sf.engine.get();
-      } catch (e) {
-        if (live) setDown('unavailable');
-        return null;
-      }
-    };
-    if (gameTurn(board) === you) {
-      const search = async () => {
-        const eng = await engine();
-        if (!live || !eng) return null;
-        handle = eng.search({ moves, fen, ...BEFORE_SEARCH, priority: 'own' });
-        return handle.promise;
-      };
-      // again(): a new search in its place (Hint asked after one that found no move), stopped by the move as the first is
-      const c = { key, promise: search() };
-      c.again = () => (c.promise = search());
-      before.current = c;
-      // the player's move (or a takeback) stops it; its last complete depth is what the move is rated against
-      return () => {
-        live = false;
-        if (handle) handle.cancel();
-      };
-    }
-    const movedAt = Date.now(),
-      prevKey = id + '|' + moves.slice(0, -1).join(' ');
-    // kept (not cleared) for a run again on the same moves, Try again's, which would otherwise leave the move unrated
-    const prior = before.current && before.current.key === prevKey ? before.current.promise : null;
-    const same = (b) => P.inProgress(b) && b.game.id === id && b.steps.length === n && B.ucis(b, n).join(' ') === list;
-    (async () => {
-      const eng = await engine();
-      if (!live || !eng) return;
-      const startAt = Date.now(),
-        think = P.thinkMs(latest.current.board, startAt);
-      handle = eng.search({ moves, fen, depth: null, movetimeMs: think, priority: 'play' });
-      const r = await handle.promise,
-        bf = prior ? await prior : null;
-      if (!live) return;
-      if (!r || !r.best) {
-        setDown('stopped');
-        return;
-      }
-      // the pause runs on Stockfish's clock, so it ends by the think time's end: with a clock low (+0) none at all
-      const wait = Math.min(movedAt + REPLY_PAUSE_MS, startAt + think) - Date.now();
-      if (wait > 0)
-        await new Promise((res) => {
-          timer = setTimeout(res, wait);
-        });
-      const { board: b, onChange: set } = latest.current;
-      if (!live || !same(b)) return;
-      const step = CC.stepFromUci(n ? b.steps[n - 1].pos : b.start.pos, r.best);
-      if (!step) {
-        setDown('stopped');
-        return;
-      }
-      // the player's move, rated from the search before it and Stockfish's search after it (both White's point of view)
-      let next = b;
-      const j = n - 1,
-        played = b.steps[j],
-        best = bf && A.bestOf(bf);
-      const cls =
-        played && best
-          ? P.rateMove({
-              before: bf,
-              after: r,
-              you,
-              playedIsBest: played.uci === best,
-              isCheckmate: played.san.endsWith('#'),
-            })
-          : null;
-      if (cls) {
-        const mated = (you === 'w' ? r.cp : -r.cp) <= -window.ChessCore.MATE_MIN;
-        if (FLAGGED.includes(cls))
-          next = P.addCritique(next, { j, cls, best, text: P.critiqueText(played.pos, r.pv, you, cls, mated) });
-      }
-      set(P.move(next, step, Date.now()));
-    })();
+  const commit = React.useRef(null);
+  commit.current = onChange;
+  // (the engine's get is the same for as long as the page is open)
+  const [opp] = React.useState(() =>
+    window.EngineOpponent.create({
+      getEngine: sf.engine.get,
+      now: Date.now,
+      after: (ms, fn) => {
+        const id = setTimeout(fn, ms);
+        return () => clearTimeout(id);
+      },
+      commit: (b) => commit.current(b),
+    }),
+  );
+  const [st, setSt] = React.useState(opp.get);
+  React.useLayoutEffect(() => {
+    const off = opp.onChange(setSt);
     return () => {
-      live = false;
-      clearTimeout(timer);
-      if (handle) handle.cancel();
+      off();
+      opp.stop();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new game or move list (key) or Try again searches again; later reads go through latest
-  }, [key, tries]);
-  // hint(): Stockfish's best move in the position the player is to move in, from that "before" search (it ends within
-  // BEFORE_SEARCH's 5 s), or from a new one when it found none (Stockfish was down: Ask again asks afresh), or null when
-  // there is none (not the player's turn, Stockfish down)
-  const hint = async () => {
-    const c = before.current;
-    if (!active || !c || c.key !== key) return null;
-    let best = window.AnalysisCore.bestOf(await c.promise);
-    if (!best && before.current === c) {
-      best = window.AnalysisCore.bestOf(await c.again());
-      // Stockfish answered after all: its "can't run" note goes
-      if (best && before.current === c) setDown(null);
-    }
-    // a search put in its place meanwhile (Try again) answers instead: this one's null was its stop
-    return best || before.current === c ? best : hint();
-  };
-  return { down: active ? down : null, retry: () => setTries((n) => n + 1), hint };
+  }, [opp]);
+  React.useLayoutEffect(() => {
+    opp.update(board);
+  }, [opp, board]);
+  return { ...st, retry: opp.retry, ask: opp.hint };
 }
 
 // The Commentary box in a game: how the game works, in place of the explorer (a hint, so hidden). Against Stockfish it
@@ -778,36 +629,18 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
   // the viewer's circles and arrows, until another position
   const draw = useBoardDraw(boardKey);
   // a hint against Stockfish: the one had for the position, drawn as an arrow and named in the Game box while the game
-  // waits at it; hintAt: the game and position a hint is being looked for in ({ key, failed })
+  // waits at it
   const myTurn = sfGame && live && !behind && gameTurn(board) === G.you,
     had = myTurn ? P.hintFor(board) : null;
-  const [hintAt, setHintAt] = React.useState(null);
-  const hintKey = (b) => (b.game ? b.game.id : '') + '|' + b.fen + '|' + B.ucis(b).join(' ');
-  const hintNow = hintAt && hintAt.key === hintKey(board) ? hintAt : null;
-  const askHint = async () => {
-    const k = hintKey(board);
-    setHintAt({ key: k });
-    const best = await opponent.hint();
-    const { board: b, onChange: set } = latest.current;
-    // the position (or the game: Play again) changed while it looked: the hint is dropped, and Hint can be asked again
-    // back there
-    if (hintKey(b) !== k) {
-      setHintAt((h) => (h && h.key === k ? null : h));
-      return;
-    }
-    const nb = best ? P.addHint(b, b.steps.length, best) : b;
-    setHintAt(nb !== b ? null : { key: k, failed: true });
-    if (nb !== b) set(nb);
-  };
   const hintMove = had ? window.ChessCore.applyUci(pos, had.best) : null;
   const hintInfo =
     sfGame && live
       ? {
           san: hintMove ? hintMove.san : null,
           left: P.hintsLeft(board),
-          wait: !!hintNow && !hintNow.failed,
-          failed: !!hintNow && !!hintNow.failed,
-          ask: askHint,
+          wait: opponent.hint === 'wait',
+          failed: opponent.hint === 'failed',
+          ask: opponent.ask,
         }
       : null;
   // the explorer row under the pointer: its move is drawn as an arrow on the board
