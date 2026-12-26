@@ -11,15 +11,12 @@ Browser player for annotated chess games, at https://chess-replay.onrender.com/.
 - `react-hooks/exhaustive-deps` is an error. List what an effect reads (refs, setters, `window.*` modules are free); where it must re-run only on some values, keep the array and add `// eslint-disable-next-line react-hooks/exhaustive-deps -- <why>`. Adding a dependency changes when the effect runs (loops, restarted engine searches)
 - Preview: `node tests/live/serve.cjs` (out/site on 127.0.0.1:8765, as Render serves it), sandbox disabled; phone layout = 390×844
 
-## Publishing (only when asked)
-Render static site built from `main` on every push (auto-deploy; publishes `out/site`). Settings live in `render.yaml` (a Blueprint): change them there, never the dashboard (the next sync overwrites it, and omitted fields such as `previews` get cleared). Each PR gets a preview deployment.
-
 ## Workflow
-- App changes (anything that changes the page as served: `app/`, `vendor/`, `openings/`, `build.cjs`, `render.yaml`…) go on a branch as small commits with a PR against `main`; the PR preview is how the user checks it, merging deploys. Everything else (docs, CLAUDE.md, README, tests-only, tooling, demo video) is committed straight to `main`. Push and open PRs only when asked
-- `main`'s ruleset requires every CI job (`test`, `lint`, `browsers`, `android`, `ios`, `safari`); admins bypass it. A new, renamed or dropped job must be updated in the ruleset's checks too. Docs-only PRs start no CI (`paths-ignore`)
+- Each Claude Code session creates its own git worktree and branch for its changes instead of editing the main working tree directly.
+- App changes (anything that changes the page as served: `app/`, `vendor/`, `openings/`, `build.cjs`, `render.yaml`…) go on a branch as small commits with a PR against `main`; the PR preview is how the user checks it. Everything else (docs, CLAUDE.md, README, tests-only, tooling, demo video) is committed straight to `main`. Push and open PRs only when asked
 - A bug fix comes with a test that fails without it: run it against the old code and see it fail. In a hook or view, move the rule into a plain module and test it in node if that's small; else add a live test. If neither is practical, say so in the PR, with the reason. New rules (what is stored, when a search runs, what a move is rated) go in a plain module from the start. Purely visual changes need screenshots, not tests
 - Visual changes: screenshot desktop (1440×900) and phone, show the PNG paths, and put them in the PR description with captions (the `pr-screenshots` skill)
-- The user uses desktop Firefox. For layout changes (columns, overflow, height caps) screenshot Chromium and Firefox Developer Edition (`firefox.launch({ channel: 'moz-firefox', executablePath: '/usr/bin/firefox-devedition' })`); they have diverged before. Playwright's Firefox has no phone emulation and a 1366×768 headless full screen
+- The user uses desktop Firefox. For layout changes (columns, overflow, height caps) screenshot Chromium and Firefox Developer Edition (`firefox.launch({ channel: 'moz-firefox', executablePath: '/usr/bin/firefox-devedition' })`); they have diverged before. Playwright's Firefox has a 1366×768 headless full screen and no phone emulation
 - Board/overlay checks: drive with real `page.mouse` input, not `dispatchEvent`
 - A new file joined into `game-video.jsx` must be added to `build.cjs`'s list (`eslint.config.mjs` reads it)
 
@@ -40,11 +37,8 @@ Render static site built from `main` on every push (auto-deploy; publishes `out/
 - Offline: `sw.js` keeps the page and everything it loads; its `VERSION` hashes those files. Files served next to the page go through `put()` in `build.cjs`. Playwright's Firefox offline emulation is unreliable with a service worker: stop the server instead
 - Download-on-click caches (`KeptFiles`, `app/kept-files.js`), answered by `sw.js` but never filled by it: Full Stockfish (`stockfish-full-19`, `app/sf-full.js`), position-from-image (`chess-vision-N`, `app/vision-core.js`) and bundled music (`chess-music-N`, `app/music-core.js`). Changing the vision model/runtime or a music file means bumping that `CACHE` name and re-pinning in LAYOUT.md (and `VisionCore.FILES`). `vision/NOTICE`'s Required Notice line must stay repeated in the page (PolyForm Noncommercial)
 - Engine results are keyed by `AnalysisCore.ENGINE_NAMES`, so lite, full and asm results never mix. Playwright can't fulfil Full Stockfish's 99 MB body, so the live test downloads the real files
-- `vendor/chasolver.wasm` (dead positions) is built by `tools/chasolver-wasm/build.sh` and committed; Render never runs Rust, so rebuild and re-pin after changing the crate
 - Chess960: no mode switch; a position is 960 when `pos.rooks` is set. See `docs/spec/chess960.md`
-- Hugging Face sign-in (`HF_OAUTH` in `app/queen.jsx`) returns to the page's folder, which must be listed exactly (trailing slash) in the HF OAuth app's redirect URLs; it's hidden on PR previews (`HF_PREVIEW`)
 - Ask Queen calls the HF Space boneyland/queen-pawn-8 (`analyse_position`, answer parsed by `pyParse`). ZeroGPU quota is small (~20–33 s per position): never suggest whole-game runs without the cost
 - Lichess explorer (`app/explorer.jsx`): ask without a token and send it only after a 401 (the CORS preflight rejects `Authorization`). Its OAuth `state` starts `lichess.` so the HF handler skips it. The live test replaces the page's `fetch` for that host rather than routing (WebKit/Firefox limits)
 - Live tests pass upload fixtures as `{ name, mimeType, buffer }`: the flatpak Chromium reads a repo path as empty
 - Render's deploy build runs the full suite including real Stockfish, on purpose. If that test fails a deploy spuriously, skip just it there
-- Not on Netlify (dropped: paid credits) or Codeberg (its terms forbid mostly-AI-written projects). Don't add either back
