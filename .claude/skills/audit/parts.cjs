@@ -35,8 +35,8 @@ const PARTS = {
   },
   engines: {
     'Engines and analysis': [
-      ...app('stockfish.jsx sf-engine.js sf-full.js move-eval.js analysis-core.js'),
-      ...tests('sf-engine sf-full move-eval analysis-core'),
+      ...app('stockfish.jsx sf-engine.js sf-full.js move-eval.js game-run.js analysis-core.js'),
+      ...tests('sf-engine sf-full move-eval game-run analysis-core'),
     ],
     'Online services': [
       ...app('queen.jsx queen-core.js lichess-core.js explorer.jsx tablebase.jsx pkce.js'),

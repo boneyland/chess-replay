@@ -874,16 +874,6 @@ function GameApp() {
     ES.game,
     t.tablebase !== false,
   );
-  // switching engines stops a running analysis (its searches so far are kept, to resume with the engine that made them)
-  const analysisStop = React.useRef(analysis.stop);
-  analysisStop.current = analysis.stop;
-  const kindSeen = React.useRef(sfKind);
-  React.useEffect(() => {
-    if (kindSeen.current !== sfKind) {
-      kindSeen.current = sfKind;
-      analysisStop.current();
-    }
-  }, [sfKind]);
   // Lichess's opening book per ply, built after the first paint (about 0.25 s the first time)
   // kept with the moves it was built for (bookKey: the start and the moves): in the render after another game loads,
   // before the effect builds its own, the old game's book would name the new game's moves; the same moves rebuilt (an

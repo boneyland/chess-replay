@@ -359,300 +359,47 @@ const sfIsBrowserAnalysis = (analysis) => {
   }
 };
 
-// The searches of a run that stopped part-way, kept for one game (the latest) so starting again resumes it; a page
-// reload keeps them too. Keyed by the game's moves and the engine settings, so they never fill in another game.
-const SF_PARTIAL_STORE = 'chess-video.sf-partial.v1';
-// A game from a start FEN adds it to the key, and so does the endgame tablebase (tb: on); a standard game's key with
-// the tablebase off is as it always was.
-const sfStartFen = (fen) => (fen && fen !== window.ChessCore.START_FEN ? fen : null);
-// (its stored form is older than sfRunKey and kept, so a deploy drops nobody's partial run)
-const sfPartialKey = (ucis, settings, fen, tb) =>
-  JSON.stringify((sfStartFen(fen) ? [fen, settings, ucis] : [settings, ucis]).concat(tb ? ['tablebase'] : []));
-// A run's identity apart from its game: the engine settings and whether the tablebase answers (tb). The page's own
-// (the settings as they are now) against a run's says whether that run's progress is what "Resume from move N" shows
-const sfRunKey = (settings, tb) => JSON.stringify(settings) + (tb ? ' tablebase' : '');
-// Each search a run keeps has a number cp (runAnalysis throws on one without, a tablebase answer has one too). A stored
-// run of another shape (hand-edited, or a bad write) is dropped, not resumed: every Start would throw on it
-const sfSearchesOk = (a) => Array.isArray(a) && a.every((r) => r && typeof r === 'object' && typeof r.cp === 'number');
-// With the threads turned off (a threaded engine that stopped, or wouldn't start again), a run stored at more threads
-// resumes at one, as the run itself does when its engine fell back to one thread
-function readSfPartial(ucis, settings, fen, tb) {
-  try {
-    const s = JSON.parse(localStorage.getItem(SF_PARTIAL_STORE) || 'null'),
-      key = sfPartialKey(ucis, settings, fen, tb);
-    const fits =
-      !!s &&
-      (s.key === key ||
-        (!sfThreading.on && settings.threads === 1 && window.AnalysisCore.keyAtOneThread(s.key) === key));
-    if (!fits) return [];
-    if (sfSearchesOk(s.searched)) return s.searched;
-    localStorage.removeItem(SF_PARTIAL_STORE);
-    return [];
-  } catch (e) {
-    try {
-      localStorage.removeItem(SF_PARTIAL_STORE); // unreadable JSON
-    } catch (e2) {}
-    return [];
-  }
-}
-function writeSfPartial(ucis, settings, searched, fen, tb) {
-  try {
-    if (searched)
-      localStorage.setItem(SF_PARTIAL_STORE, JSON.stringify({ key: sfPartialKey(ucis, settings, fen, tb), searched }));
-    else localStorage.removeItem(SF_PARTIAL_STORE);
-  } catch (e) {}
-}
-// A position the tablebase answers costs at least this in a run: one request, AnalysisCore.TB_GAP_MS after the last
-// (a slow answer costs more; a run then counts the time its requests took)
-const SF_TB_SECONDS = window.AnalysisCore.TB_GAP_MS / 1000;
-// which of a game's positions (0: the start, k: after k moves) are small enough for the tablebase
-const sfTbPositions = (M) =>
-  [M.start.fen, ...M.plies.map((p) => p.fen)].map(
-    (f) => window.LichessCore.pieceCount(f) <= window.LichessCore.TB_MAX_PIECES,
-  );
-
-// a game analysis whose tablebase requests stopped answering part-way (runAnalysis's onTablebaseLost)
-const SF_TB_LOST = 'Lichess’s tablebase stopped answering: Stockfish searched the endgame positions after that';
-
-// This device's pace against the model's (AnalysisCore.paceFactor), from the last run that timed enough positions, for
-// each engine (name: the settings' engine name; the full engine searches fewer nodes a second)
-const SF_PACE_STORE = 'chess-video.sf-pace.v1',
-  SF_PACE_MIN_POSITIONS = 10;
-// and thread count (one thread keeps the key it always had)
-const sfPaceKey = (name, threads) =>
-  (name === window.AnalysisCore.ENGINE_NAMES.full
-    ? SF_PACE_STORE + '.full'
-    : name === window.AnalysisCore.ENGINE_NAMES.asm
-      ? SF_PACE_STORE + '.asm'
-      : SF_PACE_STORE) + (threads > 1 ? '.t' + threads : '');
-// (the engine's starting factor, AnalysisCore.paceStart, until a run has timed enough positions)
-function readSfPace(name, threads) {
-  const k = window.AnalysisCore.paceStart(name);
-  try {
-    const f = +localStorage.getItem(sfPaceKey(name, threads));
-    return f > 0 ? f : k;
-  } catch (e) {
-    return k;
-  }
-}
-function writeSfPace(name, threads, f) {
-  try {
-    localStorage.setItem(sfPaceKey(name, threads), String(f));
-  } catch (e) {}
-}
-
-// The full-game analysis. Loading other files (another game, the sample) abandons a run in progress; its searches
-// so far are kept, and starting it again resumes from them.
-// getFiles: the loaded files as they are now (notes or commentary may have changed during the run)
-// settings: the engine settings for a game (AnalysisCore.engineSettings().game); a run keeps those it started with
+// The full-game analysis (GameRun, which holds its rules), told what the page shows before each paint and drawn.
+// getFiles: the loaded files as they are now; commit: shows and stores a finished run's
+// settings: the engine settings for a game (AnalysisCore.engineSettings().game)
 // tbOn: Settings › Online data › Endgame tablebase: positions of 7 pieces or fewer ask it first (runAnalysis)
-const SF_RUN_IDLE = { state: 'idle', done: 0, total: 0, etaSec: null, err: '', note: '' };
 function useGameAnalysis(M, files, getFiles, commit, engine, settings, tbOn) {
-  const A = window.AnalysisCore,
-    tb = !!(tbOn && TB),
-    setKey = sfRunKey(settings, tb);
-  const [pace, setPace] = React.useState(() => readSfPace(settings.name, settings.threads));
-  React.useEffect(() => {
-    setPace(readSfPace(settings.name, settings.threads));
-  }, [settings.name, settings.threads]);
-  const perPos = A.secondsPerPosition(settings, pace);
-  // note: what the viewer should know about the run that isn't a failure (Lichess's tablebase lost part-way), kept after it
-  // ends until the next run starts
-  const idle = SF_RUN_IDLE;
-  const [st, setSt] = React.useState(idle);
-  const run = React.useRef(null);
-  const ucisKey = M.plies.map((p) => p.uci).join(' ');
-  const setKeyRef = React.useRef(setKey);
-  setKeyRef.current = setKey;
-  // the setting as it is now: turned off during a run, the run asks the tablebase no more
-  const tbRef = React.useRef(tb);
-  tbRef.current = tb;
-  // moves already analysed by a run that stopped
-  const [resumeAt, setResumeAt] = React.useState(0);
-  React.useEffect(() => {
-    setResumeAt(
-      Math.max(
-        0,
-        readSfPartial(
-          M.plies.map((p) => p.uci),
-          settings,
-          M.start.fen,
-          tb,
-        ).length - 1,
-      ),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ucisKey and setKey (sfRunKey of settings and tb) stand for M.plies, settings and tb
-  }, [ucisKey, setKey, M.start.fen]);
-  // the positions the tablebase will answer, near-free in the estimate (an uncertain answer is searched after all)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- ucisKey and M.start.fen stand for M
-  const tbAt = React.useMemo(() => (tb ? sfTbPositions(M) : []), [ucisKey, M.start.fen, tb]);
-  // seconds for positions from..N: Stockfish's at perSec, the tablebase's at tbSec
-  const secondsFrom = (from, perSec, tbSec = SF_TB_SECONDS) => {
-    let t = 0;
-    for (let k = from; k <= M.plies.length; k++) t += tbAt[k] ? tbSec : perSec;
-    return t;
-  };
-  const gameIndex = files.gameIndex || 0,
-    isSample = !!files.sample;
-  // Other files (another game, the sample, an analysis loaded or removed) stop a run and clear its note. The analysis a
-  // finished run commits itself (own) is not other files: its note (the tablebase lost) stays until the next run starts
-  const own = React.useRef(null);
-  const gameSeen = React.useRef(null);
-  React.useEffect(() => {
-    const game = [files.pgn, gameIndex, isSample],
-      same = gameSeen.current && game.every((x, i) => x === gameSeen.current[i]);
-    gameSeen.current = game;
-    if (same && files.analysis && files.analysis === own.current) return;
-    own.current = null;
-    if (run.current) {
-      run.current.ctl.abort();
-      run.current = null;
-    }
-    setSt(SF_RUN_IDLE);
-  }, [files.pgn, gameIndex, isSample, files.analysis]);
-  React.useEffect(
-    () => () => {
-      if (run.current) run.current.ctl.abort();
-      run.current = null;
-    },
-    [],
-  );
-  const start = async () => {
-    if (run.current) return;
-    const me = { ctl: new AbortController() };
-    run.current = me;
-    const ucis = M.plies.map((p) => p.uci),
-      sans = M.plies.map((p) => p.san),
-      N = ucis.length;
-    const T = tb,
-      prior = perPos;
-    let S = { ...settings },
-      earlier = readSfPartial(ucis, S, M.start.fen, T),
-      d0 = Math.max(0, earlier.length - 1);
-    // the run's own pace: positions timed from when the engine is ready (its start-up isn't a position's cost)
-    const timed = { n: 0, sec: 0, last: 0, tbN: 0, tbSec: 0 };
-    // { sec, at }: the latest estimate and when it was made; a timer counts it down in between
-    me.eta = { sec: secondsFrom(earlier.length, prior), at: Date.now() };
-    setSt({ state: 'running', done: d0, total: N, etaSec: Math.round(me.eta.sec), err: '', note: '' });
-    if (engine.holdHash) engine.holdHash(S.hash_mb);
-    try {
-      const eng = await engine.get();
-      // an engine that fell back to one thread searches, records and resumes as one
-      // and one whose hash table fell back (SFEngine's hashMB) as that size; so does one that falls back during the run:
-      // S is runAnalysis's own settings object, so the analysis records the size the run ended with, and its partial
-      // run is kept under the settings the page now has (GameApp offers no bigger size for the rest of the visit)
-      const hashNow = () => (eng && eng.hashMB ? eng.hashMB() : S.hash_mb);
-      if (eng && ((!eng.threaded && S.threads !== 1) || hashNow() !== S.hash_mb)) {
-        S = { ...S, threads: eng.threaded ? S.threads : 1, hash_mb: hashNow() };
-        earlier = readSfPartial(ucis, S, M.start.fen, T);
-        d0 = Math.max(0, earlier.length - 1);
-      }
-      timed.last = Date.now();
-      const json = await window.AnalysisCore.runAnalysis({
-        engine: eng,
-        ucis,
-        sans,
-        headers: M.headers,
-        signal: me.ctl.signal,
-        earlier,
-        settings: S,
-        startFen: M.start.fen,
-        tablebase: T ? TB : null,
-        tablebaseOn: () => tbRef.current,
-        onSearched: (R, { searches = 0, tbMs = 0, tbAsks = 0 } = {}) => {
-          S.hash_mb = hashNow();
-          writeSfPartial(ucis, S, R, M.start.fen, T);
-          if (sfRunKey(S, T) === setKeyRef.current) setResumeAt(Math.max(0, R.length - 1));
-          const now = Date.now();
-          // the searches' time only: the tablebase's (its requests and the waits between them) says nothing of this device's pace
-          if (searches) {
-            timed.sec += Math.max(0, now - timed.last - tbMs) / 1000;
-            timed.n += searches;
-          }
-          timed.last = now;
-          // the tablebase's own time per request, where its answers come slower than TB_GAP_MS
-          if (tbAsks) {
-            timed.tbSec += tbMs / 1000;
-            timed.tbN += tbAsks;
-          }
-          me.eta = {
-            sec: secondsFrom(
-              R.length,
-              A.blendPace(prior, timed.sec, timed.n),
-              timed.tbN ? Math.max(SF_TB_SECONDS, timed.tbSec / timed.tbN) : SF_TB_SECONDS,
-            ),
-            at: now,
-          };
-        },
-        onProgress: (d, n) => {
-          if (run.current === me && d > d0 && me.eta)
-            setSt((s) => ({ ...s, done: d, total: n, etaSec: Math.round(me.eta.sec) }));
-        },
-        onTablebaseLost: () => {
-          if (run.current === me) setSt((s) => ({ ...s, note: SF_TB_LOST }));
-        },
-      });
-      if (run.current !== me) return;
-      run.current = null;
-      if (!json) {
-        setSt((s) => ({ ...idle, note: s.note }));
-        return;
-      }
-      writeSfPartial(ucis, S, null, M.start.fen, T);
-      setResumeAt(0);
-      // with no depth limit every position takes its time limit, which says nothing about this device's pace
-      if (S.depth != null && timed.n >= SF_PACE_MIN_POSITIONS) {
-        const f = A.paceFactor(S, timed.sec / timed.n);
-        writeSfPace(S.name, S.threads, f);
-        setPace(f);
-      }
-      const name = (M.white.short + '_' + M.black.short).replace(/[^\w-]+/g, '_') + '_analysis.json';
-      setSt((s) => ({ ...idle, note: s.note }));
-      own.current = json;
-      commit({ ...getFiles(), analysis: json, analysisName: name, evalSource: null }); // shown, even over PGN evals
-    } catch (e) {
-      if (run.current !== me) return;
-      run.current = null;
-      setSt((s) => ({
-        ...idle,
-        note: s.note,
-        err:
-          engine.statusNow.current === 'unavailable'
-            ? ''
-            : `Analysis stopped: ${(e && e.message) || e}. Press the computer button to start analysis again.`,
-      }));
-    }
-  };
-  // the run's hash table goes back to the live searches' once it ends, however it ends
-  const holdHash = engine.holdHash;
-  React.useEffect(() => {
-    if (st.state !== 'running' && holdHash) holdHash(null);
-  }, [holdHash, st.state]);
-  // between positions the estimate counts down by the second
-  React.useEffect(() => {
-    if (st.state !== 'running') return;
-    const id = setInterval(() => {
-      const r = run.current;
-      if (r && r.eta)
-        setSt((s) => ({ ...s, etaSec: Math.max(1, Math.round(r.eta.sec - (Date.now() - r.eta.at) / 1000)) }));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [st.state]);
-  const stop = () => {
-    if (run.current) {
-      run.current.ctl.abort();
-      run.current = null;
-    }
-    setSt(idle);
-  };
-  return {
-    ...st,
-    start,
-    stop,
-    resumeAt,
-    plies: M.plies.length,
-    estimateMin: Math.max(1, Math.ceil(secondsFrom(resumeAt ? resumeAt + 1 : 0, perPos) / 60)),
-  };
+  const calls = React.useRef(null);
+  calls.current = { getFiles, commit };
+  // (the engine's get, holdHash and statusNow are the same for as long as the page is open)
+  const [run] = React.useState(() => {
+    const r = window.GameRun.create({
+      engine: {
+        get: engine.get,
+        holdHash: engine.holdHash,
+        unavailable: () => engine.statusNow.current === 'unavailable',
+      },
+      storage: window.pageStorage,
+      tablebase: TB,
+      threadsOn: () => sfThreading.on,
+      now: Date.now,
+      every: (ms, fn) => {
+        const id = setInterval(fn, ms);
+        return () => clearInterval(id);
+      },
+      getFiles: () => calls.current.getFiles(),
+      commit: (next) => calls.current.commit(next),
+    });
+    r.update({ M, files, settings, tablebaseOn: tbOn });
+    return r;
+  });
+  const [st, setSt] = React.useState(run.get);
+  React.useLayoutEffect(() => {
+    const off = run.onChange(setSt);
+    return () => {
+      off();
+      run.stop();
+    };
+  }, [run]);
+  React.useLayoutEffect(() => {
+    run.update({ M, files, settings, tablebaseOn: tbOn });
+  }, [run, M, files, settings, tbOn]);
+  return { ...st, start: run.start, stop: run.stop };
 }
 
 // time left: to 5 s under a minute, to 10 s under 5 min (so it visibly counts down), then to the minute
