@@ -4,7 +4,7 @@
 // browser: an MP4 or a WebM (WebCodecs, muxed by Mediabunny), or an animated WebP (each frame a still WebP from
 // libwebp, joined by webp-core.js). The libraries load on the first export only: html2canvas-pro from the CDN,
 // Mediabunny and libwebp from the site.
-// a new version of html2canvas-pro needs a new hash. Mediabunny 1.61.0 (an ES module) is served next to the page
+// a new version of html2canvas-pro needs a new hash. Mediabunny 1.66.8 (an ES module) is served next to the page
 // (vendor/): an import() can't carry an integrity hash, and not every browser honours an import map's
 const EXPORT_LIBS = {
   html2canvas: 'https://cdn.jsdelivr.net/npm/html2canvas-pro@2.5.0/dist/html2canvas-pro.min.js',
