@@ -492,6 +492,7 @@ function useVideoExport({ fps, format, webp, mp4Quality, mp4Vfr = false, save, s
         scale: k,
         html2canvas,
         skip,
+        race: stop.race,
         frame: { x: Math.round(left * k), y: Math.round(m.top * k), w: Math.round(cssW * k), h: Math.round(cssH * k) },
       });
       // loading is over: the first frame, which draws every layer, is the slowest and counts as drawing

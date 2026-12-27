@@ -2535,6 +2535,45 @@ for (const name of BROWSERS)
           await fx.ctx.close();
         },
       );
+      // a picture new in a frame that never loads (a stalled connection): the frame waits for it, and Cancel ends the wait
+      await t.test('desktop: Cancel works while a frame waits for a picture', { timeout: 120000 }, async () => {
+        const fx = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = fx.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          const { compositor } = window.ExportDraw,
+            decode = HTMLImageElement.prototype.decode,
+            complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+          let stalled = false;
+          window.ExportDraw.compositor = (...a) => {
+            stalled = true;
+            return compositor(...a);
+          };
+          Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+            ...complete,
+            get() {
+              return !stalled && complete.get.call(this);
+            },
+          });
+          HTMLImageElement.prototype.decode = function () {
+            if (!stalled) return decode.call(this);
+            window.__waiting = true;
+            return new Promise(() => {});
+          };
+        });
+        const dialog = await openShare(p);
+        await p.getByRole('radio', { name: 'WebP' }).click();
+        await p.locator('#tw-clip-to').selectOption({ index: 1 });
+        await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+        await p.waitForFunction(() => window.__waiting, null, { timeout: 60000 });
+        const overlay = p.getByRole('dialog', { name: 'Exporting' });
+        await overlay.getByRole('button', { name: 'Cancel' }).click();
+        await assert.doesNotReject(overlay.waitFor({ state: 'detached', timeout: 5000 }), 'Cancel ends the export');
+        assert.equal(await p.getByRole('alertdialog').count(), 0, 'no failure shown');
+        assert.deepEqual(fx.errors, []);
+        await fx.ctx.close();
+      });
       // the encoders' own loads never answering (a stalled connection): Cancel still ends the export. The WebP's codec is
       // held at its fetch, the video's at the browser's answer about what it can encode
       await t.test('desktop: Cancel works while the encoder library loads', { timeout: 120000 }, async () => {
