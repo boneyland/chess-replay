@@ -14,6 +14,7 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 **Export** (2026-11-27, audit item 5)
 - Sound files the service worker never kept (a first visit gone offline) give a silent MP4 or WebM with no word; only a browser without an audio encoder is said before the export.
 - The 60 s Blob URL `saveFile` keeps for iOS Safari's download question isn't checked on a device: the 1 s it replaced failed there in theory (FileSaver.js waits 40 s), not in a test.
+- Chromium's MP4s and WebMs are full-range colour (frames come from a canvas), where most video is limited-range. They're tagged as such and decode to the right colours in FFmpeg; a player that ignores the tag would show the wrong contrast (none seen yet). Firefox's are limited-range. Measured 2026-12-27, Chromium 159 and Firefox 163 on Linux.
 
 **Free board** (2026-10-19)
 - Playwright's Firefox drops mouse drags when `hasTouch` is on, so the phone parts of the free-board live tests tap or check layout only.
