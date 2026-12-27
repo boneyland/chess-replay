@@ -293,11 +293,22 @@ for (const f of filesIn(path.join(dir, 'vision')))
 // the piece sets other than cburnett (which is in the page), served as pieces/<set>/<piece>.svg (PieceSets.url); the service
 // worker keeps a set when it's first drawn, not at install, so a first visit doesn't fetch all 1.4 MB
 const PIECES = path.join(dir, 'vendor', 'pieces');
+// lila's SVGs as they are, but for a size (its viewBox's) where one has none: Firefox 162 and older draw such an SVG on a
+// canvas as 300×150, so an exported video's pieces came out half as wide
+const sizedSvg = (from) =>
+  fs.readFileSync(from, 'utf8').replace(/<svg\b[^>]*>/, (tag) => {
+    const box = /\sviewBox="\S+ \S+ (\S+) (\S+)"/.exec(tag);
+    return box && !/\swidth="/.test(tag) ? tag.replace(/>$/, ` width="${box[1]}" height="${box[2]}">`) : tag;
+  });
 for (const set of fs.readdirSync(PIECES).filter((s) => !s.startsWith('.')))
-  for (const f of filesIn(path.join(PIECES, set))) put(`pieces/${set}/${f}`, path.join(PIECES, set, f));
+  for (const f of filesIn(path.join(PIECES, set)))
+    put(`pieces/${set}/${f}`, null, { text: sizedSvg(path.join(PIECES, set, f)) });
 // the picture boards and every board's picker tile, served as boards/<file> (BoardThemes.url, .thumb), kept by the
 // service worker as they're used, as the piece sets are
-for (const f of filesIn(path.join(dir, 'vendor', 'boards'))) put('boards/' + f, path.join(dir, 'vendor', 'boards', f));
+for (const f of filesIn(path.join(dir, 'vendor', 'boards'))) {
+  const from = path.join(dir, 'vendor', 'boards', f);
+  put('boards/' + f, from, f.endsWith('.svg') ? { text: sizedSvg(from) } : {});
+}
 // the bundled background music (vendor/music/, 34 MB), served as music/<file> (MusicCore.FILES); the page downloads a track
 // when it's first played, into MusicCore.CACHE, which sw.js answers (MUSIC_CACHE) but never fills
 for (const f of filesIn(path.join(dir, 'vendor', 'music'))) put('music/' + f, path.join(dir, 'vendor', 'music', f));

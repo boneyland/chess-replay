@@ -1,6 +1,6 @@
 // Piece sets: Lichess's freely licensed ones (lila's COPYING.md). cburnett, the default, is in the page itself
-// (window.PIECE_IMG, src/pieces.js) so the board draws at once; the others are lila's SVGs, unchanged, that build.cjs
-// serves next to the page as pieces/<set>/<piece>.svg (vendor/pieces), fetched only when chosen and kept by the
+// (window.PIECE_IMG, src/pieces.js) so the board draws at once; the others are lila's SVGs that build.cjs serves
+// (unchanged but for a size where one has none) next to the page as pieces/<set>/<piece>.svg (vendor/pieces), fetched only when chosen and kept by the
 // service worker as they're used.
 (function () {
   const PIECES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
