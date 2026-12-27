@@ -11,7 +11,7 @@ The Cores are mostly well tested. The weak spots are the rules that sit in hooks
 Hot spots (last 300 commits): `tests/live/site.test.cjs` 80, `app/game-video-core.jsx` 70, `app/shell.html` 54, `app/game-app.jsx` 41, `app/free-board.jsx` 38.
 
 ## Fix plan
-Items 1 (PR #302), 2 and 3 are done. Items 1 and 4–7 are one PR each on a branch (they change the page; see CLAUDE.md's Workflow). Items 2 and 3 change only tests and go straight to `main`. Line numbers are at commit dd173b0: find the code by the quoted evidence if they have moved. Tick an item, with its PR number, in a commit on that PR's own branch.
+All seven items are done. Items 1 and 4–7 are one PR each on a branch (they change the page; see CLAUDE.md's Workflow). Items 2 and 3 change only tests and go straight to `main`. Line numbers are at commit dd173b0: find the code by the quoted evidence if they have moved. Tick an item, with its PR number, in a commit on that PR's own branch.
 
 - [x] 1. **Bugs** (Medium ×8, PR #302), each with a test that reaches it: `splitGames` resets its depth; a takeback that would leave a clock at or below zero is refused (decided 2026-12-25; a player's clock never stops except on the other player's turn, so it isn't held at a minimum either); Cancel races the encoder's load; `paintText`'s leading space; right-click in Edit position; Queen's Retry during a run; `fmtClock`'s tenths; a Game in PGN switch drops the notes (decided 2026-12-25).
   Ride-alongs (Low): `fmtDate`'s month 00, `ev.level` missing from Go deeper's effect, the tablebase's `fen`/`tbKey` mismatch, the vision bitmap closed during a read, Cancel on the last frame.
@@ -29,7 +29,9 @@ Items 1 (PR #302), 2 and 3 are done. Items 1 and 4–7 are one PR each on a bran
 - [x] 6. **`EngineOpponent`** (High, structure; PR #309, 2026-12-27): `useEngineOpponent` and the hint's state out of `free-board.jsx`, with node tests for takeback mid-search, the reply pause and Hint.
   Now `app/engine-opponent.js`; the hook tells it the board shown (`update`) and draws `get()`. `hint()` puts the hint in the game itself. 61 rules were broken in a scratch copy, one at a time: the node tests fail for 59, and the other two only repeat a check made elsewhere (`PlayCore.addHint` refuses a hint on Stockfish's turn; a turn that is over starts no search).
   One bug fixed with it (agreed 2026-12-27; reproduced in Chromium): a game loaded while Hint was still looking was replaced by the old board, as the cancelled search's move was put in it.
-- [ ] 7. **Pure parts out of the views**: `clockOf`, `evalNow`, `dropSquare`/`grabOffset`, the Go deeper store, `useExportSettings`' choices, into ChessCore or small plain files, each with node tests.
+- [x] 7. **Pure parts out of the views** (2026-12-27): `clockOf`, `evalNow`, `dropSquare`/`grabOffset`, the Go deeper store, `useExportSettings`' choices, into ChessCore or small plain files, each with node tests.
+  Now in ChessCore (`clockOf`, `evalNow`, and `evalBar`, the eval bar's choice of source), `app/board-geo.js`, `app/deeper-store.js` and `app/export-choices.js`. 121 rules were broken in a scratch copy, one at a time: the node tests fail for 120, and the other changes nothing (`quickMove`'s check for a next move: without one the comparison is false anyway).
+  The old and new pages drew the same HTML in 74 states (the sample game, one with clocks and a mate, a flipped board, Share and export) in Chromium.
 
 The rest can ride along with the PR that touches the same file, or wait for the next audit.
 

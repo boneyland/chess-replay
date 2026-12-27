@@ -657,16 +657,6 @@ const lineArrows = (r) => {
   return ls.map((l, i) => ({ uci: l.pv[0], k: l.k, w: gaps[i] == null ? 0 : worst > 0 ? 1 - gaps[i] / worst : 1 }));
 };
 
-// a search's eval (tb: its tablebase answer, if it came from one; ChessCore.decodeEval)
-const fmtSf = (cp, tb) => {
-  if (cp == null) return '…';
-  const ev = window.ChessCore.decodeEval(cp, tb);
-  if (ev.won) return ev.won === 'w' ? '1-0' : '0-1';
-  if (ev.mate != null)
-    return window.ChessCore.mateIn(cp) === 0 ? (cp > 0 ? '1-0' : '0-1') : (cp > 0 ? 'M' : '−M') + Math.abs(ev.mate);
-  return (cp > 0 ? '+' : cp < 0 ? '−' : '') + Math.abs(cp / 100).toFixed(2);
-};
-
 // The Analysis panel while the viewer plays their own line: their move, its eval, what it costs, Stockfish's reply; top:
 // what goes between the verdict and the lines (the replay's Tablebase block)
 // who: the words before the verdict (null: none, for a loaded game's move); by default YOUR MOVE or STOCKFISH'S REPLY

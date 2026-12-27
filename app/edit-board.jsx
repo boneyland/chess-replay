@@ -207,7 +207,7 @@ function useEditInput({ setup, onChange }) {
       const d = drag,
         p = liftPoint(e, d, at, false);
       setDrag(null);
-      const to = dropSquare(d, p, false);
+      const to = dropSquare(d, p);
       if (!moved(d, p)) return;
       // a tray piece's drag, should its release reach the board (its button lost the pointer): placed, not moved from
       // nowhere, which blanked the square

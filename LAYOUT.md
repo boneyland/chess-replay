@@ -9,7 +9,9 @@ What each part of the repo is, with the pinned SHA-256 of every vendored file. B
   - `stored-files.js`: the loaded game or board as shown and as stored, and when a game is kept in My games (`StoredFiles`, with the storage and the clock passed in); `useStoredFiles` in `game-app.jsx` draws it. `settings-store.js`: the stored settings (`SettingsStore`), used by `tweaks.jsx`
   - `engine.jsx`: the animation engine (the replay is one element tree drawn as a function of time); `game-video-core.jsx` the replay's scenes, the board's scaled space (`BoardSpace`) and text sizing (`tx()`)
   - `layout-core.js`: the page's layout (`LayoutCore`: one or two columns, the boxes for the board and panels, the export scale)
-  - `chess-core.js`: PGN, analysis and notes turned into the game model the replay draws
+  - `chess-core.js`: PGN, analysis and notes turned into the game model the replay draws, and what it shows at a time (the move, the eval bar, the clocks)
+  - `board-geo.js`: the drawn board's squares and pixels, and where a dragged piece is held and lands (`BoardGeo`), used by the board input of `game-video-core.jsx` and `edit-board.jsx`
+  - `deeper-store.js`: Go deeper's finished results that go into the annotated PGN (`DeeperStore`); `useGoDeeper` in `game-video-core.jsx` puts them in
   - `analysis-core.js`, `sf-engine.js`, `stockfish.jsx`: Stockfish in the browser (a Web Worker over UCI) and the move ratings, ported from chess-animator's Python
   - `move-eval.js`: the evals of a move for the Analysis panel (`MoveEval`: the searches of the positions before and after it, the cloud's answers, Go deeper, the session's finished searches), with the engine and the cloud passed in; `useMoveEval` in `stockfish.jsx` subscribes to it
   - `game-run.js`: the full-game analysis (`GameRun`: when a run starts, stops and resumes, the stopped run and this device's pace as stored, the time left), with the engine, the storage and the clock passed in; `useGameAnalysis` in `stockfish.jsx` draws it
@@ -25,6 +27,7 @@ What each part of the repo is, with the pinned SHA-256 of every vendored file. B
   - `kept-files.js`, `kept-download.jsx`: files downloaded only on the viewer's click and kept (Full Stockfish, the board reader), and their download UI
   - `queen-core.js`, `queen.jsx`: Ask Queen and its Hugging Face sign-in
   - `pkce.js`: the OAuth2 + PKCE steps the Hugging Face and Lichess sign-ins share
+  - `export-choices.js`: what Share and export offers and makes of the stored settings (`ExportChoices`: formats, sizes, the stretch and file name, the licence note); `useExportSettings` in `share-dialog.jsx` draws it
   - `export.jsx`, `webp-core.js`: MP4, WebM and animated WebP export; `export-draw.js` paints each export frame layer by layer, handing html2canvas only what it can't draw
   - `sfx-core.js`, `sfx.jsx`: the move sounds
   - `piece-sets.js`: the piece sets (Settings › View › Pieces): their credits, and loading the chosen one (exports keep the chosen set since 2026-11-04, with a non-commercial warning where it needs one)
