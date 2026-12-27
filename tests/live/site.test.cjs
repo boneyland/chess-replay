@@ -8918,6 +8918,7 @@ for (const name of BROWSERS)
               const mdia = kid(trak, 'mdia'),
                 hdlr = kid(mdia, 'hdlr'),
                 stts = kid(mdia, 'minf', 'stbl', 'stts'),
+                stss = kid(mdia, 'minf', 'stbl', 'stss'), // the key frames' numbers; none when every sample is one
                 scale = buf.readUInt32BE(kid(mdia, 'mdhd').at + 20);
               const runs = Array.from({ length: buf.readUInt32BE(stts.at + 12) }, (_, k) => [
                 buf.readUInt32BE(stts.at + 16 + 8 * k),
@@ -8927,6 +8928,11 @@ for (const name of BROWSERS)
                 buf.toString('latin1', hdlr.at + 16, hdlr.at + 20),
                 {
                   runs,
+                  keys:
+                    stss &&
+                    Array.from({ length: buf.readUInt32BE(stss.at + 12) }, (_, k) =>
+                      buf.readUInt32BE(stss.at + 16 + 4 * k),
+                    ),
                   count: runs.reduce((x, [c]) => x + c, 0),
                   total: runs.reduce((x, [c, d]) => x + c * d, 0),
                   longest: Math.max(...runs.map(([, d]) => d)),
@@ -8983,6 +8989,14 @@ for (const name of BROWSERS)
           lasts(cfr, 'constant');
           assert.equal(cfr.vide.count, cfr.N, 'constant frame rate: every frame is in the file');
           assert.equal(cfr.vide.runs.length, 1, 'constant frame rate: every sample is the same length');
+          // a key frame every 5 s (40 frames), counted from 1: at Mediabunny's own 2 s they were most of the file. An encoder
+          // may add one of its own where the picture changes (Firefox's does)
+          const at = (n) => cfr.vide.keys.includes(n);
+          assert.deepEqual(
+            [1, 17, 33, 41].map(at),
+            [true, false, false, true],
+            `key frames at 0 and 5 s: ${cfr.vide.keys}`,
+          );
         }
         await openShare(p); // the export closed the dialog
         await p.getByRole('switch', { name: 'Variable frame rate' }).click();
