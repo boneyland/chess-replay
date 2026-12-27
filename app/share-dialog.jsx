@@ -67,10 +67,8 @@ function useExportSettings({
   soundSet,
   soundVolume,
 }) {
-  const fmtLen = window.ChessCore.fmtLen;
-  const exportFps = EXPORT_FPS_OPTIONS.includes(+t.exportFps) ? +t.exportFps : 8;
-  // the formats this browser can export (no MP4 or WebM without a video encoder, no WebM without VP9, no WebP without
-  // WebAssembly SIMD; maybe none); the stored choice is kept for another browser
+  const EC = window.ExportChoices;
+  // whether this browser encodes WebM and the sounds is known a moment after the page loads
   const [webmOk, setWebmOk] = React.useState(WEBM_OK),
     [audioOk, setAudioOk] = React.useState(AUDIO_OK);
   React.useEffect(() => {
@@ -81,24 +79,19 @@ function useExportSettings({
       on = false;
     };
   }, []);
-  const formats = EXPORT_FORMATS.filter((f) => (f === 'WebP' ? WEBP_EXPORT : VIDEO_EXPORT && (f !== 'WebM' || webmOk)));
-  const exportFormat = formats.includes(t.exportFormat) ? t.exportFormat : formats[0],
-    webp = exportFormat === 'WebP';
-  // WebP widths, largest first: the page's own (0, the default), half of it ('Half') and fixed ones below the frame's
-  const halfW = Math.round(frameW / 2),
-    wPx = (x) => (x === 'Half' ? halfW : x || frameW),
-    webpPx = (x) => (x === 'Half' ? `${halfW} px (half)` : x ? x + ' px' : `${frameW} px (full)`);
-  const webpWidths = [0]
-    .concat(
-      WEBP_WIDTHS.filter((x) => x < frameW && x !== halfW),
-      'Half',
-    )
-    .sort((a, b) => wPx(b) - wPx(a));
-  const webpWidth = webpWidths.includes(t.webpWidth)
-    ? t.webpWidth
-    : webpWidths.includes(+t.webpWidth)
-      ? +t.webpWidth
-      : 0;
+  const {
+    fps: exportFps,
+    formats,
+    format: exportFormat,
+    webp,
+    webpWidths,
+    webpWidth,
+    webpQuality,
+    mp4Quality,
+    mp4Vfr,
+  } = EC.read(t, { video: VIDEO_EXPORT, webm: webmOk, webp: WEBP_EXPORT }, frameW);
+  const webpPx = (x) => EC.widthLabel(x, frameW),
+    sound = t.sound !== false;
   // the old setting was a ratio, 'Full' or 'Half': carry it over once
   React.useEffect(() => {
     if (t.webpSize !== undefined) {
@@ -107,12 +100,7 @@ function useExportSettings({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carries the old setting over once, when the dialog opens
   }, []);
-  const webpQuality = Math.min(WEBP_QUALITY.max, Math.max(WEBP_QUALITY.min, +t.webpQuality || 75));
-  const mp4Quality = MP4_QUALITIES.includes(t.mp4Quality) ? t.mp4Quality : 'High';
-  const mp4Vfr = t.mp4Vfr === true;
-  // sound on, but no encoder for it here: the MP4 or WebM comes out silent (null while unknown)
-  const silent =
-    !webp && t.sound !== false && !!audioOk && !(exportFormat === 'WebM' ? audioOk.opus : audioOk.aac || audioOk.opus);
+  const silent = EC.silent(exportFormat, sound, audioOk);
   const video = useVideoExport({
     fps: exportFps,
     format: exportFormat,
@@ -122,47 +110,24 @@ function useExportSettings({
     stem,
     save: (name, blob) => saveFile(name, blob, blob.type),
   });
-  // what an export would carry under a non-commercial licence (CC BY-NC-SA): such a video may not be used commercially
-  const ncParts = [
-    window.PieceSets.NON_COMMERCIAL.includes(pieceSet.id) && `${pieceSet.name} pieces`,
-    !webp &&
-      t.sound !== false &&
-      window.Sfx.NON_COMMERCIAL.includes(soundSet) &&
-      `${soundSet.replace(/^Lichess /, '')} sounds`,
-  ].filter(Boolean);
-  const ncNote = ncParts.length
-    ? `The ${ncParts.join(' and ')} are under a non-commercial licence (CC BY-NC-SA): a video made with ${ncParts.length > 1 ? 'them' : 'it'} may not be used commercially, on a monetised channel for one, and should credit ${ncParts.length > 1 ? 'them' : 'it'} (Settings › View and Sound name the authors). `
-    : '';
-  // the stretch to export, in plies: from -1 starts on the title card, to N (the ply count) ends after the end card
-  const [clip, setClip] = React.useState({ from: -1, to: Infinity });
+  const ncNote = EC.ncNote({ pieceSet, soundSet, sound, format: exportFormat });
+  const [clip, setClip] = React.useState(EC.ALL);
   React.useEffect(() => {
-    setClip({ from: -1, to: Infinity });
+    setClip(window.ExportChoices.ALL);
   }, [M]);
-  const NP = MV.plies.length,
-    clipFrom = Math.min(clip.from, NP - 1),
-    clipTo = Math.max(clipFrom, Math.min(clip.to, NP));
-  const clipOpts = React.useMemo(() => {
-    const at = window.ChessCore.clipRange(MV, TM),
-      ply = MV.plies.map((p, i) => ({ i, l: label(MV, i), t: at(i, i) }));
-    return {
-      at,
+  const stretch = EC.clip(clip, MV.plies.length),
+    { from: clipFrom, to: clipTo } = stretch;
+  const clipOpts = React.useMemo(
+    () => ({
+      ...EC.clipLists(MV, TM),
       S: window.ChessCore.schedule(MV, window.ChessCore.cues(TM.scenes), TM.d),
-      from: [{ i: -1, s: 'Title card · 0:00' }].concat(
-        ply.map((o) => ({ i: o.i, s: `${o.l} · ${fmtLen(o.t.start)}` })),
-      ),
-      to: ply
-        .map((o) => ({ i: o.i, s: `${o.l} · ${fmtLen(o.t.end)}` }))
-        .concat([{ i: NP, s: `End card · ${fmtLen(TM.total)}` }]),
-    };
-  }, [MV, TM, NP, fmtLen]);
+    }),
+    [EC, MV, TM],
+  );
   const clipT = clipOpts.at(clipFrom, clipTo),
     clipFromOpts = clipOpts.from,
     clipToOpts = clipOpts.to.filter((o) => o.i >= clipFrom);
-  const plyTag = (i) => `${Math.floor((MV.ply0 + i) / 2) + 1}${(MV.ply0 + i) % 2 ? 'b' : 'w'}`;
-  const clipSuffix =
-    clipFrom < 0 && clipTo >= NP
-      ? ''
-      : `_${clipFrom < 0 ? 'start' : plyTag(clipFrom)}-${clipTo >= NP ? 'end' : plyTag(clipTo)}`;
+  const clipSuffix = EC.clipSuffix(MV, stretch);
   // the game and timing the export started from: the stage keeps showing them until it ends (GameApp), as its stretch,
   // frame count and soundtrack were worked out from them, though an analysis or a Queen answer that lands meanwhile
   // changes MV and TM (new marks and reading times move every later move)
@@ -178,7 +143,7 @@ function useExportSettings({
       suffix: clipSuffix,
       prepare: () => window.BoardThemes.render(boardTheme.id, boardAdj).catch(() => null),
       audio:
-        t.sound === false || webp
+        !sound || webp
           ? null
           : () =>
               window.Sfx.renderTrack(
@@ -316,9 +281,9 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
                 id="tw-webp-q"
                 label="WebP quality"
                 value={x.webpQuality}
-                min={WEBP_QUALITY.min}
-                max={WEBP_QUALITY.max}
-                step={WEBP_QUALITY.step}
+                min={window.ExportChoices.WEBP_QUALITY.min}
+                max={window.ExportChoices.WEBP_QUALITY.max}
+                step={window.ExportChoices.WEBP_QUALITY.step}
                 format={(v) => (v >= 100 ? 'Lossless' : v)}
                 onChange={(v) => setTweak('webpQuality', v)}
               />
@@ -329,7 +294,7 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
               id="tw-mp4-q"
               label={`${x.exportFormat} quality`}
               value={x.mp4Quality}
-              options={MP4_QUALITIES}
+              options={window.ExportChoices.MP4_QUALITIES}
               onChange={(v) => setTweak('mp4Quality', v)}
             />
           )}
@@ -346,7 +311,7 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
             id="tw-fps"
             label={!x.webp && x.mp4Vfr ? 'Export frame rate (at most)' : 'Export frame rate'}
             value={x.exportFps + ' fps'}
-            options={EXPORT_FPS_OPTIONS.map((f) => f + ' fps')}
+            options={window.ExportChoices.FPS.map((f) => f + ' fps')}
             onChange={(v) => setTweak('exportFps', parseInt(v, 10))}
           />
           <div className="twk-pair">

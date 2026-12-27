@@ -4,8 +4,6 @@
 // browser: an MP4 or a WebM (WebCodecs, muxed by Mediabunny), or an animated WebP (each frame a still WebP from
 // libwebp, joined by webp-core.js). The libraries load on the first export only: html2canvas-pro from the CDN,
 // Mediabunny and libwebp from the site.
-// frame rates offered in Settings; the export's time scales with it (Share and export's estimate: about 0.04 s a frame)
-const EXPORT_FPS_OPTIONS = [8, 12, 15, 24, 30];
 // a new version of html2canvas-pro needs a new hash. Mediabunny 1.61.0 (an ES module) is served next to the page
 // (vendor/): an import() can't carry an integrity hash, and not every browser honours an import map's
 const EXPORT_LIBS = {
@@ -13,7 +11,6 @@ const EXPORT_LIBS = {
   html2canvasHash: 'sha384-IT/7L8+t0nqitKnKyUD1rh3hC/qPQehh1Et4A2dTqUuxKbomoRs73yhSQoALaYeI',
   mediabunny: 'mediabunny.min.js',
 };
-const EXPORT_FORMATS = ['MP4', 'WebM', 'WebP'];
 // MP4 and WebM need WebCodecs' VideoEncoder, which Firefox for Android lacks (2026-11): there only the WebP is offered
 const VIDEO_EXPORT = typeof VideoEncoder === 'function';
 const EXPORT_NO_VIDEO =
@@ -52,17 +49,9 @@ const AUDIO_EXPORT = Promise.all(
       : false,
   ),
 ).then(([aac, opus]) => (AUDIO_OK = { aac, opus }));
-// WebP widths offered besides the frame's own (the screen-sized page's width at the screen's density): 1676 fills GitHub's 838 px README
-// column on 2× screens. Quality is 50–95 (lossy), or 100: lossless. Encoded straight from the drawn frames, a WebP looks better than one
-// converted from the MP4, though it is larger than the MP4 of the same clip
-const WEBP_WIDTHS = [1676, 1280, 960, 838, 640];
-const WEBP_QUALITY = { min: 50, max: 100, step: 5 };
-// MP4 and WebM quality (one setting, mp4Quality): Mediabunny's quality levels as a target bitrate, which scales with the frame's size and rate. Left to
+// MP4 and WebM quality (ExportChoices.MP4_QUALITIES): Mediabunny's quality levels as a target bitrate, which scales with the frame's size and rate. Left to
 // itself Mediabunny asks an encoder that offers it for a per-frame quantizer instead, and Firefox's H.264 encoder takes
 // that mode but ignores the quantizer: every quality gave the same file. preferBitrate keeps every browser on the bitrate.
-// No Very high: a stage is mostly still, and High already reaches what the encoders do with it (a 1440×900 clip came
-// out the same size at both, 58–63 dB apart); a saved Very high falls back to High
-const MP4_QUALITIES = ['Very low', 'Low', 'Medium', 'High'];
 const mp4Bitrate = (MB, q) =>
   new MB.Quality({
     quality: { 'Very low': 'very-low', Low: 'low', Medium: 'medium' }[q] || 'high',
@@ -348,7 +337,7 @@ async function webpEncoder(cv, W, H, fps, frames, { width = 0, quality = 75, sto
   const out = scale === 1 ? cv : Object.assign(document.createElement('canvas'), { width: w, height: h });
   const ox = out.getContext('2d', { willReadFrequently: true });
   ox.imageSmoothingQuality = 'high';
-  const config = { ...WEBP_CONFIG, quality, ...(quality >= WEBP_QUALITY.max && WEBP_LOSSLESS) };
+  const config = { ...WEBP_CONFIG, quality, ...(quality >= window.ExportChoices.WEBP_QUALITY.max && WEBP_LOSSLESS) };
   // whole milliseconds that add up to the clip, so the file keeps time
   const durs = window.WebPAnim.durations(frames, fps),
     stills = [];
@@ -407,7 +396,7 @@ const seekStage = (t) => window.dispatchEvent(new CustomEvent('chess-video:seek'
 // and prepare: an async function run first, once the overlay shows (the board's picture drawn through the sliders).
 // The overlay shows from the call, so the page is inert from the Export click on, and Cancel ends the export at any
 // step until the file is being finished, a wait that never ends (a hidden tab's animation frame) included.
-// format: one of EXPORT_FORMATS; webp: { width (0 the frame's own, 'Half', or pixels), quality } for webpEncoder; mp4Quality: one of MP4_QUALITIES (MP4 and WebM)
+// format: 'MP4', 'WebM' or 'WebP'; webp: { width (0 the frame's own, 'Half', or pixels), quality } for webpEncoder; mp4Quality: one of ExportChoices.MP4_QUALITIES (MP4 and WebM)
 function useVideoExport({ fps, format, webp, mp4Quality, mp4Vfr = false, save, stem }) {
   const [state, setState] = React.useState(null); // { phase: 'load' | 'render' | 'save', done, N, eta } or { phase: 'error', msg }
   // stopRef: the running export's stop ({ asked, race, ask }); race(p) settles as p does, or rejects with CANCELLED

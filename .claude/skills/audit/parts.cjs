@@ -46,7 +46,12 @@ const PARTS = {
     ],
   },
   // one file: its two areas are its halves, cut at a function (the skill's step 2)
-  replay: { 'Replay (two halves)': [...app('game-video-core.jsx')] },
+  replay: {
+    'Replay (two halves)': [
+      ...app('game-video-core.jsx board-geo.js deeper-store.js'),
+      ...tests('board-geo deeper-store replay-now'),
+    ],
+  },
   app: {
     'App and stage': [
       ...app('game-app.jsx stored-files.js settings-store.js engine.jsx'),
@@ -63,8 +68,9 @@ const PARTS = {
   },
   export: {
     'Export and sound effects': [
-      ...app('export.jsx export-draw.js webp-core.js draw-core.js kept-files.js kept-download.jsx sfx-core.js sfx.jsx'),
-      ...tests('export-saving webp-core draw-core kept-files sfx-core'),
+      ...app('export.jsx export-choices.js export-draw.js webp-core.js draw-core.js'),
+      ...app('kept-files.js kept-download.jsx sfx-core.js sfx.jsx'),
+      ...tests('export-saving export-choices webp-core draw-core kept-files sfx-core'),
     ],
     'Vision and music': [
       ...app('vision-core.js vision-grid.js vision-worker.js vision.js vision.jsx'),

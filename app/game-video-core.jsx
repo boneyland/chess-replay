@@ -1,7 +1,7 @@
 const MOTION = { enter: Easing.easeOutCubic, move: Easing.easeInOutCubic, pop: Easing.easeOutBack };
 const lerp = (a, b, k) => a + (b - a) * k;
 const cl01 = (v) => clamp(v, 0, 1);
-const { winChance, plyCp } = window.ChessCore;
+const { winChance, lastPly, cpOf, fmtEval, fmtSf, clockOf, moveLabel: label } = window.ChessCore;
 
 // Frame palettes; light-theme text colours are at least 4.5:1 on the panel. Board squares and the eval bar's white/black halves are the sides' colours and stay put.
 // The colours the page's CSS has too come from its theme (app/theme.js, which says what differs on purpose)
@@ -116,8 +116,7 @@ const selSquare = (sel) =>
     />
   );
 
-const SQ = 96,
-  BW = SQ * 8;
+const { SQ, BW, LIFT, liftedAt, dragMoved } = window.BoardGeo;
 // The page's boxes in real CSS pixels (LayoutCore), for the window's size and the view; the board is drawn as a 768 px
 // picture scaled into its box (BoardSpace). TX: panel and player-bar text sizes are written at the old 1920 frame's
 // sizes, times 0.8 and the viewer's text size, through tx().
@@ -525,9 +524,9 @@ let ORIENT = 'w';
 const setOrient = (o) => {
   ORIENT = o === 'b' ? 'b' : 'w';
 };
-const view = (x, y) => (ORIENT === 'b' ? [7 - x, 7 - y] : [x, y]);
+const view = (x, y) => window.BoardGeo.view(ORIENT, x, y);
 const sqXY = (sq) => view(sq.charCodeAt(0) - 97, 8 - +sq[1]);
-const idxXY = (i) => view(i % 8, Math.floor(i / 8));
+const idxXY = (i) => window.BoardGeo.squareAt(ORIENT, i);
 // The board by keyboard (the replay's, the free board's and Edit position's): the square the arrows move, as the
 // viewer sees the board (flipped too), and what a screen reader says for it
 const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -554,15 +553,6 @@ const SR_ONLY = {
 const sqC = (sq) => {
   const [x, y] = sqXY(sq);
   return [x * SQ + SQ / 2, y * SQ + SQ / 2];
-};
-const label = (M, i) => `${window.ChessCore.moveNo(M.ply0 + i)} ${M.plies[i].san}${M.plies[i].mark || ''}`;
-const fmtEval = (p) => {
-  if (!p) return '0.00';
-  if (p.checkmate) return p.side === 'w' ? '1-0' : '0-1';
-  if (p.won) return p.won === 'w' ? '1-0' : '0-1'; // a tablebase win with no distance to mate
-  if (p.mate != null) return (p.mate > 0 ? 'M' : '−M') + Math.abs(Math.round(p.mate));
-  const v = plyCp(p) / 100;
-  return (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + Math.abs(v).toFixed(2);
 };
 // the piece set drawn (PieceSets), which GameApp sets on each render before the views below it draw (usePieceSet)
 let PIECE_SET = 'cburnett';
@@ -659,27 +649,9 @@ function useBoardLook(theme, adj, exporting) {
 function useSchedule(M, CUES, d) {
   return React.useMemo(() => window.ChessCore.schedule(M, CUES, d), [M, CUES, d]);
 }
-const lastPly = (T, S) => {
-  let k = -1;
-  for (let i = 0; i < S.N; i++) {
-    if (T >= S.tp[i]) k = i;
-    else break;
-  }
-  return k;
-};
-const cpOf = (M, i) => (i < 0 ? M.evalStart : plyCp(M.plies[i]));
 // a game without an analysis: no evals and no best lines (a PGN's own evals count as one)
 const bareGame = (M) => !M.hasEval && !M.plies.some((p) => p.best);
-// a move on screen for under a second (a short Seconds per move, or a long game squeezed into the video) moves the eval
-// bar and graph at once: their glide would end too late to read
-const QUICK_MOVE = 1;
-const quickMove = (S, c) => c + 1 < S.N && S.tp[c + 1] - S.tp[c] < QUICK_MOVE;
-function evalNow(M, T, S) {
-  const c = lastPly(T, S);
-  if (c < 0) return { c, cp: M.evalStart, k: 1 };
-  const k = quickMove(S, c) ? 1 : MOTION.move(cl01((T - S.tp[c] - S.md[c] * 0.3) / 0.55));
-  return { c, k, cp: lerp(cpOf(M, c - 1), cpOf(M, c), k) };
-}
+const evalNow = (M, T, S) => window.ChessCore.evalNow(M, T, S, MOTION.move);
 
 // ---------- shared ----------
 // A button inside a panel (theme colours, sized with the panel text)
@@ -2368,20 +2340,7 @@ function LineChips({ name, nameColor, accent, moves, ply0, c, legal, sel, onPick
 // position's (deadBar), drawn instead of both; deep: the live eval of the move paused on, once it shows (as in Analysis):
 // Go deeper's on an analysis, the move's own search on a game without one
 function EvalBar({ M, T, S, a, tb, dead, deep }) {
-  if (dead || tb) return <EvalBarView cp={(dead || tb).cp} txt={(dead || tb).txt} a={a} />;
-  if (deep != null) return <EvalBarView cp={deep} txt={fmtSf(deep)} a={a} />;
-  const { c, cp } = evalNow(M, T, S);
-  const shown = c >= 0 ? M.plies[c] : null;
-  const txt = !M.hasEval
-    ? ''
-    : shown && shown.checkmate && T > S.tp[c] + 1
-      ? fmtEval(shown)
-      : shown && (shown.mate != null || shown.won)
-        ? fmtEval(shown)
-        : fmtEval({ cp: cpOf(M, c) }); // the move's eval at once: the bar glides, its number doesn't count
-  // the number's side and colour go with the number, not with the gliding bar ("+1.20" sat at Black's end for half a
-  // second after a move that swung the eval, audit 2026-11-27)
-  return <EvalBarView cp={M.hasEval ? cp : 0} side={M.hasEval ? cpOf(M, c) : 0} txt={txt} a={a} />;
+  return <EvalBarView {...window.ChessCore.evalBar(M, T, S, { tb, dead, deep }, MOTION.move)} a={a} />;
 }
 // the bar itself: White's share from cp (White's view), and txt in the part of the bar side (the eval txt says, cp
 // unless given) favours
@@ -2468,23 +2427,6 @@ function EvalBarView({ cp, side = cp, txt, a }) {
       </div>
     </div>
   );
-}
-
-function clockOf(M, color, T, S) {
-  const c = lastPly(T, S);
-  let own = M.clockStart;
-  for (let i = 0; i <= c; i++) if (M.plies[i].side === color && M.plies[i].clk != null) own = M.plies[i].clk;
-  const n = c + 1;
-  if (n < S.N && M.plies[n].side === color) {
-    const t0 = c >= 0 ? S.tp[c] + S.md[c] : S.tp[0] - 0.8,
-      t1 = S.tp[n];
-    const target = M.plies[n].clk;
-    return {
-      s: target != null && target < own ? lerp(own, target, cl01((T - t0) / (t1 - t0))) : own,
-      active: T > t0 - 0.01,
-    };
-  }
-  return { s: own, active: false };
 }
 
 // a player bar's place: above or below the board (the side at the bottom below it), as wide as the board
@@ -3921,39 +3863,12 @@ function EndCard({ M, T, CUES }) {
 }
 
 // ---------- composition ----------
-// A pointer event's place on the board element el: { x, y } in board pixels and sq, its square through view(). clamp:
-// a point past the edge is on the edge's square (a move's drag); else sq is -1 off the board (the editor's drag off it)
-function boardPoint(el, e, clamp) {
-  const r = el.getBoundingClientRect();
-  return boardSquare(((e.clientX - r.left) / r.width) * BW, ((e.clientY - r.top) / r.height) * BW, clamp);
-}
-function boardSquare(x, y, clamp) {
-  const on = clamp || (x >= 0 && x < BW && y >= 0 && y < BW);
-  if (!on) return { x, y, sq: -1 };
-  const [vx, vy] = view(Math.max(0, Math.min(7, Math.floor(x / SQ))), Math.max(0, Math.min(7, Math.floor(y / SQ))));
-  return { x, y, sq: vy * 8 + vx };
-}
-// Where a press was let go: the pointerup's point, or where the drag last was when the pointerup says 0,0. On iOS Safari
-// a captured touch's pointerup came at 0,0 (its touchend had the real point; safaridriver, 2026-11-17), so the board read
-// a tap as a drag to the corner and dropped the selection. A mouse's 0,0 is a real point, so it's kept
-function liftPoint(e, d, at, clamp) {
-  if (e.pointerType !== 'mouse' && e.clientX === 0 && e.clientY === 0) return boardSquare(d.x, d.y, clamp);
-  return at(e);
-}
-// A press is a drag once the pointer is DRAG_PX board pixels from where it went down; also asked where it is let go, as
-// the render with the last move's state may not have run yet (a quick flick read as a tap). d: { x0, y0, moved }
-const DRAG_PX = 14;
-const dragMoved = (d, p) => d.moved || Math.hypot(p.x - d.x0, p.y - d.y0) > DRAG_PX;
-// A dragged piece is drawn LIFT times its size, held where it was grabbed: grabOffset is that point from the centre of the
-// piece's square (board pixels; sq as the board shows it, through view()), liftedAt the lifted piece's centre with the
-// pointer at x, y, and dropSquare the square under that centre, where it lands (clamp: as boardSquare's)
-const LIFT = 1.1;
-function grabOffset(sq, p) {
-  const [vx, vy] = idxXY(sq);
-  return { ox: p.x - (vx + 0.5) * SQ, oy: p.y - (vy + 0.5) * SQ };
-}
-const liftedAt = (x, y, ox = 0, oy = 0) => [x - LIFT * ox, y - LIFT * oy];
-const dropSquare = (d, p, clamp) => boardSquare(...liftedAt(p.x, p.y, d.ox, d.oy), clamp).sq;
+// BoardGeo's pointer rules on the board as it is turned now: a pointer event's place on the board element el ({ x, y } in
+// board pixels and its square sq), where a press was let go, where a piece was grabbed and the square it is dropped on
+const boardPoint = (el, e, clamp) => window.BoardGeo.pointIn(ORIENT, el.getBoundingClientRect(), e, clamp);
+const liftPoint = (e, d, at, clamp) => window.BoardGeo.liftPoint(ORIENT, e, d, at, clamp);
+const grabOffset = (sq, p) => window.BoardGeo.grabOffset(ORIENT, sq, p);
+const dropSquare = (d, p) => window.BoardGeo.dropSquare(ORIENT, d, p);
 
 // The board's pointer input: tap-tap and drag moves, the promotion picker, and in a Chess960 position the castle-or-move
 // question. pos is the position on the board; onPick() runs when a piece of the side to move is picked up, onMiss() after
@@ -4088,7 +4003,7 @@ function useBoardInput({ pos, onPick, onMiss, onMove }) {
         return;
       }
       // a piece let go off the board (its lifted centre outside it) plays nothing: it springs back
-      const to = dropSquare(d, p, false);
+      const to = dropSquare(d, p);
       if (to >= 0 && to !== d.from && playMove(d.from, to)) setSel(null);
       else {
         // the piece springs back from where it was let go, and onMiss runs once it's home (it can close the line, whose
@@ -4317,36 +4232,15 @@ function useOwnLineEval(M, line, sf, tw) {
   return { ...ev, bestSan: bm ? bm.san : null };
 }
 
-// Go deeper's finished results on the loaded analysis's moves, for the session: by position (the start, the analysis's
-// engine, the moves), the deepest kept (whichever engine or the cloud gave it), its eval and line. The annotated PGN
-// writes their evals and lines (withDeeper); an analysis with other settings starts afresh, as Go deeper's presses do (one with the same settings
-// keeps them, as the panel does: they are deeper searches of the same positions)
-const DEEPER_SHOWN = new Map();
-const deeperBase = (M) => M.start.fen + '|' + M.engine + '|';
-const deeperKey = (M, c) =>
-  deeperBase(M) +
-  M.plies
-    .slice(0, c + 1)
-    .map((q) => q.uci)
-    .join(' ');
-// M with Go deeper's results in place of the analysis's on the moves it searched (ChessCore.withSearches: the eval on
-// the move, the line on the next one; the marks and everything rated from the evals stay the analysis's)
-function withDeeper(M) {
-  if (M.evalSource !== 'analysis' || !DEEPER_SHOWN.size) return M;
-  let key = deeperBase(M);
-  const found = M.plies.map((p, i) => {
-    key += (i ? ' ' : '') + p.uci; // deeperKey(M, i), built a move at a time
-    return DEEPER_SHOWN.get(key) || null;
-  });
-  return window.ChessCore.withSearches(M, (i) => found[i]);
-}
+// Go deeper's finished results for the annotated PGN, for the session (app/deeper-store.js)
+const DEEPER = window.DeeperStore.create();
 
 // The live search of a move of the loaded analysis, while paused on it (on), at the live searches' settings, and Go
 // deeper from it: what describes the position after the move (the eval, the Best line, the eval bar, and in the
-// annotated PGN the eval and, on the next move, the line: DEEPER_SHOWN); the ratings, graph and accuracy stay the
+// annotated PGN the eval and, on the next move, the line: DEEPER); the ratings, graph and accuracy stay the
 // analysis's. On a PGN's own evals (Lichess's [%eval]s) too. The Stockfish switch on searches every move (auto), its
 // result and lines in place of the stored ones from its first depth; with it off, nothing is searched and Go deeper
-// isn't offered. On a PGN's evals the annotated PGN, marks and graph stay the PGN's (nothing goes into DEEPER_SHOWN).
+// isn't offered. On a PGN's evals the annotated PGN, marks and graph stay the PGN's (nothing goes into DEEPER).
 // Not on a position the tablebase answered (its result is final): on says when
 function useGoDeeper(M, c, on, sf, tw) {
   const p = on ? M.plies[c] : null;
@@ -4369,20 +4263,10 @@ function useGoDeeper(M, c, on, sf, tw) {
     off: !sf || sf.off,
     auto: !!sf && !sf.off,
   });
-  const r =
-    on && M.evalSource === 'analysis' && ev.after && !ev.after.stored && !ev.after.partial && ev.after.cp != null
-      ? ev.after
-      : null;
+  const r = on ? window.DeeperStore.finished(M, ev.after) : null;
   React.useEffect(() => {
-    // the annotated PGN takes only results as deep as the analysis's search of the move (the panel shows a shallower live
-    // search too); where the analysis doesn't say how deep that went (an analysis JSON without search_depth_after),
-    // only a pressed Go deeper's
-    const known = p && p.search && p.search.depth;
-    if (!r || (known ? r.depth < known : !(ev.level > 0))) return;
-    // the deepest result stands: a shallower one (the automatic search after Go deeper went further) changes nothing
-    const k = deeperKey(M, c);
-    DEEPER_SHOWN.set(k, window.ChessCore.keepDeeper(DEEPER_SHOWN.get(k) || null, r));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- r is a new object for each new result; M, c and p are the ones it was found for. ev.level: a cloud answer is the same object after a press
+    DEEPER.add(M, c, r, ev.level > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- r is a new object for each new result; M and c are the ones it was found for. ev.level: a cloud answer is the same object after a press
   }, [r, ev.level]);
   return ev;
 }

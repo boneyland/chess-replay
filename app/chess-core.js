@@ -1242,6 +1242,8 @@
     };
   }
 
+  // a move as the page names it: '3. Nf3!?', '3… Nc6'
+  const moveLabel = (M, i) => `${moveNo(M.ply0 + i)} ${M.plies[i].san}${M.plies[i].mark || ''}`;
   // the position before ply i of a game (i = 0: its start), or after the last with i = M.plies.length
   const posAt = (M, i) => (i ? M.plies[i - 1].pos : M.start.pos);
   const plyCp = (p) => (p.mate != null ? Math.sign(p.mate) * MATE_CP : p.cp != null ? p.cp : p.cpFill);
@@ -1398,6 +1400,89 @@
     const on = dir > 0 || (dir === 0 && T - S.tp[c] >= S.md[c] / 2);
     return on ? still : settledAt(S, CUES, c - 1);
   }
+  // ---------- the replay at a time T ----------
+  // S: schedule(). The last move played by T (-1 before the first)
+  function lastPly(T, S) {
+    let k = -1;
+    for (let i = 0; i < S.N; i++) {
+      if (T >= S.tp[i]) k = i;
+      else break;
+    }
+    return k;
+  }
+  const lerp = (a, b, k) => a + (b - a) * k,
+    cl01 = (v) => Math.max(0, Math.min(1, v));
+  // the eval after ply i, or the start's (-1)
+  const cpOf = (M, i) => (i < 0 ? M.evalStart : plyCp(M.plies[i]));
+  // a move on screen for under a second (a short Seconds per move, or a long game squeezed into the video) moves the eval
+  // bar and graph at once: their glide would end too late to read
+  const QUICK_MOVE = 1;
+  const quickMove = (S, c) => c + 1 < S.N && S.tp[c + 1] - S.tp[c] < QUICK_MOVE;
+  // The eval bar's and graph's place: { c: the move shown, k: how far its glide from the eval before has come (0 to 1,
+  // through ease), cp: the eval there }
+  function evalNow(M, T, S, ease) {
+    const c = lastPly(T, S);
+    if (c < 0) return { c, cp: M.evalStart, k: 1 };
+    const k = quickMove(S, c) ? 1 : ease(cl01((T - S.tp[c] - S.md[c] * 0.3) / 0.55));
+    return { c, k, cp: lerp(cpOf(M, c - 1), cpOf(M, c), k) };
+  }
+  // a move's eval as text (White's view): the result it ended the game with, a mate count, or pawns
+  function fmtEval(p) {
+    if (!p) return '0.00';
+    if (p.checkmate) return p.side === 'w' ? '1-0' : '0-1';
+    if (p.won) return p.won === 'w' ? '1-0' : '0-1'; // a tablebase win with no distance to mate
+    if (p.mate != null) return (p.mate > 0 ? 'M' : '−M') + Math.abs(Math.round(p.mate));
+    const v = plyCp(p) / 100;
+    return (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + Math.abs(v).toFixed(2);
+  }
+  // a search's eval as text (tb: its tablebase answer, if it came from one; decodeEval)
+  function fmtSf(cp, tb) {
+    if (cp == null) return '…';
+    const ev = decodeEval(cp, tb);
+    if (ev.won) return ev.won === 'w' ? '1-0' : '0-1';
+    if (ev.mate != null) return mateIn(cp) === 0 ? (cp > 0 ? '1-0' : '0-1') : (cp > 0 ? 'M' : '−M') + Math.abs(ev.mate);
+    return (cp > 0 ? '+' : cp < 0 ? '−' : '') + Math.abs(cp / 100).toFixed(2);
+  }
+  // What the eval bar shows: { cp: where the bar stands, txt: its number, side: the eval the number says, whose sign puts
+  // it at White's or Black's end }. over: what is drawn instead of the game's evals, first to last: dead (a dead
+  // position's { cp, txt }), tb (the tablebase's), deep (the live eval of the move paused on, once it shows)
+  function evalBar(M, T, S, { dead, tb, deep } = {}, ease) {
+    const fixed = dead || tb;
+    if (fixed) return { cp: fixed.cp, side: fixed.cp, txt: fixed.txt };
+    if (deep != null) return { cp: deep, side: deep, txt: fmtSf(deep) };
+    if (!M.hasEval) return { cp: 0, side: 0, txt: '' };
+    const { c, cp } = evalNow(M, T, S, ease);
+    const shown = c >= 0 ? M.plies[c] : null,
+      side = cpOf(M, c);
+    // the move's eval at once: the bar glides, its number doesn't count. The number's side and colour go with the
+    // number, not with the gliding bar ("+1.20" sat at Black's end for half a second after a move that swung the eval,
+    // audit 2026-11-27)
+    const txt =
+      shown && ((shown.checkmate && T > S.tp[c] + 1) || shown.mate != null || shown.won)
+        ? fmtEval(shown)
+        : fmtEval({ cp: side });
+    return { cp, side, txt };
+  }
+  // A player's clock (color: 'w' or 'b'): { s: seconds left, active: whether it is running }. It runs down to the time
+  // the player's next move left them while that move is awaited (from the last move landing, or just before the first);
+  // a clock that move raised (an increment) or doesn't give stands until it is played
+  function clockOf(M, color, T, S) {
+    const c = lastPly(T, S);
+    let own = M.clockStart;
+    for (let i = 0; i <= c; i++) if (M.plies[i].side === color && M.plies[i].clk != null) own = M.plies[i].clk;
+    const n = c + 1;
+    if (n < S.N && M.plies[n].side === color) {
+      const t0 = c >= 0 ? S.tp[c] + S.md[c] : S.tp[0] - 0.8,
+        t1 = S.tp[n];
+      const target = M.plies[n].clk;
+      return {
+        s: target != null && target < own ? lerp(own, target, cl01((T - t0) / (t1 - t0))) : own,
+        active: T > t0 - 0.01,
+      };
+    }
+    return { s: own, active: false };
+  }
+
   // The pieces that moved between two boards one move apart (64 squares, 'N'/'p'/null): [{ from, to }] square indexes,
   // matched by letter, so castles (the rook too, a 960 king-takes-rook one included) and en passant come out right and a
   // promoted pawn moves to its new piece. null when more than one move's worth of squares changed (a jump, a new game)
@@ -2093,6 +2178,7 @@
     fenAfter,
     halfMoves,
     moveNo,
+    moveLabel,
     sqIndex: sqIdx,
     applySan,
     applyUci,
@@ -2114,6 +2200,13 @@
     cues,
     settledAt,
     settleTo,
+    lastPly,
+    cpOf,
+    evalNow,
+    evalBar,
+    fmtEval,
+    fmtSf,
+    clockOf,
     movedPieces,
     lineStep,
     clipRange,
