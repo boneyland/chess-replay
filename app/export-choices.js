@@ -15,6 +15,19 @@
   // saved Very high falls back to High
   const MP4_QUALITIES = ['Very low', 'Low', 'Medium', 'High'];
 
+  // The fixed quantizer (0-255, higher is rougher) a WebM's VP9 is encoded at in Chromium, by quality; null for the
+  // browsers that keep a bitrate (Firefox says it takes a quantizer and ignores it: Mozilla's bug 1871457). A stage is
+  // mostly still, so a bitrate is never used up and only made the WebM 1.5–3 times the MP4. Mediabunny's own numbers
+  // (High is 112) are for camera video: tinted patches start to show there on the page's flat colours. Before version 145
+  // Chromium's scale ended at 63
+  const VP9_QUANTIZERS = { 'Very low': 136, Low: 112, Medium: 88, High: 64 };
+  function vp9Quantizer(quality, userAgent) {
+    const version = +(/Chrome\/(\d+)/.exec(userAgent) || [])[1];
+    if (!version) return null;
+    const q = VP9_QUANTIZERS[quality] || VP9_QUANTIZERS.High;
+    return version < 145 ? Math.round(q / 4) : q;
+  }
+
   // The settings to export with, from the stored ones (t): a value no longer offered, or not by this browser, gets the
   // default; the stored one is kept for another browser. can: what the browser encodes { video, webm, webp } (no MP4 or
   // WebM without a video encoder, no WebM without VP9, no WebP without WebAssembly SIMD; maybe none: format is then
@@ -102,6 +115,7 @@
     FPS,
     WEBP_QUALITY,
     MP4_QUALITIES,
+    vp9Quantizer,
     ALL,
     read,
     widthLabel,

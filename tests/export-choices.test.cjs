@@ -145,3 +145,23 @@ test('the file name says which moves, unless it is the whole game', () => {
   const B = CC.buildGame({ pgn: '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K2R b K - 0 30"]\n\n30... Kd8 31. Kd2 *' });
   assert.equal(E.clipSuffix(B, { from: 0, to: 1 }), '_30b-31w');
 });
+
+const UA = {
+  chromium: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  chromium144: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36',
+  firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:163.0) Gecko/20100101 Firefox/163.0',
+  safari:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+};
+
+test("Chromium's VP9 gets a fixed quantizer, rougher at each lower quality", () => {
+  const q = (ua) => E.MP4_QUALITIES.map((quality) => E.vp9Quantizer(quality, ua));
+  assert.deepEqual(q(UA.chromium), [136, 112, 88, 64], 'Very low to High');
+  assert.deepEqual(q(UA.chromium144), [34, 28, 22, 16], 'before 145 the scale ended at 63');
+  assert.equal(E.vp9Quantizer('Very high', UA.chromium), 64, 'an unknown quality is High');
+});
+
+test('other browsers keep a bitrate: Firefox takes a quantizer and ignores it', () => {
+  assert.equal(E.vp9Quantizer('High', UA.firefox), null);
+  assert.equal(E.vp9Quantizer('High', UA.safari), null);
+});

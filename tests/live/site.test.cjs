@@ -9018,6 +9018,16 @@ for (const name of BROWSERS)
       // (Chromium and Firefox on the desktop; WebKit's may not, and then the choice isn't there)
       await t.test('desktop: a WebM export is VP9 with Opus sound', { timeout: 240000 }, async () => {
         const dk = await open(browser, { width: 1440, height: 900 });
+        // how the export asks its video encoder to spend bits
+        await dk.ctx.addInitScript(() => {
+          if (typeof VideoEncoder !== 'function') return;
+          const configure = VideoEncoder.prototype.configure;
+          window.__modes = [];
+          VideoEncoder.prototype.configure = function (c) {
+            window.__modes.push(c.bitrateMode);
+            return configure.call(this, c);
+          };
+        });
         await dk.page.goto(base, { waitUntil: 'load' });
         await loadedOn(dk.page);
         const p = dk.page,
@@ -9051,6 +9061,10 @@ for (const name of BROWSERS)
         assert.ok(head.includes('webm'), 'its DocType is webm');
         assert.ok(head.includes('V_VP9'), 'a VP9 track');
         assert.ok(head.includes('A_OPUS'), 'an Opus track (the move sounds are on by default)');
+        // Chromium keeps to a fixed quantizer; Firefox takes one and ignores it, so it stays on a bitrate
+        const mode = (await p.evaluate(() => window.__modes)).pop();
+        if (name === 'chromium') assert.equal(mode, 'quantizer');
+        if (name === 'firefox') assert.equal(mode, 'variable');
         assert.deepEqual(dk.errors, []);
         await dk.ctx.close();
       });
