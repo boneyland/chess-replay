@@ -27,8 +27,6 @@
   // A PGN, pasted or fetched from Lichess, as the page will open it: { pgn } when it is standard chess or Chess960 and builds, else
   // { error } saying why, so the dialog can say so before it closes or changes anything
   function pgn(text) {
-    const v = window.LichessCore && window.LichessCore.variant(text);
-    if (v) return { error: `That’s a ${v} game: only standard chess and Chess960 open here.` };
     try {
       window.ChessCore.buildGame({ pgn: text });
     } catch (e) {

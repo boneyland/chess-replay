@@ -1182,7 +1182,8 @@ test('lockedDead agrees with chasolver', () => {
     new Uint8Array(X.memory.buffer, X.buf(), b.length).set(b);
     return ['unwinnable', 'winnable', 'undecided', 'refused'][X.solve(b.length, side === 'w' ? 0 : 1)];
   };
-  const dead = (fen) => P.lockedDead(CC.parseFen(fen).pos);
+  // (posFromFen: one of these has nine pawns, which parseFen refuses)
+  const dead = (fen) => P.lockedDead(CC.posFromFen(fen));
   for (const fen of [
     '8/8/1k6/p1p1p1p1/P1P1P1P1/8/4K3/8 w - - 0 1',
     '4k3/4b3/8/p1p1p1p1/P1P1P1P1/8/7K/8 b - - 0 29',

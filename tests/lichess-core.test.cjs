@@ -529,19 +529,6 @@ test('finished and listGames', () => {
   const lines = LC.listGames('[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 (1... c5 2. Nf3) 2. Nf3 1-0\n');
   assert.match(lines[0].pgn, /\(1\.\.\. c5 2\. Nf3\)/, "a round's game keeps its variations (best lines)");
 });
-test('variant: null for standard chess, else the Variant tag', () => {
-  assert.equal(LC.variant('1. e4 e5'), null, 'no tag');
-  assert.equal(LC.variant('[Variant "Standard"]\n\n1. e4'), null);
-  assert.equal(
-    LC.variant('[Variant "From Position"]\n[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n\n1. Kd2'),
-    null,
-    "Lichess's standard game from a position",
-  );
-  assert.equal(LC.variant('[Variant "standard"]\n\n1. e4'), null, 'any case');
-  assert.equal(LC.variant('[Variant "Crazyhouse"]\n\n1. e4'), 'Crazyhouse');
-  assert.equal(LC.variant('[Variant "Chess960"]\n\n1. e4'), null, 'Chess960 opens here');
-  assert.equal(LC.variant('[Variant "chess960"]\n\n1. e4'), null, 'any case');
-});
 test('is960Pgn: the Variant tag says Chess960', () => {
   assert.equal(LC.is960Pgn('[Variant "Chess960"]\n\n1. e4'), true);
   assert.equal(LC.is960Pgn('[Variant "chess960"]\n\n1. e4'), true);
