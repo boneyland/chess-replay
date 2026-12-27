@@ -9246,6 +9246,37 @@ for (const name of BROWSERS)
         await dk.ctx.close();
       });
 
+      // a piece just captured is a new picture beside the name, still loading when its frame is drawn: the export waits for
+      // it. It went to html2canvas instead, which in Firefox left a speck, kept for as long as the bar didn't change
+      await t.test('desktop: the export waits for a picture new in a frame', async () => {
+        const dk = await open(browser, { width: 1440, height: 900 });
+        await dk.page.goto(base, { waitUntil: 'load' });
+        await loadedOn(dk.page);
+        await dk.page.addScriptTag({
+          url: 'https://cdn.jsdelivr.net/npm/html2canvas-pro@2.5.0/dist/html2canvas-pro.min.js',
+        });
+        const why = await dk.page.evaluate(async () => {
+          const el = document.querySelector('.stage-frame > div'),
+            W = el.offsetWidth,
+            H = el.offsetHeight,
+            cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+          const stage = window.ExportDraw.compositor(el, { W, H, scale: 1, html2canvas, skip: () => () => false });
+          const img = new Image();
+          img.style.cssText = 'position: absolute; left: 20px; top: 20px; width: 24px; height: 24px';
+          // the first draw captures the whole stage once: the picture is added after it
+          await stage.draw(cv.getContext('2d'));
+          const before = { ...stage.stats.why };
+          img.src = 'pieces/firi/bP.svg?new';
+          el.append(img);
+          await stage.draw(cv.getContext('2d'));
+          stage.done();
+          img.remove();
+          return { before, after: stage.stats.why };
+        });
+        assert.equal(why.after['image not loaded'], why.before['image not loaded'], JSON.stringify(why));
+        await dk.ctx.close();
+      });
+
       // a scrolled box (the Moves list, scrolled to the move playing) is painted here, not handed to html2canvas, which
       // clones the whole page for each capture: a phone-size export scrolls that list on nearly every frame
       // CSS fades a box with its contents as one (group opacity): the paused Moves panel's chips still to come (opacity

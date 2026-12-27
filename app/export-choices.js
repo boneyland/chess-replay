@@ -28,6 +28,14 @@
     return version < 145 ? Math.round(q / 4) : q;
   }
 
+  // Mediabunny's level (its bitrate goes by exp(2.5538 × level)) for a quality given as a bitrate. Four times the bitrate for
+  // Chromium's H.264: its encoder starved the camera push and the blunder glow, which change the whole picture on every
+  // frame (at 30 fps the board went to blocks). On a still stage it spends no more than it needs, so other videos are no
+  // larger. Firefox's holds its quality there without
+  const LEVELS = { 'Very low': 0, Low: 0.25, Medium: 0.5, High: 0.75 };
+  const bitrateLevel = (quality, codec, userAgent) =>
+    (LEVELS[quality] ?? LEVELS.High) + (codec === 'avc' && /Chrome\/\d/.test(userAgent) ? Math.log(4) / 2.5538 : 0);
+
   // The settings to export with, from the stored ones (t): a value no longer offered, or not by this browser, gets the
   // default; the stored one is kept for another browser. can: what the browser encodes { video, webm, webp } (no MP4 or
   // WebM without a video encoder, no WebM without VP9, no WebP without WebAssembly SIMD; maybe none: format is then
@@ -116,6 +124,7 @@
     WEBP_QUALITY,
     MP4_QUALITIES,
     vp9Quantizer,
+    bitrateLevel,
     ALL,
     read,
     widthLabel,

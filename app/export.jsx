@@ -53,11 +53,8 @@ const AUDIO_EXPORT = Promise.all(
 // itself Mediabunny asks an encoder that offers it for a per-frame quantizer instead, and Firefox's H.264 encoder takes
 // that mode but ignores the quantizer: every quality gave the same file. preferBitrate keeps every browser on the bitrate,
 // but for Chromium's VP9 (vp9Quality)
-const mp4Bitrate = (MB, q) =>
-  new MB.Quality({
-    quality: { 'Very low': 'very-low', Low: 'low', Medium: 'medium' }[q] || 'high',
-    preferBitrate: true,
-  });
+const mp4Bitrate = (MB, q, codec) =>
+  new MB.Quality({ quality: window.ExportChoices.bitrateLevel(q, codec, navigator.userAgent), preferBitrate: true });
 // VP9's quality at W × H: Chromium's fixed quantizer (ExportChoices.vp9Quantizer) where its encoder takes one, else the bitrate
 async function vp9Quality(MB, q, W, H) {
   const quantizer = window.ExportChoices.vp9Quantizer(q, navigator.userAgent);
@@ -65,7 +62,7 @@ async function vp9Quality(MB, q, W, H) {
     const quality = new MB.Quality({ quantizer });
     if (await MB.canEncodeVideo('vp9', { width: W, height: H, quality, latencyMode: 'realtime' })) return quality;
   }
-  return mp4Bitrate(MB, q);
+  return mp4Bitrate(MB, q, 'vp9');
 }
 // Seconds between the MP4's and WebM's key frames, each the whole picture afresh. The stage is mostly still, so at
 // Mediabunny's own 2 s they were over half the file: 5 s makes it 27–41% smaller at the same sharpness (measured
@@ -272,7 +269,7 @@ async function videoEncoder(cv, W, H, fps, audio, { webm = false, quality = 'Hig
   // 2026-11-20). Chromium's VP9 runs the same either way; H.264 is left to its default (Firefox's was a little slower)
   const src = new MB.CanvasSource(vfr ? hold : cv, {
     codec,
-    quality: codec === 'vp9' ? await race(vp9Quality(MB, quality, W, H)) : mp4Bitrate(MB, quality),
+    quality: codec === 'vp9' ? await race(vp9Quality(MB, quality, W, H)) : mp4Bitrate(MB, quality, codec),
     keyFrameInterval: KEY_FRAME_S,
     ...(codec === 'vp9' ? { latencyMode: 'realtime' } : {}),
   });

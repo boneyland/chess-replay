@@ -165,3 +165,15 @@ test('other browsers keep a bitrate: Firefox takes a quantizer and ignores it', 
   assert.equal(E.vp9Quantizer('High', UA.firefox), null);
   assert.equal(E.vp9Quantizer('High', UA.safari), null);
 });
+
+test("Chromium's H.264 gets four times the bitrate, which its encoder spends only on a busy stretch", () => {
+  const level = (codec, ua) => E.MP4_QUALITIES.map((quality) => E.bitrateLevel(quality, codec, ua));
+  const plain = [0, 0.25, 0.5, 0.75];
+  assert.deepEqual(level('avc', UA.firefox), plain, "Mediabunny's own levels");
+  assert.deepEqual(level('avc', UA.safari), plain);
+  assert.deepEqual(level('vp9', UA.chromium), plain, 'only for H.264');
+  // Mediabunny's bitrate goes by exp(2.5538 × level)
+  for (const [k, l] of level('avc', UA.chromium).entries())
+    assert.ok(Math.abs(Math.exp(2.5538 * (l - plain[k])) - 4) < 0.01, `${E.MP4_QUALITIES[k]}: ${l}`);
+  assert.equal(E.bitrateLevel('Very high', 'avc', UA.firefox), 0.75, 'an unknown quality is High');
+});
