@@ -1913,3 +1913,56 @@ test('withSearches with several lines: all but the played one go into the game, 
   assert.deepEqual(one.plies[1].best, { uci: 'c7c5', line: ['c5'] });
   assert.equal(G.plies[0].nextLines, lines, 'the game given is left as it was');
 });
+
+// ---------- variants ----------
+test('refusedVariant: null for the games the page plays by their own rules, else the Variant tag', () => {
+  for (const v of [
+    undefined,
+    '',
+    '?',
+    'Standard',
+    'standard',
+    'Normal',
+    'From Position',
+    'Chess960',
+    'chess960',
+    'Fischerandom',
+    'Fischer Random',
+    'Chess 960',
+  ])
+    assert.equal(CC.refusedVariant({ Variant: v }), null, String(v));
+  for (const v of [
+    'Crazyhouse',
+    'Atomic',
+    'King of the Hill',
+    'Three-check',
+    'Racing Kings',
+    'Antichess',
+    'Horde',
+    'x',
+  ])
+    assert.equal(CC.refusedVariant({ Variant: v }), v);
+  // no castling is standard chess when the start gives no castling rights
+  const FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w ';
+  assert.equal(CC.refusedVariant({ Variant: 'No Castling', FEN: FEN + '- - 0 1' }), null);
+  assert.equal(CC.refusedVariant({ Variant: 'No Castling', FEN: FEN + 'KQkq - 0 1' }), 'No Castling');
+  assert.equal(CC.refusedVariant({ Variant: 'No Castling' }), 'No Castling');
+});
+test('buildGame refuses a variant game by name, its moves legal or not, the game picked being the one that counts', () => {
+  const build =
+    (v, moves = '1. e4 e5', more = {}) =>
+    () =>
+      CC.buildGame({ pgn: `[Variant "${v}"]\n[Result "*"]\n\n${moves} *\n`, ...more });
+  const only = 'only standard chess and Chess960 open here.';
+  assert.throws(build('Atomic'), { message: `That’s an Atomic game: ${only}` });
+  assert.throws(build('Three-check'), { message: `That’s a Three-check game: ${only}` });
+  assert.throws(build('Crazyhouse', '1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. P@d5'), {
+    message: `That’s a Crazyhouse game: ${only}`,
+  });
+  const horde = '[Variant "Horde"]\n[FEN "4k3/8/8/8/8/8/PPPPPPPP/PPPPPPPP w - - 0 1"]\n\n1. a3 *';
+  assert.throws(() => CC.buildGame({ pgn: horde }), /That’s a Horde game/, 'not that White has no king');
+  const two = '[Event "1"]\n[Variant "Standard"]\n\n1. e4 *\n\n[Event "2"]\n[Variant "Atomic"]\n\n1. d4 *\n';
+  assert.equal(CC.buildGame({ pgn: two }).plies.length, 1);
+  assert.throws(() => CC.buildGame({ pgn: two, gameIndex: 1 }), /Atomic/);
+  assert.equal(CC.buildGame({ pgn: '[Variant "Fischerandom"]\n\n1. e4 *' }).chess960, 518);
+});

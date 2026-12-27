@@ -690,8 +690,16 @@
     return { setup, dropped: { castle: rr.dropped, ep: epIdx >= 0 && !epOk } };
   }
   const is960 = (pos) => !!(pos && pos.rooks);
-  // a PGN's Variant tag says Chess960
-  const isVariant960 = (v) => /^chess960$/i.test(String(v || '').trim());
+  // a PGN's Variant tag says Chess960, by any of its names
+  const isVariant960 = (v) => /^(chess ?960|fischer ?r?andom( ?chess)?)$/i.test(String(v || '').trim());
+  // The variant a PGN's tags name when the page can't play it by its own rules, else null: no tag, standard chess (as
+  // Lichess's From Position is), Chess960, or No Castling from a FEN without castling rights. Every way in asks this
+  function refusedVariant(tags) {
+    const v = String(tags.Variant || '').trim();
+    if (!v || /^(\?|-|standard|normal|chess|from position)$/i.test(v) || isVariant960(v)) return null;
+    if (/^no ?castling$/i.test(v) && /^\s*\S+\s+[wb]\s+-(\s|$)/.test(tags.FEN || '')) return null;
+    return v;
+  }
   const fenIs960 = (fen) => {
     const r = readFen(fen);
     return !r.error && is960(r.setup);
@@ -772,6 +780,22 @@
       const n = count(K);
       if (n === 0) out.push(`${SIDE_NAME[side]} has no king.`);
       else if (n > 1) out.push(`${SIDE_NAME[side]} has ${n} kings.`);
+    }
+    // more than a game can give: Stockfish exits on these
+    for (const [side, set] of [
+      ['w', 'PNBRQK'],
+      ['b', 'pnbrqk'],
+    ]) {
+      const [pawns, n, b, r, q, k] = [...set].map(count),
+        all = pawns + n + b + r + q + k,
+        promoted = Math.max(0, n - 2) + Math.max(0, b - 2) + Math.max(0, r - 2) + Math.max(0, q - 1),
+        gone = 8 - pawns;
+      if (all > 16) out.push(`${SIDE_NAME[side]} has ${all} pieces and pawns: a side has at most 16.`);
+      if (pawns > 8) out.push(`${SIDE_NAME[side]} has ${pawns} pawns: a side has at most 8.`);
+      else if (all <= 16 && promoted > gone)
+        out.push(
+          `${SIDE_NAME[side]} has ${promoted} promoted piece${promoted === 1 ? '' : 's'}, but ${gone ? `only ${gone} pawn${gone === 1 ? '' : 's'} missing` : 'all 8 of its pawns'}.`,
+        );
     }
     s.b.forEach((p, i) => {
       if ((p === 'P' || p === 'p') && (i < 8 || i > 55))
@@ -1160,6 +1184,11 @@
     const pgnHasEval = !!P && P.plies.some((p) => p.cp != null || p.mate != null);
     const useA = !!A && !(files.evalSource === 'pgn' && pgnHasEval);
     const H = P ? P.headers : {};
+    const odd = refusedVariant(H);
+    if (odd)
+      throw new Error(
+        `That’s a${/^[aeiou]/i.test(odd) ? 'n' : ''} ${odd} game: only standard chess and Chess960 open here.`,
+      );
     // a PGN's [FEN] header, else the analysis file's start; both are normalised, so equal starts compare equal
     const start = parseFen(H.FEN || (!P && A && A.start_fen) || START_FEN);
     const ply0 = start.ply0,
@@ -2163,6 +2192,7 @@
     pieceTracks,
     is960,
     isVariant960,
+    refusedVariant,
     stdRights,
     fenIs960,
     chess960Fen,

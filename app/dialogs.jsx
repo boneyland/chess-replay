@@ -543,24 +543,32 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
     if (el) el.focus();
     setFocus(null);
   }, [focus]);
-  const rows = React.useMemo(() => games.map((e) => ({ e, b: G.playable(e) })).filter((r) => r.b), [G, games]);
+  // why: a game whose setup is refused now is listed with the reason, to be deleted; an unreadable one is left out
+  const rows = React.useMemo(
+    () => games.map((e) => ({ e, b: G.playable(e), why: G.refused(e) })).filter((r) => r.b || r.why),
+    [G, games],
+  );
   return (
     <DialogBox label="My games" part="my-games" onClose={onClose}>
       {rows.length ? (
         <ul className="games-list">
-          {rows.map(({ e, b }) => {
-            const g = b.game,
-              own = P.played(b),
-              r = g.result && P.resultText(g.result),
-              turn = gameTurn(b) === 'w' ? 'White' : 'Black';
-            const head = r ? `${r.score} · ${r.why}` : `In progress · ${turn} to move`;
-            const meta = [
-              g.mode === 'stockfish' && `vs computer · you played ${sideName(g.you)}`,
-              window.ChessCore.fmtDate(g.date),
-              g.tc || 'no clock',
-              `${own} move${own === 1 ? '' : 's'}`,
-              window.PlayCore.fromText(b),
-            ]
+          {rows.map(({ e, b, why }) => {
+            const g = b ? b.game : e.board.game,
+              own = b ? P.played(b) : 0,
+              r = b && g.result && P.resultText(g.result),
+              turn = b && gameTurn(b) === 'w' ? 'White' : 'Black';
+            const head = !b ? 'Can’t be opened' : r ? `${r.score} · ${r.why}` : `In progress · ${turn} to move`;
+            const meta = (
+              b
+                ? [
+                    g.mode === 'stockfish' && `vs computer · you played ${sideName(g.you)}`,
+                    window.ChessCore.fmtDate(g.date),
+                    g.tc || 'no clock',
+                    `${own} move${own === 1 ? '' : 's'}`,
+                    window.PlayCore.fromText(b),
+                  ]
+                : [typeof g.date === 'string' && window.ChessCore.fmtDate(g.date), why]
+            )
               .filter(Boolean)
               .join(' · ');
             return (
@@ -601,9 +609,11 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
                   </div>
                 ) : (
                   <div className="games-btns">
-                    <button type="button" className="twk-btn" onClick={() => (r ? onReplay(e) : onResume(e))}>
-                      {r ? 'Replay' : 'Resume'}
-                    </button>
+                    {b && (
+                      <button type="button" className="twk-btn" onClick={() => (r ? onReplay(e) : onResume(e))}>
+                        {r ? 'Replay' : 'Resume'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="twk-btn secondary"

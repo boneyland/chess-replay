@@ -96,6 +96,16 @@
     }
   }
 
+  // Why a saved board's start doesn't open (a setup now refused), as a sentence, or ''
+  function refused(saved) {
+    try {
+      fromFen(saved.fen, { chess960: saved.chess960 });
+      return '';
+    } catch (e) {
+      return e.message || String(e);
+    }
+  }
+
   // The mouse wheel over a board as move steps, as on Lichess (down the next move, up the previous): the first turn after
   // a pause steps at once; a stream of them (a trackpad, a fast wheel) adds its deltas, in pixels (lines and pages
   // scaled), to a step every WHEEL.px, and drops them for WHEEL.gap ms after a step, so it walks the moves rather than
@@ -114,6 +124,7 @@
 
   window.BoardCore = {
     fromFen,
+    refused,
     restore,
     save,
     play,

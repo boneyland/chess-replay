@@ -45,6 +45,9 @@
     return b && b.game && window.PlayCore.begun(b) && b.game.id === e.id ? b : null;
   }
 
+  // Why an entry's game doesn't open (its start is a setup now refused), or ''
+  const refused = (e) => B().refused(e.board);
+
   // The list with this game kept, first: from its first move; a game that hasn't begun leaves the list (every move taken
   // back stays begun where its clock runs on)
   function keep(list, board, now) {
@@ -57,5 +60,5 @@
 
   const remove = (list, id) => list.filter((e) => e.id !== id);
 
-  window.GamesCore = { KEEP, read, readable, playable, keep, remove };
+  window.GamesCore = { KEEP, read, readable, playable, refused, keep, remove };
 })();

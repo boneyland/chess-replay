@@ -90,13 +90,30 @@ test('a stored game that no longer reads is dropped and said so once', () => {
   assert.equal(o.storage.getItem(FILES), null);
   assert.equal(o.make().note, '');
 });
-test('a stored board that no longer restores opens on the sample', () => {
+test('a stored board that no longer restores opens on the sample, said once', () => {
+  const nine = '4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1';
+  const o = fresh({ [FILES]: JSON.stringify({ board: { fen: nine, moves: [] } }) });
+  assert.equal(o.s.get().files, SAMPLE);
+  assert.equal(
+    o.s.note,
+    'The board kept from your last visit can’t be read any more (White has 9 pawns: a side has at most 8), so the sample game is shown.',
+  );
+  assert.equal(o.storage.getItem(FILES), null);
+  assert.equal(o.make().note, '');
   assert.equal(fresh({ [FILES]: JSON.stringify({ board: { fen: 'x', moves: [] } }) }).s.get().files, SAMPLE);
+});
+test('a stored variant game is dropped, and the note names the variant', () => {
+  const files = { pgn: '[Variant "Atomic"]\n[Result "*"]\n\n1. e4 *\n', pgnName: 'a.pgn', gameIndex: 0 };
+  const o = fresh({ [FILES]: JSON.stringify(files) });
+  assert.equal(o.s.get().files, SAMPLE);
+  assert.match(o.s.note, /\(That’s an Atomic game: only standard chess and Chess960 open here\)/);
+  assert.equal(o.s.commit(files).shown, false, 'nor does it load again');
 });
 test('a kept game that no longer reads is let go from the board, which stays', () => {
   const lastGame = { files: { pgn: pgn('1. e4 Ke4') }, at: 3 };
   const o = fresh({ [FILES]: JSON.stringify({ board: B.save(B.fromFen()), lastGame }) });
   assert.ok(o.s.get().board);
+  assert.match(o.s.note, /^The loaded game kept behind the board can’t be read any more \(/);
   assert.equal(o.s.get().files.lastGame, undefined);
   assert.equal(o.storage.json(FILES).lastGame, undefined);
   assert.ok(o.storage.json(FILES).board);

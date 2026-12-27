@@ -159,3 +159,13 @@ test('read keeps a Chess960 entry with its number', () => {
   assert.equal(back[0].board.chess960, 612);
   assert.equal(G.playable(back[0]).chess960, 612);
 });
+
+test('a kept game from a setup now refused stays in the list and says why it won’t open', () => {
+  const g = playAll(P.start(B.fromFen(), null), ['e2e4']);
+  const [e] = G.keep([], g, 5);
+  assert.equal(G.refused(e), '');
+  const nine = { ...e, board: { ...e.board, fen: '4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1' } };
+  assert.equal(G.read(JSON.stringify([nine])).length, 1);
+  assert.equal(G.playable(nine), null);
+  assert.equal(G.refused(nine), 'White has 9 pawns: a side has at most 8.');
+});

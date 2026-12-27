@@ -210,3 +210,28 @@ test('number960: only an exact numbered 960 start', () => {
   assert.equal(E.number960(E.setCastle(setup(CC.chess960Fen(722)), 'K', false)), undefined, 'a right gone');
   assert.equal(E.number960(E.move(setup(CC.chess960Fen(722)), sq('e2'), sq('e4'))), undefined);
 });
+
+test('a setup no game can reach is refused, saying which count is wrong (Stockfish exits on these)', () => {
+  const no = (fen, want) => {
+    assert.deepEqual(E.problems(setup(fen)), want, fen);
+    assert.throws(() => window.ChessCore.parseFen(fen), { message: want[0] }, 'a PGN from it too: ' + fen);
+  };
+  no('rnbqkbnr/pppppppp/8/8/8/N7/PPPPPPPP/RNBQKBNR w KQkq - 0 1', [
+    'White has 17 pieces and pawns: a side has at most 16.',
+  ]);
+  no('rnbqkbnr/pppppppp/p7/8/8/8/PPPPPPPP/RNBQKB1R b KQkq - 0 1', [
+    'Black has 17 pieces and pawns: a side has at most 16.',
+    'Black has 9 pawns: a side has at most 8.',
+  ]);
+  no('4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1', ['White has 9 pawns: a side has at most 8.']);
+  no('4k3/8/8/8/8/8/PPPPPPPP/QQ2K3 w - - 0 1', ['White has 1 promoted piece, but all 8 of its pawns.']);
+  no('4k3/8/8/8/8/8/PPPPPPP1/QQQ1K3 w - - 0 1', ['White has 2 promoted pieces, but only 1 pawn missing.']);
+  // the most a game can give, and fewer pieces than it starts with
+  for (const fen of [
+    'rnb1kbnr/8/8/8/8/8/8/QQQQKQQQ b - - 0 1',
+    '4k3/8/8/8/QQ6/QQQQQQQ1/8/RNB1KBNR b - - 0 1',
+    '4k3/8/8/8/8/8/PPPPPPP1/QQ2K3 w - - 0 1',
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w Kkq - 0 1',
+  ])
+    assert.ok(!E.problems(setup(fen)).some((p) => /at most|promoted/.test(p)), fen);
+});

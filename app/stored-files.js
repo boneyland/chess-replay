@@ -21,8 +21,8 @@
     let note = '';
 
     // A stored game that no longer reads (one kept before the reader got stricter) is dropped, and note says so, rather
-    // than the error showing on every visit; a free board's lastGame that no longer reads is let go the same way, and a
-    // board that no longer restores gives the sample
+    // than the error showing on every visit; a free board's lastGame that no longer reads is let go the same way, and so
+    // is a board that no longer restores
     const unread = (files) => {
       try {
         build(files);
@@ -31,12 +31,25 @@
         return e.message || String(e);
       }
     };
+    const drop = () => {
+      try {
+        storage.removeItem(FILES);
+      } catch (e) {}
+    };
+    const cant = (what, why) => `${what} can’t be read any more (${why.replace(/\.$/, '')})`;
     function read() {
       try {
         const s = JSON.parse(storage.getItem(FILES) || 'null');
         if (s && s.board) {
-          if (!window.BoardCore.restore(s.board)) return sample;
-          const last = s.lastGame && s.lastGame.files && !unread(s.lastGame.files) ? s.lastGame : undefined;
+          if (!window.BoardCore.restore(s.board)) {
+            const why = window.BoardCore.refused(s.board) || 'its moves don’t read';
+            drop();
+            note = `${cant('The board kept from your last visit', why)}, so the sample game is shown.`;
+            return sample;
+          }
+          const lost = s.lastGame && s.lastGame.files ? unread(s.lastGame.files) : '',
+            last = s.lastGame && s.lastGame.files && !lost ? s.lastGame : undefined;
+          if (lost) note = `${cant('The loaded game kept behind the board', lost)}, so there’s no going back to it.`;
           if (s.lastGame && !last)
             try {
               storage.setItem(FILES, JSON.stringify({ ...s, lastGame: last }));
@@ -46,10 +59,8 @@
         if (s && (s.pgn || s.analysis)) {
           const why = unread(s);
           if (!why) return s;
-          try {
-            storage.removeItem(FILES);
-          } catch (e) {}
-          note = `The game kept from your last visit can’t be read any more (${why}), so the sample game is shown.`;
+          drop();
+          note = `${cant('The game kept from your last visit', why)}, so the sample game is shown.`;
         }
       } catch (e) {}
       return sample;
