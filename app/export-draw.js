@@ -782,6 +782,10 @@
     };
     let warm = false;
     const draw = async (cx) => {
+      // a picture new in this frame (a piece just captured, beside the name) may still be loading: html2canvas would get
+      // it, and Firefox's left a speck, kept until the bar's next change
+      const late = [...root.querySelectorAll('img')].filter((im) => !im.complete || !im.naturalWidth);
+      if (late.length) await Promise.all(late.map((im) => im.decode().catch(() => {})));
       // html2canvas's first capture in a page lays text out wrongly in WebKit (stray gaps between words, the Moves
       // highlights missing); one thrown-away capture of the stage first, at the export's scale, and the rest come out right
       if (!warm) {
