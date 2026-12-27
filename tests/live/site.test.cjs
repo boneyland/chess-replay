@@ -10297,6 +10297,58 @@ for (const name of BROWSERS)
         await lc.ctx.close();
       });
 
+      // Edit position has no pinned board, so its page rests wherever it was scrolled to. Closed there, the board's view
+      // came back part-way through the shrink and stayed so until the next scroll
+      await t.test('one column: Edit position closed while scrolled settles full or pinned', async () => {
+        const lc = await open(browser, { width: 390, height: 700 }, { newViewer: true });
+        const p = lc.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const area = p.locator('.stage-area');
+        const pinAt = await p.evaluate(() =>
+          parseFloat(document.querySelector('.pin-morph').style.getPropertyValue('--pin-at')),
+        );
+        // Cancel first, back to the game, then Done, on to the free board
+        for (const [button, part] of [
+          ['Cancel', 0.3],
+          ['Cancel', 0.7],
+          ['Done', 0.3],
+        ]) {
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Edit position' }).click();
+          const close = p.getByRole('button', { name: button, exact: true });
+          await close.waitFor();
+          const from = await area.evaluate((a, y) => {
+            a.scrollTop = y;
+            return a.scrollTop;
+          }, pinAt * part);
+          assert.ok(Math.abs(from - pinAt * part) < 2, `Edit position scrolls to ${pinAt * part}: ${from}`);
+          await p.waitForTimeout(400); // that scroll's own end is over before the view changes
+          // by script: a real click would first scroll the button into view
+          await close.evaluate((b) => b.click());
+          await close.waitFor({ state: 'detached' });
+          let s;
+          for (const t0 = Date.now(); Date.now() - t0 < 4000; ) {
+            await p.waitForTimeout(150);
+            s = await area.evaluate((a) => ({
+              top: a.scrollTop,
+              pinned: !!document.querySelector('.part-pinned-board'),
+            }));
+            if (s.pinned ? s.top >= pinAt : s.top === 0) break;
+          }
+          assert.ok(
+            s.pinned ? s.top >= pinAt : s.top === 0,
+            `${button} at ${Math.round(from)} of ${Math.round(pinAt)}: ${JSON.stringify(s)}`,
+          );
+          await area.evaluate((a) => {
+            a.scrollTop = 0;
+          });
+          await p.waitForTimeout(400);
+        }
+        assert.deepEqual(lc.errors, []);
+        await lc.ctx.close();
+      });
+
       // a flick up from the pinned board: the finger lets go while the drag's last scroll event has the settle's pause timer
       // armed, and the momentum goes on. The let-go once started a second timer without clearing that one, which fired
       // mid-momentum, found the page still past half way and glided it back down to pinned (on a phone the board grew for a

@@ -405,6 +405,9 @@ function BoardGroup({ children, overlay }) {
     window.addEventListener('touchcancel', touchUp);
     // a wheel turned during the glide takes over too
     area.addEventListener('wheel', stop, { passive: true });
+    // the page can be part-way through the shrink already, with no scroll to come: Edit position, which has no strip,
+    // rests at any scroll, and its Done and Cancel bring this view back there (2026-12-28)
+    timer = setTimeout(settle, SETTLE_MS);
     return () => {
       clearTimeout(timer);
       stop();
