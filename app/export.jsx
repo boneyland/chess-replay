@@ -4,7 +4,7 @@
 // browser: an MP4 or a WebM (WebCodecs, muxed by Mediabunny), or an animated WebP (each frame a still WebP from
 // libwebp, joined by webp-core.js). The libraries load on the first export only: html2canvas-pro from the CDN,
 // Mediabunny and libwebp from the site.
-// a new version of html2canvas-pro needs a new hash. Mediabunny 1.61.0 (an ES module) is served next to the page
+// a new version of html2canvas-pro needs a new hash. Mediabunny 1.66.8 (an ES module) is served next to the page
 // (vendor/): an import() can't carry an integrity hash, and not every browser honours an import map's
 const EXPORT_LIBS = {
   html2canvas: 'https://cdn.jsdelivr.net/npm/html2canvas-pro@2.5.0/dist/html2canvas-pro.min.js',
@@ -49,14 +49,25 @@ const AUDIO_EXPORT = Promise.all(
       : false,
   ),
 ).then(([aac, opus]) => (AUDIO_OK = { aac, opus }));
-// MP4 and WebM quality (ExportChoices.MP4_QUALITIES): Mediabunny's quality levels as a target bitrate, which scales with the frame's size and rate. Left to
+// MP4 and WebM quality (ExportChoices.MP4_QUALITIES): Mediabunny's quality levels as a target bitrate, which scales with the frame's size (not its rate). Left to
 // itself Mediabunny asks an encoder that offers it for a per-frame quantizer instead, and Firefox's H.264 encoder takes
-// that mode but ignores the quantizer: every quality gave the same file. preferBitrate keeps every browser on the bitrate.
-const mp4Bitrate = (MB, q) =>
-  new MB.Quality({
-    quality: { 'Very low': 'very-low', Low: 'low', Medium: 'medium' }[q] || 'high',
-    preferBitrate: true,
-  });
+// that mode but ignores the quantizer: every quality gave the same file. preferBitrate keeps every browser on the bitrate,
+// but for Chromium's VP9 (vp9Quality)
+const mp4Bitrate = (MB, q, codec) =>
+  new MB.Quality({ quality: window.ExportChoices.bitrateLevel(q, codec, navigator.userAgent), preferBitrate: true });
+// VP9's quality at W × H: Chromium's fixed quantizer (ExportChoices.vp9Quantizer) where its encoder takes one, else the bitrate
+async function vp9Quality(MB, q, W, H) {
+  const quantizer = window.ExportChoices.vp9Quantizer(q, navigator.userAgent);
+  if (quantizer != null) {
+    const quality = new MB.Quality({ quantizer });
+    if (await MB.canEncodeVideo('vp9', { width: W, height: H, quality, latencyMode: 'realtime' })) return quality;
+  }
+  return mp4Bitrate(MB, q, 'vp9');
+}
+// Seconds between the MP4's and WebM's key frames, each the whole picture afresh. The stage is mostly still, so at
+// Mediabunny's own 2 s they were over half the file: 5 s makes it 27–41% smaller at the same sharpness (measured
+// 2026-12-27). A seek decodes from the key frame before, so it takes up to twice as long (0.1–0.15 s at 1920 px and 30 fps)
+const KEY_FRAME_S = 5;
 // libwebp 1.1.0 built to WebAssembly (Squoosh's codec, as packaged in @jsquash/webp 1.5.0), served next to the page.
 // The browser's own encoder (canvas.toBlob) takes only a quality, and at most qualities it sometimes chose a strong deblocking
 // filter for a frame, smearing the board's square edges and the text for that one frame. Here the filter is off, so
@@ -258,7 +269,8 @@ async function videoEncoder(cv, W, H, fps, audio, { webm = false, quality = 'Hig
   // 2026-11-20). Chromium's VP9 runs the same either way; H.264 is left to its default (Firefox's was a little slower)
   const src = new MB.CanvasSource(vfr ? hold : cv, {
     codec,
-    bitrate: mp4Bitrate(MB, quality),
+    quality: codec === 'vp9' ? await race(vp9Quality(MB, quality, W, H)) : mp4Bitrate(MB, quality, codec),
+    keyFrameInterval: KEY_FRAME_S,
     ...(codec === 'vp9' ? { latencyMode: 'realtime' } : {}),
   });
   output.addVideoTrack(src, { frameRate: fps });
@@ -480,6 +492,7 @@ function useVideoExport({ fps, format, webp, mp4Quality, mp4Vfr = false, save, s
         scale: k,
         html2canvas,
         skip,
+        race: stop.race,
         frame: { x: Math.round(left * k), y: Math.round(m.top * k), w: Math.round(cssW * k), h: Math.round(cssH * k) },
       });
       // loading is over: the first frame, which draws every layer, is the slowest and counts as drawing

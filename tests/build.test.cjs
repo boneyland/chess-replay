@@ -196,10 +196,13 @@ test('the built site serves every piece set but cburnett as SVGs where PieceSets
   for (const s of P.SETS.slice(1))
     for (const p of P.PIECES) {
       const url = P.url(s.id, p);
-      assert.ok(
-        fs.readFileSync(path.join(site, url)).equals(fs.readFileSync(path.join(ROOT, 'vendor', url))),
-        url + ' is the vendored file',
-      );
+      const served = fs.readFileSync(path.join(site, url), 'utf8'),
+        own = fs.readFileSync(path.join(ROOT, 'vendor', url), 'utf8'),
+        tag = served.match(/<svg[^>]*>/)[0];
+      // Firefox 162 and older draw an <svg> with no size on a canvas as 300×150, so an export's pieces were half as wide
+      assert.ok(/ width="/.test(tag) && / height="/.test(tag), url + ' has a size');
+      const added = / width="/.test(own.match(/<svg[^>]*>/)[0]) ? '' : / width="[\d.]+" height="[\d.]+"/;
+      assert.equal(served.replace(added, ''), own, url + ' is the vendored file, with a size where it had none');
     }
   assert.equal(LOCAL.filter((f) => f.startsWith('pieces/')).length, 0);
 });
@@ -212,10 +215,13 @@ test('the built site serves the boards where BoardThemes.url and .thumb name the
     site = path.join(ROOT, 'out', 'site');
   const LOCAL = JSON.parse(fs.readFileSync(path.join(site, 'sw.js'), 'utf8').match(/^const LOCAL = (\[.*?\]);/m)[1]);
   for (const url of B.THEMES.flatMap((t) => [B.url(t.id), B.thumb(t.id)]).filter(Boolean)) {
-    assert.ok(
-      fs.readFileSync(path.join(site, url)).equals(fs.readFileSync(path.join(ROOT, 'vendor', url))),
-      url + ' is the vendored file',
-    );
+    // the one SVG gets a size, as the pieces do (Firefox 162 and older)
+    const served = fs.readFileSync(path.join(site, url)),
+      own = fs.readFileSync(path.join(ROOT, 'vendor', url));
+    if (url.endsWith('.svg')) {
+      assert.match(served.toString(), /<svg [^>]*width="8" height="8"/);
+      assert.equal(served.toString().replace(' width="8" height="8"', ''), own.toString());
+    } else assert.ok(served.equals(own), url + ' is the vendored file');
   }
   assert.equal(LOCAL.filter((f) => f.startsWith('boards/')).length, 0);
 });

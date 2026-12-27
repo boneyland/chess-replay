@@ -15,6 +15,27 @@
   // saved Very high falls back to High
   const MP4_QUALITIES = ['Very low', 'Low', 'Medium', 'High'];
 
+  // The fixed quantizer (0-255, higher is rougher) a WebM's VP9 is encoded at in Chromium, by quality; null for the
+  // browsers that keep a bitrate (Firefox says it takes a quantizer and ignores it: Mozilla's bug 1871457). A stage is
+  // mostly still, so a bitrate is never used up and only made the WebM 1.5–3 times the MP4. Mediabunny's own numbers
+  // (High is 112) are for camera video: tinted patches start to show there on the page's flat colours. Before version 145
+  // Chromium's scale ended at 63
+  const VP9_QUANTIZERS = { 'Very low': 136, Low: 112, Medium: 88, High: 64 };
+  function vp9Quantizer(quality, userAgent) {
+    const version = +(/Chrome\/(\d+)/.exec(userAgent) || [])[1];
+    if (!version) return null;
+    const q = VP9_QUANTIZERS[quality] || VP9_QUANTIZERS.High;
+    return version < 145 ? Math.round(q / 4) : q;
+  }
+
+  // Mediabunny's level (its bitrate goes by exp(2.5538 × level)) for a quality given as a bitrate. Four times the bitrate for
+  // Chromium's H.264: its encoder starved the camera push and the blunder glow, which change the whole picture on every
+  // frame (at 30 fps the board went to blocks). On a still stage it spends no more than it needs, so other videos are no
+  // larger. Firefox's holds its quality there without
+  const LEVELS = { 'Very low': 0, Low: 0.25, Medium: 0.5, High: 0.75 };
+  const bitrateLevel = (quality, codec, userAgent) =>
+    (LEVELS[quality] ?? LEVELS.High) + (codec === 'avc' && /Chrome\/\d/.test(userAgent) ? Math.log(4) / 2.5538 : 0);
+
   // The settings to export with, from the stored ones (t): a value no longer offered, or not by this browser, gets the
   // default; the stored one is kept for another browser. can: what the browser encodes { video, webm, webp } (no MP4 or
   // WebM without a video encoder, no WebM without VP9, no WebP without WebAssembly SIMD; maybe none: format is then
@@ -102,6 +123,8 @@
     FPS,
     WEBP_QUALITY,
     MP4_QUALITIES,
+    vp9Quantizer,
+    bitrateLevel,
     ALL,
     read,
     widthLabel,

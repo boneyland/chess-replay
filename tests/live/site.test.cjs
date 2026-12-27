@@ -2535,6 +2535,45 @@ for (const name of BROWSERS)
           await fx.ctx.close();
         },
       );
+      // a picture new in a frame that never loads (a stalled connection): the frame waits for it, and Cancel ends the wait
+      await t.test('desktop: Cancel works while a frame waits for a picture', { timeout: 120000 }, async () => {
+        const fx = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = fx.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          const { compositor } = window.ExportDraw,
+            decode = HTMLImageElement.prototype.decode,
+            complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+          let stalled = false;
+          window.ExportDraw.compositor = (...a) => {
+            stalled = true;
+            return compositor(...a);
+          };
+          Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+            ...complete,
+            get() {
+              return !stalled && complete.get.call(this);
+            },
+          });
+          HTMLImageElement.prototype.decode = function () {
+            if (!stalled) return decode.call(this);
+            window.__waiting = true;
+            return new Promise(() => {});
+          };
+        });
+        const dialog = await openShare(p);
+        await p.getByRole('radio', { name: 'WebP' }).click();
+        await p.locator('#tw-clip-to').selectOption({ index: 1 });
+        await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+        await p.waitForFunction(() => window.__waiting, null, { timeout: 60000 });
+        const overlay = p.getByRole('dialog', { name: 'Exporting' });
+        await overlay.getByRole('button', { name: 'Cancel' }).click();
+        await assert.doesNotReject(overlay.waitFor({ state: 'detached', timeout: 5000 }), 'Cancel ends the export');
+        assert.equal(await p.getByRole('alertdialog').count(), 0, 'no failure shown');
+        assert.deepEqual(fx.errors, []);
+        await fx.ctx.close();
+      });
       // the encoders' own loads never answering (a stalled connection): Cancel still ends the export. The WebP's codec is
       // held at its fetch, the video's at the browser's answer about what it can encode
       await t.test('desktop: Cancel works while the encoder library loads', { timeout: 120000 }, async () => {
@@ -8918,6 +8957,7 @@ for (const name of BROWSERS)
               const mdia = kid(trak, 'mdia'),
                 hdlr = kid(mdia, 'hdlr'),
                 stts = kid(mdia, 'minf', 'stbl', 'stts'),
+                stss = kid(mdia, 'minf', 'stbl', 'stss'), // the key frames' numbers; none when every sample is one
                 scale = buf.readUInt32BE(kid(mdia, 'mdhd').at + 20);
               const runs = Array.from({ length: buf.readUInt32BE(stts.at + 12) }, (_, k) => [
                 buf.readUInt32BE(stts.at + 16 + 8 * k),
@@ -8927,6 +8967,11 @@ for (const name of BROWSERS)
                 buf.toString('latin1', hdlr.at + 16, hdlr.at + 20),
                 {
                   runs,
+                  keys:
+                    stss &&
+                    Array.from({ length: buf.readUInt32BE(stss.at + 12) }, (_, k) =>
+                      buf.readUInt32BE(stss.at + 16 + 4 * k),
+                    ),
                   count: runs.reduce((x, [c]) => x + c, 0),
                   total: runs.reduce((x, [c, d]) => x + c * d, 0),
                   longest: Math.max(...runs.map(([, d]) => d)),
@@ -8983,6 +9028,14 @@ for (const name of BROWSERS)
           lasts(cfr, 'constant');
           assert.equal(cfr.vide.count, cfr.N, 'constant frame rate: every frame is in the file');
           assert.equal(cfr.vide.runs.length, 1, 'constant frame rate: every sample is the same length');
+          // a key frame every 5 s (40 frames), counted from 1: at Mediabunny's own 2 s they were most of the file. An encoder
+          // may add one of its own where the picture changes (Firefox's does)
+          const at = (n) => cfr.vide.keys.includes(n);
+          assert.deepEqual(
+            [1, 17, 33, 41].map(at),
+            [true, false, false, true],
+            `key frames at 0 and 5 s: ${cfr.vide.keys}`,
+          );
         }
         await openShare(p); // the export closed the dialog
         await p.getByRole('switch', { name: 'Variable frame rate' }).click();
@@ -9004,6 +9057,16 @@ for (const name of BROWSERS)
       // (Chromium and Firefox on the desktop; WebKit's may not, and then the choice isn't there)
       await t.test('desktop: a WebM export is VP9 with Opus sound', { timeout: 240000 }, async () => {
         const dk = await open(browser, { width: 1440, height: 900 });
+        // how the export asks its video encoder to spend bits
+        await dk.ctx.addInitScript(() => {
+          if (typeof VideoEncoder !== 'function') return;
+          const configure = VideoEncoder.prototype.configure;
+          window.__modes = [];
+          VideoEncoder.prototype.configure = function (c) {
+            window.__modes.push(c.bitrateMode);
+            return configure.call(this, c);
+          };
+        });
         await dk.page.goto(base, { waitUntil: 'load' });
         await loadedOn(dk.page);
         const p = dk.page,
@@ -9037,6 +9100,10 @@ for (const name of BROWSERS)
         assert.ok(head.includes('webm'), 'its DocType is webm');
         assert.ok(head.includes('V_VP9'), 'a VP9 track');
         assert.ok(head.includes('A_OPUS'), 'an Opus track (the move sounds are on by default)');
+        // Chromium keeps to a fixed quantizer; Firefox takes one and ignores it, so it stays on a bitrate
+        const mode = (await p.evaluate(() => window.__modes)).pop();
+        if (name === 'chromium') assert.equal(mode, 'quantizer');
+        if (name === 'firefox') assert.equal(mode, 'variable');
         assert.deepEqual(dk.errors, []);
         await dk.ctx.close();
       });
@@ -9215,6 +9282,37 @@ for (const name of BROWSERS)
           assert.ok(f.psnr > 28, `the frame at ${f.t} s matches html2canvas's (${all})`);
         }
         assert.deepEqual(dk.errors, []);
+        await dk.ctx.close();
+      });
+
+      // a piece just captured is a new picture beside the name, still loading when its frame is drawn: the export waits for
+      // it. It went to html2canvas instead, which in Firefox left a speck, kept for as long as the bar didn't change
+      await t.test('desktop: the export waits for a picture new in a frame', async () => {
+        const dk = await open(browser, { width: 1440, height: 900 });
+        await dk.page.goto(base, { waitUntil: 'load' });
+        await loadedOn(dk.page);
+        await dk.page.addScriptTag({
+          url: 'https://cdn.jsdelivr.net/npm/html2canvas-pro@2.5.0/dist/html2canvas-pro.min.js',
+        });
+        const why = await dk.page.evaluate(async () => {
+          const el = document.querySelector('.stage-frame > div'),
+            W = el.offsetWidth,
+            H = el.offsetHeight,
+            cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+          const stage = window.ExportDraw.compositor(el, { W, H, scale: 1, html2canvas, skip: () => () => false });
+          const img = new Image();
+          img.style.cssText = 'position: absolute; left: 20px; top: 20px; width: 24px; height: 24px';
+          // the first draw captures the whole stage once: the picture is added after it
+          await stage.draw(cv.getContext('2d'));
+          const before = { ...stage.stats.why };
+          img.src = 'pieces/firi/bP.svg?new';
+          el.append(img);
+          await stage.draw(cv.getContext('2d'));
+          stage.done();
+          img.remove();
+          return { before, after: stage.stats.why };
+        });
+        assert.equal(why.after['image not loaded'], why.before['image not loaded'], JSON.stringify(why));
         await dk.ctx.close();
       });
 

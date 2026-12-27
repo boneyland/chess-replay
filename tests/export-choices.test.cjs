@@ -145,3 +145,35 @@ test('the file name says which moves, unless it is the whole game', () => {
   const B = CC.buildGame({ pgn: '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K2R b K - 0 30"]\n\n30... Kd8 31. Kd2 *' });
   assert.equal(E.clipSuffix(B, { from: 0, to: 1 }), '_30b-31w');
 });
+
+const UA = {
+  chromium: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  chromium144: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36',
+  firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:163.0) Gecko/20100101 Firefox/163.0',
+  safari:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+};
+
+test("Chromium's VP9 gets a fixed quantizer, rougher at each lower quality", () => {
+  const q = (ua) => E.MP4_QUALITIES.map((quality) => E.vp9Quantizer(quality, ua));
+  assert.deepEqual(q(UA.chromium), [136, 112, 88, 64], 'Very low to High');
+  assert.deepEqual(q(UA.chromium144), [34, 28, 22, 16], 'before 145 the scale ended at 63');
+  assert.equal(E.vp9Quantizer('Very high', UA.chromium), 64, 'an unknown quality is High');
+});
+
+test('other browsers keep a bitrate: Firefox takes a quantizer and ignores it', () => {
+  assert.equal(E.vp9Quantizer('High', UA.firefox), null);
+  assert.equal(E.vp9Quantizer('High', UA.safari), null);
+});
+
+test("Chromium's H.264 gets four times the bitrate, which its encoder spends only on a busy stretch", () => {
+  const level = (codec, ua) => E.MP4_QUALITIES.map((quality) => E.bitrateLevel(quality, codec, ua));
+  const plain = [0, 0.25, 0.5, 0.75];
+  assert.deepEqual(level('avc', UA.firefox), plain, "Mediabunny's own levels");
+  assert.deepEqual(level('avc', UA.safari), plain);
+  assert.deepEqual(level('vp9', UA.chromium), plain, 'only for H.264');
+  // Mediabunny's bitrate goes by exp(2.5538 × level)
+  for (const [k, l] of level('avc', UA.chromium).entries())
+    assert.ok(Math.abs(Math.exp(2.5538 * (l - plain[k])) - 4) < 0.01, `${E.MP4_QUALITIES[k]}: ${l}`);
+  assert.equal(E.bitrateLevel('Very high', 'avc', UA.firefox), 0.75, 'an unknown quality is High');
+});
