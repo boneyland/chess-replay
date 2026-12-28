@@ -1,0 +1,39 @@
+# Runs the test workflow's jobs again when GitHub never gave them a machine: when its macOS runners are short, a job is
+# cancelled after 15 minutes in the queue ("The job was not acquired by Runner …"), which fails the run and holds Render's
+# deploy though no test ran (50 ios and safari jobs from 2026-11-30 to 2026-12-28). Only when that is all that went wrong:
+# a run with a job that really failed or timed out is left for someone to read. At most three attempts in all.
+# A workflow_run workflow runs as it stands on main, whatever the branch tested; it checks out nothing
+name: rerun-no-runner
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+jobs:
+  rerun:
+    # a run cancelled by a newer push, or by hand, concludes `cancelled`, not `failure`
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - run: |
+          set -euo pipefail
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+          [ -n "$jobs" ] || { echo "No job to run again"; exit 0; }
+          for id in $jobs; do
+            notes=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
+            if ! grep -q 'not acquired by Runner' <<<"$notes"; then
+              echo "Job $id had a runner: left as it is"
+              exit 0
+            fi
+          done
+          gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          echo "Running again:" $jobs
