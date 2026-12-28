@@ -42,6 +42,7 @@ const BROWSERS = (process.env.LIVE_BROWSERS || 'chromium,firefox').split(',').ma
 // LIVE_ONLY: a regular expression; only the subtests whose names match it run (node's name patterns can't reach them)
 const ONLY = process.env.LIVE_ONLY ? new RegExp(process.env.LIVE_ONLY) : null,
   SKIP = process.env.LIVE_SKIP ? new RegExp(process.env.LIVE_SKIP) : null;
+const SUBTEST_MS = 5 * 60 * 1000;
 const PAGE = 'chess-game-video.html';
 const SF = 'stockfish-19-lite-single';
 const PROXY_CA = !!process.env.CCR_AGENT_PROXY_ENABLED;
@@ -434,15 +435,14 @@ for (const name of BROWSERS)
       const phone = (other) =>
         name === 'firefox' ? other : { isMobile: true, hasTouch: true, ...(name === 'webkit' ? IPHONE : {}) };
       // one browser at a time, closed before the next starts
-      if (ONLY || SKIP) {
-        const sub = t.test.bind(t);
-        t.test = (n, ...rest) =>
-          ONLY && !ONLY.test(n)
-            ? sub(n, { skip: 'LIVE_ONLY' }, rest[rest.length - 1])
-            : SKIP && SKIP.test(n)
-              ? sub(n, { skip: 'LIVE_SKIP' }, rest[rest.length - 1])
-              : sub(n, ...rest);
-      }
+      // every subtest has a time limit: a page that freezes leaves an evaluate() waiting for ever, and one took the whole
+      // job's 45 minutes without a word on which test it was (WebKit, 2026-12-28)
+      const sub = t.test.bind(t);
+      t.test = (n, ...rest) => {
+        const fn = rest.pop(),
+          skip = ONLY && !ONLY.test(n) ? 'LIVE_ONLY' : SKIP && SKIP.test(n) ? 'LIVE_SKIP' : null;
+        return sub(n, skip ? { skip } : { timeout: SUBTEST_MS, ...rest[0] }, fn);
+      };
       const browser = await LAUNCH[name]();
       t.after(() => browser.close());
       const shared = await open(browser, { width: 1440, height: 900 }),

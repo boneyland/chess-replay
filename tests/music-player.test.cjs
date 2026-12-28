@@ -18,13 +18,17 @@ class FakeAudio {
   addEventListener(t, f) {
     (this.on[t] = this.on[t] || []).push(f);
   }
+  removeEventListener(t, f) {
+    this.on[t] = (this.on[t] || []).filter((g) => g !== f);
+  }
   fire(t) {
     if (t === 'error') this.error = { code: 4 };
-    for (const f of this.on[t] || []) f();
+    for (const f of [...(this.on[t] || [])]) f();
   }
   set src(v) {
     this.attrs.src = v;
     this.error = null;
+    if (!this.slow) queueMicrotask(() => this.fire('loadedmetadata'));
   }
   getAttribute(k) {
     return this.attrs[k] == null ? null : this.attrs[k];
@@ -223,6 +227,89 @@ test('a track whose source fails once (WebKit on Linux, a Blob URL just given) p
   assert.equal(P.sounding().blob, true, 'the same Blob URL');
   assert.deepEqual(starts, [], 'nothing else loaded');
   off();
+});
+
+// slow: the element says nothing about the source it was given until the test fires loadedmetadata or error
+async function opening() {
+  P.set({ on: true, volume: 40, ids: [A, B, C], current: A });
+  await settle();
+  const a = FakeAudio.last;
+  a.slow = true;
+  pending[nameOf(A)]();
+  await settle();
+  assert.equal(P.state().playing, A);
+  return a;
+}
+for (const said of ['loadedmetadata', 'error'])
+  test(`a source still opening isn’t taken away until its ${said} (WebKit on Linux freezes)`, async () => {
+    const a = await opening(),
+      src = a.getAttribute('src');
+    starts.length = 0;
+    P.next();
+    P.next();
+    await settle();
+    assert.equal(a.getAttribute('src'), src, 'still there');
+    assert.equal(a.paused, true, 'silent meanwhile');
+    winFire('blur');
+    winFire('focus');
+    assert.equal(a.paused, true, 'coming back to the page doesn’t start the old track');
+    a.fire(said);
+    if (said === 'error') {
+      await settle();
+      assert.equal(a.getAttribute('src'), src, 'a failed one stays a moment more: its streams may still be announced');
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    await settle();
+    assert.equal(a.getAttribute('src'), null, 'let go');
+    assert.deepEqual(starts, [nameOf(C)], 'only the last choice loads');
+    a.slow = false;
+    pending[nameOf(C)]();
+    await settle();
+    assert.equal(P.state().playing, C);
+    assert.equal(a.paused, false);
+    off();
+  });
+
+test('a source that fails as it opens is set again a moment later, not inside its error event', async () => {
+  const a = await opening();
+  let sets = 0;
+  const src = a.getAttribute('src'),
+    set = Object.getOwnPropertyDescriptor(FakeAudio.prototype, 'src').set;
+  Object.defineProperty(a, 'src', {
+    configurable: true,
+    set(v) {
+      sets++;
+      set.call(a, v);
+    },
+  });
+  starts.length = 0;
+  a.fire('error');
+  a.fire('error');
+  await settle();
+  assert.equal(sets, 0, 'not yet');
+  a.slow = false;
+  await new Promise((r) => setTimeout(r, 300));
+  await settle();
+  delete a.src;
+  assert.equal(sets, 1, 'once');
+  assert.equal(a.getAttribute('src'), src);
+  assert.equal(P.state().playing, A, 'not skipped');
+  assert.deepEqual(starts, []);
+  assert.equal(a.paused, false);
+  off();
+});
+
+test('music turned off while a source opens: silent at once, let go when it has opened', async () => {
+  const a = await opening();
+  off();
+  assert.equal(a.paused, true);
+  assert.equal(P.state().playing, null);
+  await settle();
+  assert.notEqual(a.getAttribute('src'), null, 'still there');
+  a.fire('loadedmetadata');
+  await settle();
+  assert.equal(a.getAttribute('src'), null);
+  a.slow = false;
 });
 
 test('after every track has failed, a volume change starts no download', async () => {
