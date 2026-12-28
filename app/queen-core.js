@@ -219,6 +219,16 @@
     if (!j || j.format !== QUEEN_FILE || !j.answers || typeof j.answers !== 'object') return null;
     return readQueenCache(j.answers);
   }
+  // a picked file's answers, { answers, err }: answers null, and err what to say, when they can't be read
+  function openQueenFile(text, name) {
+    const answers = readQueenFile(text);
+    return {
+      answers,
+      err: answers
+        ? ''
+        : `The Queen answers in ${name} can’t be read: the file is damaged. Save it again from Ask Queen.`,
+    };
+  }
   // the answers in a cache or file object, keyed by the moves played to reach each position; the rest are dropped
   function readQueenCache(c) {
     const out = {};
@@ -250,6 +260,7 @@
     queenKey,
     queenFile,
     readQueenFile,
+    openQueenFile,
     readQueenCache,
   };
 })();

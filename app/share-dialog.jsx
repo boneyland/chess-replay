@@ -50,12 +50,13 @@ function CopyButton({ label, text, onFail }) {
 // The video export's settings, read from the stored ones (a value no longer offered gets the default), the stretch of
 // the game to export (clip: plies from -1, the title card, to N, after the end card), and run() to export it: the
 // picture board drawn through the sliders first, as an export paints that picture rather than the page's CSS filter.
-// M: the game (a new one starts the clip over); MV, TM: the game as the video shows it and its timing; frameW the page's width, for the WebP widths; stem the files' name
+// gameKey: the game's number (a new one starts the clip over; an analysis landing on the same game doesn't); MV, TM: the
+// game as the video shows it and its timing; frameW the page's width, for the WebP widths; stem the files' name
 // held.current: { MV, TM } as the last export started, which the stage shows while the export runs
 function useExportSettings({
   t,
   setTweak,
-  M,
+  gameKey,
   MV,
   TM,
   frameW,
@@ -114,7 +115,7 @@ function useExportSettings({
   const [clip, setClip] = React.useState(EC.ALL);
   React.useEffect(() => {
     setClip(window.ExportChoices.ALL);
-  }, [M]);
+  }, [gameKey]);
   const stretch = EC.clip(clip, MV.plies.length),
     { from: clipFrom, to: clipTo } = stretch;
   const clipOpts = React.useMemo(

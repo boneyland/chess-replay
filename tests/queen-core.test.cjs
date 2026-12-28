@@ -174,6 +174,17 @@ test('readQueenFile rejects other files and drops entries that are not answers',
   assert.deepEqual(Object.keys(back), ['e2e4']);
 });
 
+test('a Queen answers file that can’t be read says so by name', () => {
+  const good = JSON.stringify({ format: 'queen-answers', version: 1, answers: { e2e4: { prose: 'ok' } } });
+  assert.deepEqual(Object.keys(Q.openQueenFile(good, 'a_queen.json').answers), ['e2e4']);
+  assert.equal(Q.openQueenFile(good, 'a_queen.json').err, '');
+  for (const answers of [undefined, null, 'x'])
+    assert.deepEqual(Q.openQueenFile(JSON.stringify({ format: 'queen-answers', answers }), 'a_queen.json'), {
+      answers: null,
+      err: 'The Queen answers in a_queen.json can’t be read: the file is damaged. Save it again from Ask Queen.',
+    });
+});
+
 // A saved answer is drawn on every visit, so a field of the wrong type must never reach the page
 test('answers from a file or the cache keep only fields of the expected type', () => {
   const bad = {
