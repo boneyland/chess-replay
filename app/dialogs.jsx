@@ -6,7 +6,8 @@
 // overlay shows over the dialog), one that opens Position from image, and a paste box that tells a PGN from a FEN or a
 // Lichess link (ImportCore). A link is fetched here (LichessCore.fetchGame; Cancel or Esc stops it): a game opens, a
 // broadcast round or study lists its games in the box's place. Ctrl+Enter (or Open) opens the text; what can't be
-// opened gets a message under the box and changes nothing. auto: fetch text (a link) at once, as the explorer asks
+// opened gets a message under the box and changes nothing. onImage(text): Position from image, given the box's text to come
+// back with. auto: fetch text (a link) at once, as the explorer asks
 function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onClose }) {
   const [text, setText] = React.useState(text0 || ''),
     [msg, setMsg] = React.useState('');
@@ -150,7 +151,7 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
               <small>with this page’s analysis or notes files too, if you have them</small>
             </button>
             {onImage && (
-              <button type="button" className="vision-tile" onClick={onImage}>
+              <button type="button" className="vision-tile" onClick={() => onImage(text)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
                   <path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5" />

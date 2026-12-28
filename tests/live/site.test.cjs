@@ -1496,6 +1496,80 @@ for (const name of BROWSERS)
         },
       );
 
+      await t.test('desktop: a damaged Queen answers file says so, alone or with a PGN', async () => {
+        const q = await open(browser, { width: 1440, height: 900 });
+        const p = q.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const bad = {
+          name: 'bad_queen.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from('{"format":"queen-answers","version":1}'),
+        };
+        const alert = p
+          .locator('.dock-status[role=alert]')
+          .filter({ hasText: 'The Queen answers in bad_queen.json can’t be read' });
+        await p.setInputFiles('#game-files', bad);
+        await assert.doesNotReject(alert.waitFor({ timeout: 5000 }));
+        await p.screenshot({ path: path.join(OUT, host + '-queen-file-damaged.png') });
+        const game = (white) => ({
+          name: 'g.pgn',
+          mimeType: 'text/plain',
+          buffer: Buffer.from(`[White "${white} Tester"]\n\n1. e4 e5 *\n`),
+        });
+        await p.setInputFiles('#game-files', game('Iota'));
+        await p.waitForFunction(() => /Iota Tester/.test(document.body.innerText), null, { timeout: 5000 });
+        await assert.doesNotReject(alert.waitFor({ state: 'detached', timeout: 5000 }), 'a good load clears it');
+        await p.setInputFiles('#game-files', [game('Kappa'), bad]);
+        await p.waitForFunction(() => /Kappa Tester/.test(document.body.innerText), null, { timeout: 5000 });
+        await assert.doesNotReject(alert.waitFor({ timeout: 5000 }), 'the game loads, and the message shows');
+        assert.deepEqual(q.errors, []);
+        await q.ctx.close();
+      });
+
+      // the stretch goes with the game: an analysis landing on it keeps the choice, another game starts it over
+      await t.test('desktop: the export’s stretch outlives an analysis, not the game', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const fix = (n) => ({
+          name: n,
+          mimeType: 'text/plain',
+          buffer: fs.readFileSync(path.join(__dirname, '..', 'fixtures', n)),
+        });
+        const from = p.locator('#tw-clip-from'),
+          to = p.locator('#tw-clip-to');
+        const picked = async () => [
+          await from.evaluate((s) => s.selectedIndex),
+          await to.evaluate((s) => s.options.length - 1 - s.selectedIndex),
+        ];
+        await p.setInputFiles('#game-files', fix('lines.pgn'));
+        await p.waitForFunction(() => /Bb5/.test(document.body.innerText), null, { timeout: 10000 });
+        await openShare(p);
+        await from.selectOption({ index: 2 });
+        const last = await to.evaluate((s) => s.options.length - 2);
+        await to.selectOption({ index: last });
+        assert.deepEqual(await picked(), [2, 1]);
+        await p.setInputFiles('#game-files', fix('lines_analysis.json'));
+        // the analysis shows as the eval bar's number (the PGN has no evals)
+        await p.waitForFunction(
+          () => /[+\u2212-]\d+\.\d\d/.test(document.querySelector('.stage-frame').innerText),
+          null,
+          { timeout: 10000 },
+        );
+        assert.deepEqual(await picked(), [2, 1], 'kept as the analysis lands');
+        await p.setInputFiles('#game-files', {
+          name: 'other.pgn',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('[White "Lambda Tester"]\n\n1. d4 d5 2. c4 e6 *\n'),
+        });
+        await p.waitForFunction(() => /Lambda Tester/.test(document.body.innerText), null, { timeout: 5000 });
+        assert.deepEqual(await picked(), [0, 0], 'the whole of the next game');
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
+
       await t.test('desktop: Esc closes the Queen panel', async () => {
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
         await page.getByRole('button', { name: 'Ask Queen' }).click();
@@ -5861,6 +5935,7 @@ for (const name of BROWSERS)
           await vd.waitFor({ timeout: 5000 });
           await vd.getByRole('button', { name: 'Cancel', exact: true }).first().click();
           await assert.doesNotReject(dialog.waitFor({ timeout: 5000 }));
+          assert.equal(await field.inputValue(), '8/8/8/8/8/8/8/R3K3 w - - 0 1', 'the text kept');
         }
         await p.keyboard.press('Escape');
         assert.deepEqual(pp.errors, []);

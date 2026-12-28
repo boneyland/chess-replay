@@ -627,9 +627,9 @@ function GameApp() {
   };
   // Import game's tiles and paste box (guard asked before the dialog opened): the picker's files close the dialog as they load
   const chooseFiles = () => inputRef.current.click();
-  const importImage = () => {
+  const importImage = (text) => {
     setImportOpen(false);
-    setVision({ play: null, again: null, back: true });
+    setVision({ play: null, again: null, back: text });
   };
   // a pasted PGN is a loaded game, as a picked file; the dialog has checked it is standard chess or Chess960 and builds
   // (ImportCore.pgn, a fetched one too), so closing it first loses nothing. link: the Lichess link it was fetched from
@@ -763,9 +763,10 @@ function GameApp() {
     // the files as they are now, after the reads: an analysis or a load may have been committed meanwhile
     const cur = store.get().files;
     // Queen answers join the cache once the files with them are loaded, so their note counts against the game shown
-    let answers = null;
+    let answers = null,
+      badAnswers = '';
     if (batch.queen) {
-      answers = window.QueenCore.readQueenFile(batch.queen);
+      ({ answers, err: badAnswers } = window.QueenCore.openQueenFile(batch.queen, batch.queenName));
       delete batch.queen;
       delete batch.queenName;
       if (answers) {
@@ -775,6 +776,7 @@ function GameApp() {
       }
       if (!batch.pgn && !batch.analysis && !batch.notes) {
         if (answers) Q.merge(answers);
+        else setErr(badAnswers);
         return;
       }
     }
@@ -785,6 +787,8 @@ function GameApp() {
       return;
     }
     const ok = commit(next);
+    // said once the rest of the batch has loaded, unless that has something to say itself
+    if (badAnswers) setErr((e) => e || badAnswers);
     if (answers) {
       let game;
       if (ok && batch.pgn)
@@ -918,7 +922,7 @@ function GameApp() {
   const X = useExportSettings({
       t,
       setTweak,
-      M,
+      gameKey,
       MV,
       TM,
       frameW,

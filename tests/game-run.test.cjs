@@ -215,6 +215,14 @@ test('a run searches every position and commits its analysis over the files as t
   assert.equal(w.storage.has(PARTIAL), false, 'nothing left to resume');
 });
 
+test('a run’s analysis file is named as the game’s other files are, letters of any script kept', async () => {
+  const pgn = '[White "Непомнящий, Ян"]\n[Black "Карлсен, Магнус"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 *\n';
+  const w = open({ files: { pgn, pgnName: 'a.pgn', gameIndex: 0 } });
+  await w.start();
+  await w.answer(5);
+  assert.equal(w.commits[0].analysisName, 'Непомнящий_Карлсен_analysis.json');
+});
+
 test('one run at a time: Start during a run does nothing, also while the engine starts', async () => {
   const w = open();
   let up;

@@ -755,7 +755,8 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
   // goes back to it), image the picture it was read from ({ url, unsure, bitmap, box }, or null)
   const [editing, setEditing] = React.useState(null);
   // Position from image's dialog while it is open: { play, again, back }, play the Play dialog's choices it came from (or null),
-  // again the picture, box, greyscale copy and found squares for Back to crop (or null), back true when Import game opened it
+  // again the picture, box, greyscale copy and found squares for Back to crop (or null), back the paste box's text when Import
+  // game opened it, for Cancel to restore
   const [vision, setVision] = React.useState(null);
   // the editor opens on the position on the board (empty when there is none); a game in progress is paused for it (and
   // kept, when it has moves, by guard's Leave). play: the Play dialog's { mode, tc, you } when its Set-up position opened
@@ -849,7 +850,7 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
     const v = vision;
     setVision(null);
     if (v && v.again) focusBack.current = '.edit-back-to-crop'; // Back to crop › Cancel: back on the button that opened it
-    if (v && v.back) openImport('');
+    if (v && v.back != null) openImport(v.back);
     if (v && !v.again && v.play) reopenPlay(v.play.mode, { from: 'image', tc: v.play.tc, you: v.play.you });
   };
   const editDone = () => {

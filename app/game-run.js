@@ -286,7 +286,7 @@
           pace = A.paceFactor(S, timed.sec / timed.n);
           writePace(S.name, S.threads, pace);
         }
-        const name = (M.white.short + '_' + M.black.short).replace(/[^\w-]+/g, '_') + '_analysis.json';
+        const name = window.ChessCore.fileStem(M) + '_analysis.json';
         st = { ...IDLE, note: st.note };
         own = json;
         show();

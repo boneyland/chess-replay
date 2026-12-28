@@ -13,6 +13,7 @@
     KEPT = [GAMES, GAMES_UNREADABLE, 'chess-video.hf-auth.v1', 'chess-video.lichess-auth.v1'];
   // a picked or dropped file is read whole into the page, so a huge one (a dropped video, a PGN database) is refused first
   const MAX_FILE_BYTES = 50e6;
+  const BEHIND = 'Back to the loaded game works only until you reload: the browser’s storage is full.';
   const build = (files) => window.ChessCore.buildGame(files);
 
   // storage: localStorage's getItem, setItem and removeItem, any of which may throw; now(): a time in ms; sample: the
@@ -74,11 +75,16 @@
       ? { files: first, board: window.BoardCore.restore(first.board, now()), M: build(sample) }
       : { files: first, board: null, M: build(first) };
 
+    // The sample as it comes: neither stored nor kept behind a board. With its analysis replaced (a run, Remove analysis)
+    // or its PGN's own evals shown it is kept as any game is
+    const plainSample = (files) => files.sample && !files.evalSource && files.analysis === sample.analysis;
+
     // Files shown and stored: { shown, err }. shown is false when they aren't a game (err says why, and nothing
     // changes). Shown but not stored, err says so, and nothing is stored in their place, so a reload doesn't bring back
     // what was there before. board: the restored board, when the caller has it.
     // The loaded game left for a board is kept in the board's place (lastGame: { files, at }, at its playhead) for Back
-    // to the loaded game; the board's own commits carry it, loading or replacing a game drops it
+    // to the loaded game; the board's own commits carry it, loading or replacing a game drops it. Where the two don't fit
+    // in storage together the board is stored alone, and err says the game is kept only until a reload
     function put(next, at, board) {
       let M = held.M;
       if (!next.board)
@@ -95,25 +101,21 @@
           ? lastGame
           : 'fromLastGame' in cur
             ? fromLastGame
-            : cur.sample
+            : plainSample(cur)
               ? null
               : { files: game, at: at || 0 };
         if (last) withLast = { ...next, lastGame: last };
       }
-      const show = (files) => {
-        held = { files, board, M };
-      };
-      show(withLast);
+      held = { files: withLast, board, M };
       try {
-        // the sample as it comes needs no storing; once its analysis is replaced (a run, Remove analysis) the change is kept
-        if (next.sample && !next.evalSource && next.analysis === sample.analysis) storage.removeItem(FILES);
+        if (plainSample(next)) storage.removeItem(FILES);
         else
           try {
             storage.setItem(FILES, JSON.stringify(withLast));
           } catch (e) {
-            if (withLast === next) throw e;
-            show(next);
-            storage.setItem(FILES, JSON.stringify(next));
+            if (!withLast.lastGame) throw e;
+            storage.setItem(FILES, JSON.stringify({ ...withLast, lastGame: undefined }));
+            return { shown: true, err: BEHIND };
           }
       } catch (e) {
         try {
@@ -165,8 +167,8 @@
         r = put({ board: window.BoardCore.save(b) }, at, b);
       if (!b.game || back || (prev && prev.game === b.game && prev.steps === b.steps)) return r;
       const kept = changeGames((list) => window.GamesCore.keep(list, b, now()));
-      // a board that couldn't be stored has said so already
-      return kept || r.err
+      // a board that couldn't be stored has said so already; the game on it matters more than the loaded one behind it
+      return kept || (r.err && r.err !== BEHIND)
         ? r
         : { ...r, err: 'This game couldn’t be kept in My games: the browser’s storage is full.' };
     }
