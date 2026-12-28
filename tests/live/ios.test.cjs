@@ -10,6 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('child_process');
+const { once } = require('events');
 const fs = require('fs'),
   path = require('path'),
   http = require('http');
@@ -43,12 +44,16 @@ function pickDevice() {
   return { ...dev, runtime: ios[0].split('SimRuntime.')[1] };
 }
 
+// whether safaridriver answers at all, whatever its status says
 const wdUp = () =>
   new Promise((ok) =>
     http
-      .get(`http://127.0.0.1:${WD_PORT}/status`, (r) => {
+      .get(`http://127.0.0.1:${WD_PORT}/status`, { timeout: 5000 }, (r) => {
         r.resume();
-        ok(r.statusCode === 200);
+        ok(true);
+      })
+      .on('timeout', function () {
+        this.destroy(); // an error follows
       })
       .on('error', () => ok(false)),
   );
@@ -101,12 +106,18 @@ try {
   if (dev.state !== 'Booted') execFileSync('xcrun', ['simctl', 'boot', dev.udid]);
   execFileSync('xcrun', ['simctl', 'bootstatus', dev.udid, '-b'], { stdio: 'ignore', timeout: 300000 });
   undo.push(() => execFileSync('xcrun', ['simctl', 'shutdown', dev.udid]));
-  const wd = spawn('safaridriver', ['-p', String(WD_PORT)], { stdio: 'inherit' });
+  let wd;
+  const startDriver = async () => {
+    wd = spawn('safaridriver', ['-p', String(WD_PORT)], { stdio: 'inherit' });
+    for (let i = 0; i < 50 && !(await wdUp()); i++) await new Promise((r) => setTimeout(r, 200));
+  };
   undo.push(() => wd.kill());
-  for (let i = 0; i < 50 && !(await wdUp()); i++) await new Promise((r) => setTimeout(r, 200));
+  await startDriver();
   const { remote } = await import('webdriverio');
   // safaridriver gives up after ~30 s "finding or launching a compatible remote Safari", often on a freshly booted
-  // Simulator (2 of the first 3 runs, once twice in a row): each try first has Safari show a page, then waits for it
+  // Simulator (2 of the first 3 runs, once twice in a row): each try first has Safari show a page, then waits for it.
+  // On a slow runner safaridriver itself can be gone after a failed try ("Booting Simulator.app" timed out, main after
+  // PR 313, 2026-12-27), and every later try was refused: one that no longer answers is started again
   let browser;
   for (let i = 1; !browser; i++) {
     try {
@@ -139,6 +150,18 @@ try {
       try {
         execFileSync('xcrun', ['simctl', 'terminate', dev.udid, 'com.apple.mobilesafari'], { stdio: 'ignore' });
       } catch (x) {}
+      if (!(await wdUp())) {
+        t.diagnostic(
+          `safaridriver no longer answers (exit ${wd.exitCode ?? wd.signalCode ?? 'none'}), starting it again`,
+        );
+        // one that hangs still holds the port: the new one waits until it has ended
+        if (wd.exitCode === null && wd.signalCode === null) {
+          const ended = once(wd, 'exit');
+          wd.kill('SIGKILL');
+          await ended;
+        }
+        await startDriver();
+      }
     }
   }
   undo.push(() => browser.deleteSession());
