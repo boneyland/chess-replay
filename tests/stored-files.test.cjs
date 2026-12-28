@@ -181,6 +181,16 @@ test('the sample is not kept behind a board', () => {
   s.commitBoard(B.fromFen(), { at: 4 });
   assert.equal(s.get().files.lastGame, undefined);
 });
+test("the sample with its analysis changed, or its PGN's own evals shown, is kept behind a board like any loaded game", () => {
+  const mine = JSON.stringify(analysis(['d4', 'd2d4'], ['d5', 'd7d5']));
+  for (const change of [{ analysis: mine }, { evalSource: 'pgn' }]) {
+    const o = fresh();
+    const changed = { ...SAMPLE, ...change };
+    o.s.commit(changed, 0);
+    o.s.commitBoard(B.fromFen(), { at: 4 });
+    assert.deepEqual(o.make().get().files.lastGame, { files: changed, at: 4 });
+  }
+});
 test("a board's moves replayed as a game hand back the game kept before them, not themselves", () => {
   const { s } = fresh();
   const last = { files: LOADED, at: 2 };
@@ -197,14 +207,32 @@ test('the kept game does not carry the board it came from', () => {
   s.commitBoard(B.fromFen(), { at: 1 });
   assert.deepEqual(s.get().files.lastGame, { files: LOADED, at: 1 });
 });
-test('a board too large to store with the game behind it is stored without it', () => {
+test('a board too large to store with the game behind it is stored alone, the game kept until a reload and said so', () => {
   const o = fresh();
   o.s.commit(LOADED, 0);
   o.storage.full = (k, v) => k === FILES && v.includes('lastGame');
-  assert.deepEqual(o.s.commitBoard(B.fromFen(), { at: 1 }), { shown: true, err: '' });
-  assert.equal(o.s.get().files.lastGame, undefined);
+  const err = 'Back to the loaded game works only until you reload: the browser’s storage is full.';
+  assert.deepEqual(o.s.commitBoard(B.fromFen(), { at: 1 }), { shown: true, err });
+  assert.deepEqual(o.s.get().files.lastGame, { files: LOADED, at: 1 });
   assert.ok(o.storage.json(FILES).board);
+  assert.equal(o.storage.json(FILES).lastGame, undefined);
   assert.ok(o.s.get().board);
+  // still so on the next move, unless the game played on it can't be kept either, which says that instead
+  const g = play(P.start(B.fromFen(), '10+0'), ['e2e4'], o.t.now);
+  assert.equal(o.s.commitBoard(g).err, err);
+  o.storage.full = (k, v) => k === GAMES || v.includes('lastGame');
+  assert.match(o.s.commitBoard(play(g, ['e7e5'], o.t.now)).err, /couldn’t be kept in My games/);
+  // once there is room, the game is stored again behind the board
+  o.storage.full = () => false;
+  assert.equal(o.s.commitBoard(B.fromFen()).err, '');
+  assert.deepEqual(o.make().get().files.lastGame, { files: LOADED, at: 1 });
+});
+test('a board that cannot be stored at all still has its loaded game to go back to', () => {
+  const o = fresh();
+  o.s.commit(LOADED, 0);
+  o.storage.full = () => true;
+  assert.match(o.s.commitBoard(B.fromFen(), { at: 1 }).err, /^The board couldn’t be remembered after reload/);
+  assert.deepEqual(o.s.get().files.lastGame, { files: LOADED, at: 1 });
 });
 test('a board that cannot be stored at all is shown, says so, and leaves no older one to come back', () => {
   const o = fresh();
