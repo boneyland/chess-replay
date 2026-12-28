@@ -70,10 +70,10 @@ The sample game (`src/sample-game.js`, shown when nothing is stored) is the "dem
 
 ### Phase 3 — Load and screenshot
 
-Write a driver script in the scratchpad, never in the repo. Follow the `verify` and `browser-tests` skills for the launch details: run `node build.cjs`, serve `out/site` with `tests/live/serve.cjs`, disable the sandbox, use the ungoogled-chromium flatpak and Firefox Developer Edition, and use real `page.mouse` input. For each fixture:
+Write a driver script in the scratchpad, never in the repo. Follow the `verify` and `browser-tests` skills for the launch details: run `node build.cjs`, serve `out/site` with `tests/live/serve.cjs`, disable the sandbox, use the installed Google Chrome and Firefox Developer Edition, and use real `page.mouse` input. For each fixture:
 
 1. Open the page in a fresh context (cleared storage, so no earlier game or setting carries over).
-2. Load the fixture with `page.setInputFiles('#game-files', { name, mimeType: 'text/plain', buffer })`. Pass a buffer, not a path: the flatpak Chromium reads a repo path as an empty file. Wait until the Moves panel shows the fixture's first move.
+2. Load the fixture with `page.setInputFiles('#game-files', { name, mimeType: 'text/plain', buffer })`. Wait until the Moves panel shows the fixture's first move.
 3. Step to the positions that matter: the start, a move with a long comment, the deepest variation, the last move.
 4. Screenshot at:
    - **1440×900** (desktop, two columns), and a short two-column window (e.g. 1280×600, where Game info is hidden and the Transport bar docks);

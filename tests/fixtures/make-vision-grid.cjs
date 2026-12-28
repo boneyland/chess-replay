@@ -116,7 +116,7 @@ async function pgmOf(p, png) {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = await pw.chromium.launch({ executablePath: '/var/lib/flatpak/exports/bin/io.github.ungoogled_software.ungoogled_chromium' });
+  const browser = await pw.chromium.launch({ executablePath: '/usr/bin/google-chrome' });
   const p = await browser.newPage({ viewport: { width: 1700, height: 2300 }, deviceScaleFactor: 1 });
   const cases = {};
   // the existing fixtures: Lichess's export fills the picture; the diagram's grid measured from the file

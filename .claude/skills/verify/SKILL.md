@@ -19,12 +19,12 @@ as evidence; read `tests/live/site.test.cjs` only to learn flows and helpers.
 ### On the user's laptop
 
 - Playwright via `NODE_PATH=$(dirname ~/.npm/_npx/*/node_modules/playwright)`, run with the sandbox disabled. Chromium is the
-  ungoogled-chromium flatpak, Firefox the Developer Edition (`channel: 'moz-firefox'`)
+  installed Google Chrome (`/usr/bin/google-chrome`), Firefox the Developer Edition (`channel: 'moz-firefox'`)
 - Wrap each run in a watchdog (poll `MemAvailable`, SIGKILL the process group under ~2200 MB): the machine freezes otherwise
 
 ### On a Claude Code cloud machine (`CCR_AGENT_PROXY_ENABLED` is set)
 
-- No flatpak or Developer Edition: Playwright's own Chromium, and its own Firefox (`FIREFOX_PATH=playwright` in the live
+- No Google Chrome or Developer Edition: Playwright's own Chromium, and its own Firefox (`FIREFOX_PATH=playwright` in the live
   tests' terms); install them with `npx playwright install chromium firefox` if they're missing
 - Firefox's contexts need `ignoreHTTPSErrors: true` (Playwright's Firefox doesn't trust the proxy's CA); Chromium's don't
 - Where cdnjs is blocked the page never renders: serve React from npm packages with a route, as `LIVE_CDN_DIR` does in `open()`

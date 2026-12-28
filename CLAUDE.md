@@ -40,5 +40,4 @@ Browser player for annotated chess games, at https://chess-replay.onrender.com/.
 - Chess960: no mode switch; a position is 960 when `pos.rooks` is set. See `docs/spec/chess960.md`
 - Ask Queen calls the HF Space boneyland/queen-pawn-8 (`analyse_position`, answer parsed by `pyParse`). ZeroGPU quota is small (~20–33 s per position): never suggest whole-game runs without the cost
 - Lichess explorer (`app/explorer.jsx`): ask without a token and send it only after a 401 (the CORS preflight rejects `Authorization`). Its OAuth `state` starts `lichess.` so the HF handler skips it. The live test replaces the page's `fetch` for that host rather than routing (WebKit/Firefox limits)
-- Live tests pass upload fixtures as `{ name, mimeType, buffer }`: the flatpak Chromium reads a repo path as empty
 - Render's deploy build runs no tests (they cost its build minutes); CI does, and a failing check holds the deploy. A flaky check holds it too: re-run that job and Render deploys once every check passes

@@ -21,9 +21,7 @@ const W = 1440,
   FPS = 30;
 const PACE = 0.8; // every hold and pointer glide is this fraction of its written length
 const WORK = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'demo-'));
-const CHROMIUM =
-  process.env.CHROMIUM_PATH ||
-  ['/var/lib/flatpak/exports/bin/io.github.ungoogled_software.ungoogled_chromium'].find((f) => fs.existsSync(f));
+const CHROMIUM = process.env.CHROMIUM_PATH || ['/usr/bin/google-chrome'].find((f) => fs.existsSync(f));
 
 // a browser left running past a low-memory floor takes the machine down with it: kill everything first
 const watchdog = setInterval(() => {

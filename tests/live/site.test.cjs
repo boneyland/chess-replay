@@ -6,8 +6,8 @@
 // LIVE_BROWSERS: any of chromium, firefox (the two are the default) and webkit, run one after the other. WebKit is
 // Playwright's own build (`npx playwright install --with-deps webkit`), the engine of iPhone Safari: its phone tests
 // get the iPhone 13's user agent, pixel ratio and touch.
-// CHROMIUM_PATH / CHROMIUM_CHANNEL pick the Chromium (default: the ungoogled-chromium flatpak where it is installed,
-// else Playwright's own); FIREFOX_PATH the Firefox (default: Firefox Developer Edition, else /usr/bin/firefox),
+// CHROMIUM_PATH / CHROMIUM_CHANNEL pick the Chromium (default: Google Chrome where it is installed, else
+// Playwright's own); FIREFOX_PATH the Firefox (default: Firefox Developer Edition, else /usr/bin/firefox),
 // driven over WebDriver BiDi, so any stock Firefox works without a Playwright build of it; FIREFOX_PATH=playwright
 // runs Playwright's own Firefox build instead (machines with no stock Firefox).
 // LIVE_CDN_DIR: for sandboxes that block cdnjs, a folder holding the react and react-dom 18.3.1 npm packages
@@ -52,8 +52,7 @@ const LAUNCH = {
     pw.chromium.launch({
       channel: process.env.CHROMIUM_CHANNEL,
       executablePath:
-        process.env.CHROMIUM_PATH ||
-        firstFile('/var/lib/flatpak/exports/bin/io.github.ungoogled_software.ungoogled_chromium'),
+        process.env.CHROMIUM_PATH || (process.env.CHROMIUM_CHANNEL ? undefined : firstFile('/usr/bin/google-chrome')),
     }),
   // overlay scrollbars, as a desktop Firefox with "Always show scrollbars" off draws them: Playwright's fresh profile
   // otherwise takes 12 px for classic ones, which narrows the layout and shows in every screenshot
@@ -5194,7 +5193,6 @@ for (const name of BROWSERS)
             mimeType,
             buffer: fs.readFileSync(path.join(__dirname, '..', 'fixtures', name)),
           });
-          // the flatpak Chromium hands the page an empty file for a path, so the chooser gets the bytes
           const choose = async (file) => {
             const [fc] = await Promise.all([
               p.waitForEvent('filechooser'),
