@@ -55,31 +55,12 @@ Hosting `out/site/` anywhere static works the same. Ask Queen's Hugging Face sig
 
 What each file and folder is, the vendored files' sources and their SHA-256 checksums: see [LAYOUT.md](LAYOUT.md).
 
-## Credits
-
-Built into the page or served with it:
-- [Stockfish](https://stockfishchess.org/) 19, as [stockfish.js](https://github.com/nmrugg/stockfish.js) by Nathan Rugg (GPL-3.0)
-- Colin M.L. Burnett's chess pieces, the `cburnett` set as on Lichess (GPL-2.0-or-later)
-- 26 more piece sets from [Lichess's source](https://github.com/lichess-org/lila), unchanged (`vendor/pieces/`, chosen in Settings › View › Pieces): merida by Armando Hernandez Marroquin (GPL-2.0-or-later), chessnut by Alexis Luengas (Apache-2.0), fantasy, spatial and celtic by Maurizio Monge (MIT), rhosgfx by RhosGFX (CC0), kiwen-suwi by neverRare and firi by James Faure (CC BY 4.0), letter by usolando, pirouetti by pirouetti and pixel by therealqtpi (AGPL-3.0-or-later), mpchess by Maxime Chupin (GPL-3.0-or-later); and, non-commercial, staunty, maestro, fresca, cardinal, icpieces, gioco, tatiana and dubrovny by sadsnake1, california by Jerry S., caliente by avi, cooke by fejfar, minimal-warmth by blunder_reign and anarcandy by caderek ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)) and xkcd by Randall Munroe ([CC BY-NC-SA 2.5](https://xkcd.com/license.html)): a video exported with one may not be used commercially, as the Share and export dialog says
-- 20 board pictures and the board menu's tiles from [Lichess's source](https://github.com/lichess-org/lila), unchanged (`vendor/boards/`, chosen in Settings › View › Board), by the lila authors and pirouetti (AGPL-3.0-or-later)
-- Lichess's [chess-openings](https://github.com/lichess-org/chess-openings) tables (CC0)
-- The futuristic, nes, piano and sfx move sounds by [Enigmahack](https://github.com/Enigmahack), from [Lichess's source](https://github.com/lichess-org/lila) (AGPL-3.0-or-later)
-- The lisp move sounds by [EdinburghCollective](https://lichess.org/@/EdinburghCollective), unchanged from [Lichess's source](https://github.com/lichess-org/lila) ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)): non-commercial, so a video exported with them may not be used commercially, as the Share and export dialog says
-- Background music (`vendor/music/`, re-encoded to 128 kbps MP3, nothing else changed): Bach's Goldberg Variations, Var. 29, by [Kimiko Ishizaka](https://kimikoishizaka.bandcamp.com/album/j-s-bach-open-goldberg-variations-bwv-988-piano) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); Satie's Gymnopédie No. 1 by [Agathe Laforge](https://musopen.org/music/8010-3-gymnopedies/) and Beethoven's Moonlight Sonata, I., by [Paul Pitman](https://musopen.org/music/2547-piano-sonata-no-14-in-c-sharp-minor-moonlight-sonata-op-27-no-2/) ([Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/)); Bach's English Suite No. 3, II. Allemande, by [Martha Goldstein](https://imslp.org/wiki/English_Suite_No.3_in_G_minor%2C_BWV_808_(Bach%2C_Johann_Sebastian)) ([EFF Open Audio License](https://web.archive.org/web/20040202095416/http://www.eff.org/IP/Open_licenses/eff_oal.php)); Bach's Cello Suite No. 1 by [Colin Carr](https://musopen.org/music/3998-cello-suite-no-1-in-g-major-bwv-1007/) ([CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/)): non-commercial, no derivatives
-- [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD-3-Clause), built to WebAssembly by [Squoosh](https://github.com/GoogleChromeLabs/squoosh) and packaged by [jSquash](https://github.com/jamsinclair/jSquash) (Apache-2.0), for the WebP export
-- [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.66.8 by Vanilagy (MPL-2.0), for the MP4 and WebM exports
-- [chasolver](https://github.com/miguel-ambrona/chasolver) 3.0.0 by Miguel Ambrona (MIT, `vendor/chasolver.LICENSE`), with the [chess](https://crates.io/crates/chess) crate (MIT), built to WebAssembly here (`tools/chasolver-wasm/`), which proves dead positions
-- ChessQ Lite V4 from [ChessQueries](https://github.com/JSeytre/chessqueries) by Joël Seytre (arXiv 2608.30762), the int8 ONNX export Lichess publishes in [its source](https://github.com/lichess-org/lila) ([PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), `vision/LICENSE` and `vision/NOTICE`), which reads a position from a picture
-  - built on Meta AI's [DINOv2](https://github.com/facebookresearch/dinov2) encoder (Apache-2.0, `vision/dinov2.LICENSE`)
-- [onnxruntime-web](https://github.com/microsoft/onnxruntime) 1.30.0 by Microsoft (MIT, `vision/ort.LICENSE`), which runs it
-
-Loaded from CDNs when the page runs:
-- [React](https://react.dev/) 18.3.1 (MIT)
-- [html2canvas-pro](https://github.com/yorickshan/html2canvas-pro) 2.5.0 by yorickshan (MIT), which draws the parts of an export frame the page's own painter can't (most of each frame is painted by the page itself)
-- IBM Plex Sans, Instrument Serif, JetBrains Mono and Noto Sans Symbols 2, from Google Fonts (SIL Open Font License)
-
-Used to build it: [@babel/standalone](https://babeljs.io/docs/babel-standalone) 7.29.0 (MIT), which compiles the JSX.
-
 ## Licence
 
-GPL-3.0-or-later (`LICENSE`), the same as the bundled Stockfish. The Enigmahack sound files keep their own licence, the AGPL-3.0-or-later, which GPL-3.0 section 13 allows them to be combined with. The lisp sound files (`vendor/sounds/lisp/`) are not covered by the GPL: they stay under CC BY-NC-SA 4.0, a separate work shipped alongside, and may not be used commercially. The board files in `vendor/boards/` keep theirs, the AGPL-3.0-or-later, as the Enigmahack sounds do. The piece sets in `vendor/pieces/` keep their own licences (listed in Credits): the GPL-2.0-or-later, GPL-3.0-or-later, AGPL-3.0-or-later, Apache-2.0, MIT, CC0 and CC BY ones can be combined with the GPL-3.0; the CC BY-NC-SA ones are not covered by the GPL, stay under their licence as separate works shipped alongside, and may not be used commercially. The board reader's model (`vision/chessq-lite-v4-int8.onnx`) is not covered by the GPL either: it stays under PolyForm Noncommercial 1.0.0 (`vision/LICENSE`), a separate work shipped alongside, and may not be used commercially. The music in `vendor/music/` is not covered by the GPL: each recording keeps its own licence (listed in Credits), a separate work shipped alongside; the Cello Suite's CC BY-NC-ND 3.0 allows no commercial use and no changes beyond its re-encoding. The WebP encoder keeps libwebp's BSD-3-Clause and the Squoosh glue's Apache-2.0 licences, both compatible with the GPL-3.0, chasolver its MIT licence and onnxruntime-web its MIT licence.
+Copyright © 2026 boneyland
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
+
+SPDX-License-Identifier: `GPL-3.0-or-later`
+
+The bundled engine, libraries, piece sets, boards, sounds, music and board reader have their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md). Some of them are non-commercial and not covered by the GPL.

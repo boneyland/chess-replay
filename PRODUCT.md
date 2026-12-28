@@ -49,7 +49,7 @@ Success: a viewer drops in any game and gets a clear, accurate replay and analys
 
 - Name: Chess Replay.
 - Voice (from `.claude/skills/ui-text`): plain explanation over cheerfulness, sentence case, no exclamation marks, the viewer is "you", problems read "problem: cause or way out", sizes and costs on the button ("Download board reader · 56 MB"), confirmations name both buttons by their action, never OK / Cancel.
-- Credits and licence notices (README Credits, Settings › About, the board reader's PolyForm notice) must stay.
+- Credits and licence notices (THIRD_PARTY.md, Settings › About, the board reader's PolyForm notice) must stay.
 
 ## Evidence on Hand
 
