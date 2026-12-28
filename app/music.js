@@ -18,6 +18,7 @@
     token = 0, // the latest load; an older one that finishes late does nothing
     ctl = null, // aborts the latest load's download
     urlRevoke = null, // lets go of the playing track's Blob URL
+    opening = null, // a promise while the element opens a source it was just given; clearSource() waits for it
     awayPause = false, // paused because the page went into the background (away()) or was muted (held())
     blurred = false, // the window lost focus to another
     background = false, // the Play in background setting: music goes on while away()
@@ -25,6 +26,7 @@
     progress = null, // { got, total } bytes of the track downloading
     failedToken = -1, // the load whose failure was last reported: one bad source reports twice (error event, refused play())
     retriedToken = -1, // the load whose source was given its second try
+    retryDue = -1, // the load whose second try waits for the first to let go (setSource): what the first still reports is old news
     names = {}, // the viewer's own tracks' names, by id
     levels = {}, // the viewer's own tracks' loudness ({ lufs, peak } or null), by id; a bundled track's is in FILES
     vol = 0.7, // 0–1, from the Music volume setting
@@ -79,6 +81,53 @@
     if (/kept .* was missing or incomplete/.test(msg))
       return `${t}’s kept copy was incomplete, so it was removed; it downloads again next time.`;
     return `${t} couldn’t be downloaded (${msg}).`;
+  }
+
+  // WebKit on Linux (GStreamer) freezes the whole page, for good, when a source is taken away while the element still
+  // opens it: its thread waits for the page's to announce the track's streams, holding a lock the page's thread waits
+  // for to tear the player down (a stack trace of the frozen process; CI from 2026-11-30). So a source stays until the
+  // element has read its metadata, OPENING_MS at most (a browser that loads nothing before a click never says). One that
+  // failed stays FAILED_MS more, its second try included: the thread can still be announcing streams as the error arrives
+  const OPENING_MS = 2000,
+    FAILED_MS = 250;
+  function setSource(url) {
+    const a = el();
+    let timer = null;
+    const mine = (opening = new Promise((ok) => {
+      const done = () => {
+        clearTimeout(timer);
+        a.removeEventListener('loadedmetadata', done);
+        a.removeEventListener('error', failedToOpen);
+        if (opening === mine) opening = null;
+        ok();
+      };
+      const failedToOpen = () => {
+        clearTimeout(timer);
+        timer = setTimeout(done, FAILED_MS);
+      };
+      a.addEventListener('loadedmetadata', done);
+      a.addEventListener('error', failedToOpen);
+      timer = setTimeout(done, OPENING_MS);
+    }));
+    a.src = url;
+  }
+  // silence, then the element lets go of its source, and only then of the source's URL (WebKit reads a paused element's
+  // source again, and a revoked one is a console error). A promise while that waits for a source still opening; a newer
+  // load() or unload() meanwhile does it instead
+  function clearSource() {
+    if (!audio) return null;
+    audio.pause();
+    const clear = () => {
+      audio.removeAttribute('src');
+      audio.load();
+      if (urlRevoke) urlRevoke();
+      urlRevoke = null;
+    };
+    if (!opening) return void clear();
+    const my = token;
+    return opening.then(() => {
+      if (my === token) clear();
+    });
   }
 
   function el() {
@@ -205,6 +254,8 @@
       : null;
     // the load this play() is for, read before play(), which can report an error that moves on to a retry or the next track
     const my = token;
+    // between tracks: load() starts the one it fetches (the element may still hold the old one, see clearSource)
+    if (!playing || loading) return;
     const p = el().play();
     if (!p || !p.then) return;
     p.then(
@@ -235,13 +286,7 @@
     token++;
     if (ctl) ctl.abort();
     ctl = null;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    if (urlRevoke) urlRevoke();
-    urlRevoke = null;
+    clearSource();
     playing = null;
     loading = null;
     progress = null;
@@ -255,16 +300,11 @@
     const ab = (ctl = new AbortController());
     loading = id;
     progress = null;
-    // silence while the next track loads; the element lets go of the old track before its URL goes (WebKit reads a
-    // paused element's source again, and a revoked one is a console error)
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    if (urlRevoke) urlRevoke();
-    urlRevoke = null;
+    // silence while the next track loads
+    const cleared = clearSource();
     emit();
+    if (cleared) await cleared;
+    if (my !== token) return;
     let url, revoke;
     try {
       const f = file(id);
@@ -320,8 +360,7 @@
     error = '';
     playing = id;
     applyGain(false);
-    const a = el();
-    a.src = url;
+    setSource(url);
     urlRevoke = revoke;
     for (const f of trackSubs) f(id);
     emit();
@@ -332,15 +371,21 @@
   function fail(id, message) {
     // one bad source reports twice (its error event and its refused play()): it's skipped once. Keyed by the load, not
     // the track, so a track that fails again on a later load still moves on
-    if (failedToken === token) return;
+    if (failedToken === token || retryDue === token) return;
     // WebKit on Linux (GStreamer) now and then fails a Blob URL it was just given, live and unrevoked, as it starts to
     // read it ("Failed to load resource", then a media error or a refused play()); the same URL plays when set again.
     // So a failed track gets one more try before it's skipped, under a new token so the first try's refused play() is
     // ignored. A file that really can't play fails the second time too
     if (retriedToken !== token && id === playing && !loading && audio && audio.getAttribute('src')) {
-      retriedToken = ++token;
-      audio.src = audio.getAttribute('src');
-      if (on) start();
+      const my = (retriedToken = retryDue = ++token);
+      const again = () => {
+        if (my !== token) return;
+        retryDue = -1;
+        setSource(audio.getAttribute('src'));
+        if (on) start();
+      };
+      if (opening) opening.then(again);
+      else again();
       return;
     }
     failedToken = token;
