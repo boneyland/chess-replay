@@ -43,12 +43,13 @@ function pickDevice() {
   return { ...dev, runtime: ios[0].split('SimRuntime.')[1] };
 }
 
+// whether safaridriver answers at all, whatever its status says
 const wdUp = () =>
   new Promise((ok) =>
     http
       .get(`http://127.0.0.1:${WD_PORT}/status`, { timeout: 5000 }, (r) => {
         r.resume();
-        ok(r.statusCode === 200);
+        ok(true);
       })
       .on('timeout', function () {
         this.destroy(); // an error follows
@@ -118,13 +119,6 @@ try {
   // PR 313, 2026-12-27), and every later try was refused: one that no longer answers is started again
   let browser;
   for (let i = 1; !browser; i++) {
-    if (!(await wdUp())) {
-      t.diagnostic(
-        `safaridriver no longer answers (exit ${wd.exitCode ?? wd.signalCode ?? 'none'}), starting it again`,
-      );
-      wd.kill();
-      await startDriver();
-    }
     try {
       execFileSync('xcrun', ['simctl', 'openurl', dev.udid, local.url + 'manifest.webmanifest'], {
         stdio: 'ignore',
@@ -155,6 +149,13 @@ try {
       try {
         execFileSync('xcrun', ['simctl', 'terminate', dev.udid, 'com.apple.mobilesafari'], { stdio: 'ignore' });
       } catch (x) {}
+      if (!(await wdUp())) {
+        t.diagnostic(
+          `safaridriver no longer answers (exit ${wd.exitCode ?? wd.signalCode ?? 'none'}), starting it again`,
+        );
+        wd.kill();
+        await startDriver();
+      }
     }
   }
   undo.push(() => browser.deleteSession());
