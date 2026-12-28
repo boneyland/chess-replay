@@ -10,6 +10,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('child_process');
+const { once } = require('events');
 const fs = require('fs'),
   path = require('path'),
   http = require('http');
@@ -153,7 +154,12 @@ try {
         t.diagnostic(
           `safaridriver no longer answers (exit ${wd.exitCode ?? wd.signalCode ?? 'none'}), starting it again`,
         );
-        wd.kill();
+        // one that hangs still holds the port: the new one waits until it has ended
+        if (wd.exitCode === null && wd.signalCode === null) {
+          const ended = once(wd, 'exit');
+          wd.kill('SIGKILL');
+          await ended;
+        }
         await startDriver();
       }
     }
