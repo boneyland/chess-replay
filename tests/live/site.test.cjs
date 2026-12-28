@@ -922,6 +922,11 @@ for (const name of BROWSERS)
       });
 
       await t.test('desktop: an own move gets a Stockfish verdict', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const page = g.page,
+          errors = g.errors;
+        await page.goto(base, { waitUntil: 'load' });
+        await loadedOn(page);
         const b = await boardBox(page);
         const from = square(b, 'e2'),
           to = square(b, 'e4');
@@ -935,6 +940,7 @@ for (const name of BROWSERS)
         await rated(page, 45000);
         await page.screenshot({ path: path.join(OUT, host + '-own-move.png') });
         assert.deepEqual(errors, []);
+        await g.ctx.close();
       });
 
       await t.test('desktop: a changed setting survives a reload', async () => {

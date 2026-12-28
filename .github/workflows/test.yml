@@ -51,8 +51,8 @@ jobs:
   # The smoke tests (tests/live/site.test.cjs) against this commit's build, served the way render.yaml has Render
   # serve it: in the runner's own Google Chrome and Firefox (Firefox over WebDriver BiDi; no browser download), and in
   # Playwright's WebKit, the engine of iPhone Safari (its phone tests get the iPhone 13 profile). One job per browser and
-  # part, side by side: the engine part is the tests that wait out engines starting (Stockfish's threads failing and
-  # falling back, the full engine's 99 MB download), the rest is everything else. Failures are also reported as
+  # part, side by side: the engine part is the tests about Stockfish, its analysis and the cloud's (threads failing
+  # and falling back, the full engine's 99 MB download, Play vs computer), heavy the slowest others, main the rest. Failures are also reported as
   # annotations (@reporters/github), which a token that can't read the job's log can still read. WebKit's main part
   # takes about 15 minutes and its heavy part about 15 (2026-11-09), so the limit leaves room for a page that keeps a test waiting out its 30 s load timeout.
   # WebKit's parts grew to about 20 minutes each, and a slow runner makes every test about 1.5 times as long: main went
@@ -69,13 +69,17 @@ jobs:
     env:
       LIVE_URLS: local
       LIVE_BROWSERS: ${{ matrix.browser }}
-      ENGINE_TESTS: '^desktop: (a threaded engine that never|Full whose threaded engine|the full engine downloads)'
+      # by what the name mentions, so a new engine test lands here by itself. Only tests that open their own page: the
+      # shared page's tests build on each other in main
+      ENGINE_TESTS: '^desktop: .*(threaded engine|the full engine|engine file check|engine arrows|engine lines|the engine can.t|Stockfish|Go deeper|cloud|Threads|run threads|Play vs computer|game analysis|analysing|[Bb]est line)'
       # the slowest subtests (each opens its own page), a part of their own: in WebKit the rest ran about 29 minutes, and a
       # slow runner went past the 30-minute limit (2026-11-03). WebKit's main part grew back to 23–30 minutes (2 of 5 runs
       # cancelled at the limit, 2026-11-09), so its 14 slowest non-engine tests, about 10 minutes there, moved here too
-      # (the second line). Play vs (Stockfish|computer): the tests' names before and after the rename. With the Chess960
+      # (the second line). With the Chess960
       # tests main ran past 30 minutes again (2026-11-13, heavy 13): its 7 slowest, about 7 minutes in WebKit, moved here
-      HEAVY_TESTS: '^(desktop: Position from image: download|desktop: a variable frame rate MP4|layout: nothing cut off|desktop: Play vs human turns the board|desktop: My games keeps|phone: an export is|desktop: an export is|desktop: the export.s own drawing|desktop: a WebM export|desktop: the explorer names the opening|desktop: Play vs (Stockfish|computer) (flags|replies)|desktop: dead positions end a game|desktop: the free board sets up|desktop: a picture board with its hue|desktop: the cloud evaluation shows|desktop: Prefer cloud takes|desktop: a running game analysis pauses|desktop: Import game opens a PGN|desktop: without WebAssembly SIMD, Go deeper|desktop: the start shows Stockfish|desktop: the Lichess explorer lists|desktop: Chess960 castles by|desktop and phone: a game or free board starts from a Chess960|desktop: Tint and Saturation|desktop: the export draws a scrolled|desktop: Play vs human and vs computer from|desktop: Import game opens a Lichess|desktop: the tablebase rates an endgame|desktop: an analysis landing during an export)'
+      # In WebKit main then took 30 minutes of tests, heavy 20 and engine 4 (2026-12-28): both parts' engine tests moved to
+      # the engine part and main's slowest others here, for about 17 each
+      HEAVY_TESTS: '^(desktop: Position from image: download|desktop: a variable frame rate MP4|layout: nothing cut off|desktop: Play vs human turns the board|desktop: My games keeps|phone: an export is|desktop: an export is|desktop: the export.s own drawing|desktop: a WebM export|desktop: the explorer names the opening|desktop: dead positions end a game|desktop: the free board sets up|desktop: a picture board with its hue|desktop: Import game opens a PGN|desktop: the Lichess explorer lists|desktop: Chess960 castles by|desktop and phone: a game or free board starts from a Chess960|desktop: Tint and Saturation|desktop: the export draws a scrolled|desktop: Play vs human and vs computer from|desktop: Import game opens a Lichess|desktop: the tablebase rates an endgame|desktop: an analysis landing during an export|desktop: from the Export click the page is inert|desktop: a failed export says why, closes|desktop: a Chess960 board and game have no opening book|one column: a scroll settles full or pinned, and a picked|desktop: Edit position survives Esc|desktop: without WebAssembly SIMD, Share and export)'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

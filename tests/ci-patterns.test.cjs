@@ -52,15 +52,22 @@ test("test.yml's ENGINE_TESTS and HEAVY_TESTS each name live subtests that exist
   const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
   const names = subtestNames().map((n) => n.replace(/\$\{[^}]*\}/g, '…'));
   assert.ok(names.length > 50, 'the live subtests were found');
+  const whole = {};
   for (const key of ['ENGINE_TESTS', 'HEAVY_TESTS']) {
     const m = yml.match(new RegExp('^\\s*' + key + ": '(.*)'$", 'm'));
     assert.ok(m, key + ' is set in test.yml');
+    whole[key] = new RegExp(m[1]);
     for (const { alt, re } of alternatives(m[1]))
       assert.ok(
         names.some((n) => re.test(n)),
         `${key}'s "${alt}" matches no subtest in tests/live/site.test.cjs (renamed?)`,
       );
   }
+  assert.deepEqual(
+    names.filter((n) => whole.ENGINE_TESTS.test(n) && whole.HEAVY_TESTS.test(n)),
+    [],
+    'a subtest both patterns match runs in two jobs',
+  );
 });
 
 // the jobs run npm install of unlocked packages, whose install scripts would find a token checkout left in .git/config
