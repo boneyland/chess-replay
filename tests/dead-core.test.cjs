@@ -12,15 +12,21 @@ const D = window.DeadCore;
 const KK = '8/8/8/8/8/8/8/K1k5 w - - 0 1';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-// a fake Worker: answers { fen side → verdict } from the table after `delay` ms (never, for a missing entry), memory mb
-function fakeWorkers(table, { delay = 0, mb = 16 } = {}) {
+// a fake Worker: says its module is loaded after `load` ms, then answers { fen side → verdict } from the table after
+// `delay` ms (never, for a missing entry), memory mb
+function fakeWorkers(table, { delay = 0, mb = 16, load = 0 } = {}) {
   const made = [];
   const make = () => {
     const w = { sent: [], terminated: false, onmessage: null };
+    const loaded = new Promise((r) => setTimeout(r, load));
+    loaded.then(() => !w.terminated && w.onmessage({ data: { ready: true } }));
     w.postMessage = (m) => {
       w.sent.push(m);
       const v = table[m.fen + ' ' + m.side];
-      if (v) setTimeout(() => !w.terminated && w.onmessage({ data: { id: m.id, verdict: v, mb } }), delay);
+      if (v)
+        loaded.then(() =>
+          setTimeout(() => !w.terminated && w.onmessage({ data: { id: m.id, verdict: v, mb } }), delay),
+        );
     };
     w.terminate = () => {
       w.terminated = true;
@@ -73,6 +79,48 @@ test('a search past the timeout is undecided, and its worker is terminated and r
   assert.equal(c.cached(KK, 'w'), 'undecided'); // not searched again
   assert.equal(await c.ask(START, 'w'), 'winnable');
   assert.equal(f.made.length, 2);
+});
+
+test('the module loading takes none of a search’s time', async () => {
+  const f = fakeWorkers({ [KK + ' w']: 'unwinnable' }, { load: 80 });
+  const c = D.create({ makeWorker: f.make, timeoutMs: 30 });
+  assert.equal(await c.ask(KK, 'w'), 'unwinnable');
+  assert.equal(f.made.length, 1);
+});
+
+test('a module that never loads is a failed worker: undecided, not cached', async () => {
+  const f = fakeWorkers({ [KK + ' w']: 'unwinnable' }, { load: 60 });
+  const c = D.create({ makeWorker: f.make, timeoutMs: 10, loadMs: 20 });
+  assert.equal(await c.ask(KK, 'w'), 'undecided');
+  assert.equal(f.made[0].terminated, true);
+  assert.equal(c.cached(KK, 'w'), undefined);
+  await c.ask(KK, 'b');
+  assert.equal(f.made.length, 1, 'no new worker before retryMs');
+});
+
+test('a search that crashed is undecided for the visit, and the next one has a new worker at once', async () => {
+  const made = [];
+  const c = D.create({
+    makeWorker: () => {
+      const w = {
+        postMessage: (m) =>
+          setTimeout(() =>
+            w.onmessage({
+              data:
+                m.side === 'w' ? { id: m.id, verdict: 'undecided', crashed: true } : { id: m.id, verdict: 'winnable' },
+            }),
+          ),
+        terminate: () => (w.terminated = true),
+      };
+      made.push(w);
+      return w;
+    },
+  });
+  assert.equal(await c.ask(KK, 'w'), 'undecided');
+  assert.equal(c.cached(KK, 'w'), 'undecided');
+  assert.equal(made[0].terminated, true);
+  assert.equal(await c.ask(KK, 'b'), 'winnable');
+  assert.equal(made.length, 2);
 });
 
 test('an answer that grew the memory past the limit restarts the worker', async () => {
@@ -138,7 +186,7 @@ test('after a worker fails to load, asks answer undecided without a new worker u
   });
   assert.equal(await c.ask(KK, 'w'), 'undecided');
   assert.equal(await c.ask(KK, 'b'), 'undecided');
-  assert.equal(await D.firstDead([START, KK], c), null);
+  assert.equal(await c.ask(START, 'w'), 'undecided');
   assert.equal(made, 1, 'one worker for all of them');
   t = 1000;
   assert.equal(await c.ask(KK, 'w'), 'undecided');
@@ -194,7 +242,36 @@ test('firstDead finds the first position dead for both sides and stops there', a
   assert.equal(await D.firstDead([START, KR], c), null);
 });
 
-test('the real worker answers from vendor/chasolver.wasm', async () => {
+test('firstDead waits for a worker that failed and asks again, rather than call the game alive', async () => {
+  const f = fakeWorkers({ [START + ' w']: 'winnable', [KK + ' w']: 'unwinnable', [KK + ' b']: 'unwinnable' });
+  let fails = 2;
+  const c = D.create({
+    makeWorker: () => {
+      if (fails-- > 0) throw new Error('offline');
+      return f.make();
+    },
+    retryMs: 20,
+  });
+  assert.equal(await D.firstDead([START, KK], c), 1);
+  // left while it waits: it ends at once, asking nothing more
+  const down = D.create({
+    makeWorker: () => {
+      throw new Error('offline');
+    },
+    retryMs: 60000,
+  });
+  const ctl = new AbortController();
+  const p = D.firstDead([KK], down, { signal: ctl.signal });
+  setTimeout(() => ctl.abort(), 5);
+  assert.equal(await p, null);
+});
+test('firstDead goes on past a position the prover gave up on', async () => {
+  const f = fakeWorkers({ [START + ' w']: 'undecided', [KK + ' w']: 'unwinnable', [KK + ' b']: 'unwinnable' });
+  assert.equal(await D.firstDead([START, KK], D.create({ makeWorker: f.make, retryMs: 60000 })), 1);
+});
+
+// app/dead-worker.js in a worker thread; setup: code run before it
+const realWorkers = (setup = '') => {
   const shim = `
     const { parentPort } = require('worker_threads'), fs = require('fs');
     globalThis.self = globalThis;
@@ -205,8 +282,9 @@ test('the real worker answers from vendor/chasolver.wasm', async () => {
       return new Response(fs.readFileSync(${JSON.stringify(path.join(__dirname, '..', 'vendor'))} + '/chasolver.wasm'));
     };
     parentPort.on('message', (data) => self.onmessage({ data }));
+    ${setup}
     require(${JSON.stringify(path.join(__dirname, '..', 'app', 'dead-worker.js'))});`;
-  const make = () => {
+  return () => {
     const t = new ThreadWorker(shim, { eval: true }),
       w = { onmessage: null };
     t.on('message', (data) => w.onmessage && w.onmessage({ data }));
@@ -214,13 +292,35 @@ test('the real worker answers from vendor/chasolver.wasm', async () => {
     w.terminate = () => t.terminate();
     return w;
   };
-  const c = D.create({ makeWorker: make });
+};
+test('the real worker answers from vendor/chasolver.wasm', async () => {
+  const c = D.create({ makeWorker: realWorkers() });
   try {
     assert.deepEqual(await c.both(KK), { w: 'unwinnable', b: 'unwinnable' });
     assert.deepEqual(await c.both(START), { w: 'winnable', b: 'winnable' });
     assert.equal(await c.ask('not a fen', 'w'), 'undecided');
   } finally {
     c.close();
+  }
+});
+
+test('the real worker says it when the module traps inside a search', async () => {
+  const w = realWorkers(`
+    const instantiate = WebAssembly.instantiate;
+    WebAssembly.instantiate = async (...a) => {
+      const r = await instantiate(...a);
+      if (!r.instance) return r; // Node's own (fetch's parser)
+      const { memory, buf } = r.instance.exports;
+      const solve = () => { throw new WebAssembly.RuntimeError('unreachable'); };
+      return { instance: { exports: { memory, buf, solve } } };
+    };`)();
+  try {
+    const answer = new Promise((r) => (w.onmessage = (e) => e.data.id && r(e.data)));
+    w.postMessage({ id: 7, fen: KK, side: 'w' });
+    const late = new Promise((r) => setTimeout(r, 3000, 'no answer').unref());
+    assert.deepEqual(await Promise.race([answer, late]), { id: 7, verdict: 'undecided', crashed: true });
+  } finally {
+    w.terminate();
   }
 });
 
