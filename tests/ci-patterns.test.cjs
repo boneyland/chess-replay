@@ -78,6 +78,17 @@ test('every checkout in test.yml leaves no token behind (persist-credentials: fa
   for (const s of steps) assert.match(s[2], /^\s+persist-credentials: false$/m, s[0]);
 });
 
+// GitHub often has no macOS runner and cancels the job, which would hold Render's deploy of main (checksPass)
+test('macOS jobs in test.yml run on pull requests only', () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  const jobs = yml
+    .slice(yml.indexOf('\njobs:\n'))
+    .split(/\n(?=  [\w-]+:\n)/)
+    .filter((j) => /^    runs-on: macos/m.test(j));
+  assert.equal(jobs.length, 2, 'ios and safari');
+  for (const j of jobs) assert.match(j, /^    if: github\.event_name == 'pull_request'$/m, j.split('\n')[0]);
+});
+
 // a push that changes only ignored files runs no job: the lint job reads every script, media/record-demo.cjs too
 test('test.yml ignores no pushed script', () => {
   const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');

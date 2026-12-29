@@ -1,6 +1,6 @@
 # Build the page and run the JS tests on every push to main and every pull request, and the browser smoke tests against the build:
 # desktop and phone layouts in Chrome, Firefox and WebKit (iPhone Safari's engine), real Chrome on an Android emulator,
-# Safari on an iOS Simulator, and desktop Safari on macOS.
+# Safari on an iOS Simulator, and desktop Safari on macOS (these two on pull requests only).
 # The Python cross-check (tests/check_browser_json.py) is left out: it imports chess-animator, which needs Manim.
 name: test
 # pushes to main and pull requests (LAYOUT.md is no doc here: the tests read its pins; nor is media's script, which lint reads): a push to a PR's branch runs once, as the PR (both triggers ran it twice); a tag
@@ -173,9 +173,11 @@ jobs:
           name: android-screenshots
           path: tests/out/live/
   # tests/live/ios.test.cjs: Apple's own Safari on an iOS Simulator, over WebDriver (safaridriver), for what
-  # Playwright's WebKit for Linux can't show: iOS's bars and safe areas, no element full screen, Apple's codecs. A required
-  # check (since 2026-11-17)
+  # Playwright's WebKit for Linux can't show: iOS's bars and safe areas, no element full screen, Apple's codecs.
+  # On pull requests only, like safari below: GitHub often has no macOS runner, and a job it cancels for that held
+  # Render's deploy of main (autoDeployTrigger: checksPass), which counts a skipped check as passed. Not a required check
   ios:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -194,8 +196,9 @@ jobs:
           name: ios-screenshots
           path: tests/out/live/
   # tests/live/safari.test.cjs: Apple's own desktop Safari on macOS, over WebDriver (safaridriver), at the desktop layout
-  # with mouse input; whichever Safari the runner's image has. A required check (since 2026-11-08)
+  # with mouse input; whichever Safari the runner's image has. On pull requests only (see ios); not a required check
   safari:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

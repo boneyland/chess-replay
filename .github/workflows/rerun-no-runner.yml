@@ -1,6 +1,6 @@
 # Runs the test workflow's jobs again when GitHub never gave them a machine: when its macOS runners are short, a job is
-# cancelled after 15 minutes in the queue ("The job was not acquired by Runner …"), which fails the run and holds Render's
-# deploy though no test ran (50 ios and safari jobs from 2026-11-30 to 2026-12-28). Only when that is all that went wrong:
+# cancelled after 15 minutes in the queue ("The job was not acquired by Runner …"), which fails the run
+# though no test ran (50 ios and safari jobs from 2026-11-30 to 2026-12-28). Those two run on pull requests only. Only when that is all that went wrong:
 # a run with a job that really failed or timed out is left for someone to read. At most three attempts in all.
 # A workflow_run workflow runs as it stands on main, whatever the branch tested; it checks out nothing
 name: rerun-no-runner
