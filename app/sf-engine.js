@@ -60,16 +60,28 @@
   // page's (stockfish.jsx starts a new engine each time), a replacement's after a hang this engine's own
   const START_TRIES = 3;
 
-  // One engine's start (stockfish.jsx's useEngine): threaded tries while the page allows threads, then one without.
+  // One engine's start (stockfish.jsx's useEngine): threaded tries while the page allows threads, then one without,
+  // and one more if that one's worker crashed: a crash can be a passing one (Firefox in CI, 2026-12-29: the threaded tries
+  // had failed, the worker after them crashed, and the page said Stockfish can't run here). A start that ran out of time
+  // gets no more: it has had its 30 s
   // attempt(threaded, kind): one try, a promise of the engine; its failure carries threads: true when the threaded engine
-  // itself didn't start (a missing file isn't the threads' fault, and ends the start)
+  // itself didn't start (a missing file isn't the threads' fault, and ends the start), and crashed: true when its worker did
   // wanted(): false once the page has replaced this engine: it then tries no more, and its failure says nothing about the page's threads
   // single(): the kind to run without threads (a promise); threadsFailed(kind): the threads are given up, before that start
   async function startEngine({ threadsOn, attempt, wanted, single, threadsFailed }) {
-    if (!threadsOn) return attempt(false);
     const stillWanted = () => {
       if (!wanted()) throw new Error('Stockfish was replaced by another engine');
     };
+    const withoutThreads = async (...kind) => {
+      try {
+        return await attempt(false, ...kind);
+      } catch (e) {
+        stillWanted();
+        if (!e || !e.crashed) throw e;
+        return attempt(false, ...kind);
+      }
+    };
+    if (!threadsOn) return withoutThreads();
     for (let i = 0; i < START_TRIES; i++) {
       try {
         return await attempt(true);
@@ -81,7 +93,7 @@
     const kind = await single();
     stillWanted();
     threadsFailed(kind);
-    return attempt(false, kind);
+    return withoutThreads(kind);
   }
 
   // Whether the threaded builds can run here, as Lichess decides it (lila's sharedMemoryTest): the page cross-origin

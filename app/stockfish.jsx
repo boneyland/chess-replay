@@ -238,8 +238,8 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
           });
           await eng.ready();
         } catch (e) {
-          // the files were there, so this is the threads' failure (startEngine)
-          throw Object.assign(new Error(sfReason(e)), { threads: withThreads });
+          // the files were there, so this is the threads' failure, or the worker's (startEngine)
+          throw Object.assign(new Error(sfReason(e)), { threads: withThreads, crashed: !!e && e.type === 'error' });
         }
         up = true;
         return eng;

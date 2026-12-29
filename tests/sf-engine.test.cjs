@@ -1075,8 +1075,9 @@ test('a replacement worker that hangs while it starts gets START_TRIES tries in 
 
 // ---------- a start's tries, with threads and without (startEngine) ----------
 // tries: what each threaded try does ('ok', 'hang': its threads fail, 'missing': its files do); replaceAt: the engine is
-// replaced during that try (1: the first); during: replaced while the fallback looks for a kept copy
-function starts({ threadsOn = true, tries = [], replaceAt = 0, during = false } = {}) {
+// replaced during that try (1: the first); during: replaced while the fallback looks for a kept copy; single: what each
+// try without threads does ('ok', 'crash': its worker does, 'slow': it runs out of time)
+function starts({ threadsOn = true, tries = [], replaceAt = 0, during = false, single = [] } = {}) {
   const log = { attempts: [], off: 0 };
   let wanted = true;
   const p = SF.startEngine({
@@ -1085,10 +1086,12 @@ function starts({ threadsOn = true, tries = [], replaceAt = 0, during = false } 
     attempt: async (withThreads, kind) => {
       log.attempts.push([withThreads, kind]);
       await null;
-      const how = withThreads ? tries[log.attempts.length - 1] || 'hang' : 'ok';
+      const how = withThreads
+        ? tries[log.attempts.length - 1] || 'hang'
+        : single[log.attempts.filter((a) => !a[0]).length - 1] || 'ok';
       if (log.attempts.length === replaceAt) wanted = false;
       if (how === 'ok') return 'engine';
-      throw Object.assign(new Error(how), { threads: how === 'hang' });
+      throw Object.assign(new Error(how), { threads: how === 'hang', crashed: how === 'crash' });
     },
     single: async () => {
       if (during) wanted = false;
@@ -1111,6 +1114,30 @@ test('startEngine: threads get START_TRIES tries, then the page runs one thread'
   const c = starts({ threadsOn: false });
   await c.p;
   assert.deepEqual(c.log, { attempts: [[false, undefined]], off: 0 });
+});
+test('startEngine: a single-thread worker that crashes as it starts gets one more try', async () => {
+  const a = starts({ single: ['crash', 'ok'] });
+  assert.equal(await a.p, 'engine');
+  assert.deepEqual(a.log.attempts.slice(SF.START_TRIES), [
+    [false, 'lite'],
+    [false, 'lite'],
+  ]);
+  assert.equal(a.log.off, 1);
+  const b = starts({ threadsOn: false, single: ['crash', 'ok'] });
+  assert.equal(await b.p, 'engine');
+  assert.equal(b.log.attempts.length, 2);
+  // twice, and it can't run here
+  const c = starts({ threadsOn: false, single: ['crash', 'crash', 'ok'] });
+  await assert.rejects(c.p, /crash/);
+  assert.equal(c.log.attempts.length, 2);
+  // one that ran out of time has had its 30 s
+  const d = starts({ threadsOn: false, single: ['slow', 'ok'] });
+  await assert.rejects(d.p, /slow/);
+  assert.equal(d.log.attempts.length, 1);
+  // not for a page that has moved on to another engine
+  const e = starts({ threadsOn: false, single: ['crash', 'ok'], replaceAt: 1 });
+  await assert.rejects(e.p, /replaced/);
+  assert.equal(e.log.attempts.length, 1);
 });
 test('startEngine: missing files are not the threads’ fault', async () => {
   const a = starts({ tries: ['missing'] });
