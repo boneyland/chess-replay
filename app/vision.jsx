@@ -190,6 +190,8 @@ function VisionDialog({ again, onRead, onClose }) {
   // what unmounting must tidy, set as things happen (not from a render): own, the bitmap the dialog decoded and hasn't
   // handed on; a read under way (useKeptDownload stops a download)
   const live = React.useRef({ alive: true, own: null, reading: false });
+  // of two pictures chosen or pasted, the last one chosen shows, whichever decodes first
+  const [begin] = React.useState(VC.latest);
   React.useEffect(
     () => () => {
       const l = live.current;
@@ -234,12 +236,14 @@ function VisionDialog({ again, onRead, onClose }) {
   };
   // Paste image: the first image on the clipboard, read when asked (the browser may ask first); Ctrl+V / ⌘V works too
   const pasteImage = async () => {
+    const last = begin(),
+      current = () => live.current.alive && last();
     setErr('');
     let items;
     try {
       items = await navigator.clipboard.read();
     } catch (e) {
-      if (live.current.alive) setErr(VISION_NO_CLIPBOARD);
+      if (current()) setErr(VISION_NO_CLIPBOARD);
       return;
     }
     for (const it of items) {
@@ -249,12 +253,12 @@ function VisionDialog({ again, onRead, onClose }) {
       try {
         blob = await it.getType(type);
       } catch (e) {
-        if (live.current.alive) setErr(VISION_NO_CLIPBOARD);
+        if (current()) setErr(VISION_NO_CLIPBOARD);
         return;
       }
-      return take(blob);
+      return take(blob, last);
     }
-    if (live.current.alive) setErr('There’s no image on the clipboard.');
+    if (current()) setErr('There’s no image on the clipboard.');
   };
   // a removal that fails says why, and the dialog follows what is kept now
   const remove = async () => {
@@ -267,15 +271,19 @@ function VisionDialog({ again, onRead, onClose }) {
   };
 
   // A picked or pasted file decoded (its EXIF orientation applied); the picture before it goes, if it was the dialog's
-  const take = async (f) => {
+  // (last: Paste image's place among the pictures chosen, taken when it was pressed)
+  const take = async (f, last) => {
     if (!f || reading) return;
+    if (!last) last = begin();
+    if (!last()) return;
+    const current = () => live.current.alive && last();
     setErr('');
     if (f.size > VISION_MAX_BYTES) {
       setErr(VISION_TOO_BIG);
       return;
     }
     const size = await visionSize(f);
-    if (!live.current.alive) return;
+    if (!current()) return;
     if (size && size.w * size.h > VISION_MAX_PIXELS) {
       setErr(VISION_TOO_MANY);
       return;
@@ -284,11 +292,11 @@ function VisionDialog({ again, onRead, onClose }) {
     try {
       bitmap = await createImageBitmap(f, { imageOrientation: 'from-image' });
     } catch (e) {
-      if (live.current.alive) setErr(VISION_BAD_FILE);
+      if (current()) setErr(VISION_BAD_FILE);
       return;
     }
     // Read board pressed while it decoded: the picture being read stays
-    if (!live.current.alive || live.current.reading) {
+    if (!current() || live.current.reading) {
       bitmap.close();
       return;
     }

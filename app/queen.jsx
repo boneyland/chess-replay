@@ -761,8 +761,8 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
             boneyland/queen-pawn-8 Space
           </a>
           . It is not an engine: its evaluations are estimates and it can get tactics wrong. Each new position uses
-          about 20–35 s of your daily Hugging Face ZeroGPU quota (5 min free, 40 min PRO); positions it has already
-          answered are free.
+          about {window.QueenCore.SECONDS.join('–')} s of your daily Hugging Face ZeroGPU quota (5 min free, 40 min
+          PRO); positions it has already answered are free.
         </div>
         <div className="q-via-box">
           <div className="twk-note q-via">
@@ -888,7 +888,7 @@ function QueenPanel({ M, Q, hf, probe, live, onClose, onOverlay: overlay, onSave
               ) : (
                 <TweakButton
                   disabled={!!Q.busy}
-                  label={`Test Queen on ${missing === total ? `the ${rows.length} marked moves` : 'the rest'} (${missing} position${missing > 1 ? 's' : ''}, ~${Math.ceil((missing * 40) / 60)} min)`}
+                  label={`Test Queen on ${missing === total ? `the ${rows.length} marked moves` : 'the rest'} (${missing} position${missing > 1 ? 's' : ''}, ~${window.QueenCore.testMinutes(missing)} min)`}
                   onClick={runTest}
                 />
               ))}

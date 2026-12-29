@@ -425,6 +425,38 @@ test('a run stopped at four threads resumes at one only once the page’s thread
   assert.equal(open({ storage: odd, set: one, threadsOn: false }).get().resumeAt, 0);
 });
 
+test('a run kept at one thread because the threads failed is offered, and goes on, where they work again', async () => {
+  const four = settings({ threads: 4 });
+  // the engine falls back as the run starts, or had before it (the page then has one thread already)
+  const first = open({ set: four }),
+    before = open({ set: settings({ threads: 1 }), threadsOn: false });
+  for (const w of [first, before]) {
+    await w.start();
+    await w.answer(3);
+    w.run.stop();
+    await settle();
+    // the next visit
+    const v = open({ storage: w.storage, set: four });
+    assert.equal(v.get().resumeAt, 2, 'offered');
+    v.threaded = true;
+    await v.start();
+    assert.deepEqual(v.asked, [3], 'not from the start');
+    assert.equal(v.seen[0].threads, 4);
+    await v.answer(1);
+    assert.equal(v.storage.json(PARTIAL).key, JSON.stringify([four, FOUR_UCIS]));
+    v.run.stop();
+  }
+  // still only for its other settings, and not a run at one thread by choice
+  const again = open({ set: four });
+  await again.start();
+  await again.answer(3);
+  again.run.stop();
+  await settle();
+  assert.equal(open({ storage: again.storage, set: { ...four, depth: 12 } }).get().resumeAt, 0, 'another depth');
+  assert.equal(open({ storage: again.storage, set: four, files: OTHER }).get().resumeAt, 0, 'another game');
+  assert.equal(open({ storage: await stopped(3), set: four }).get().resumeAt, 0, 'one thread by choice');
+});
+
 // ---------- other files, another engine ----------
 test('another game, an analysis loaded or one removed stops the run, its searches kept', async () => {
   const loaded = { ...FOUR, analysis: { moves: [] } };

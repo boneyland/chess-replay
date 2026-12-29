@@ -80,22 +80,33 @@
     const subs = new Set();
 
     // With the threads turned off (a threaded engine that stopped, or wouldn't start again), a run stored at more threads
-    // resumes at one, as the run itself does when its engine fell back to one thread
+    // resumes at one, as the run itself does when its engine fell back to one thread. The other way round too: a run kept
+    // at one thread only because the threads had failed (threadsFailed) resumes where they work again (another visit)
     function readPartial(ucis, settings, fen, tb) {
       try {
         const s = JSON.parse(storage.getItem(PARTIAL) || 'null'),
           key = partialKey(ucis, settings, fen, tb);
         const fits =
-          !!s && (s.key === key || (!threadsOn() && settings.threads === 1 && keyAtOneThread(s.key) === key));
+          !!s &&
+          (s.key === key ||
+            (!threadsOn() && settings.threads === 1 && keyAtOneThread(s.key) === key) ||
+            (s.threadsFailed === true && s.key === keyAtOneThread(key)));
         if (!fits) return [];
         if (searchesOk(s.searched)) return s.searched;
       } catch (e) {} // unreadable JSON
       dropPartial();
       return [];
     }
-    function writePartial(ucis, settings, searched, fen, tb) {
+    function writePartial(ucis, settings, searched, fen, tb, threadsFailed) {
       try {
-        storage.setItem(PARTIAL, JSON.stringify({ key: partialKey(ucis, settings, fen, tb), searched }));
+        storage.setItem(
+          PARTIAL,
+          JSON.stringify({
+            key: partialKey(ucis, settings, fen, tb),
+            searched,
+            ...(threadsFailed && { threadsFailed }),
+          }),
+        );
       } catch (e) {}
     }
     function dropPartial() {
@@ -220,9 +231,10 @@
         // and one whose hash table fell back (SFEngine's hashMB) as that size; so does one that falls back during the run:
         // S is runAnalysis's own settings object, so the analysis records the size the run ended with, and its partial
         // run is kept under the settings the page now has (GameApp offers no bigger size for the rest of the visit)
+        const fellBack = !!eng && !eng.threaded && S.threads !== 1;
         const hashNow = () => (eng && eng.hashMB ? eng.hashMB() : S.hash_mb);
-        if (eng && ((!eng.threaded && S.threads !== 1) || hashNow() !== S.hash_mb)) {
-          S = { ...S, threads: eng.threaded ? S.threads : 1, hash_mb: hashNow() };
+        if (fellBack || hashNow() !== S.hash_mb) {
+          S = { ...S, threads: fellBack ? 1 : S.threads, hash_mb: hashNow() };
           earlier = readPartial(ucis, S, fen, tb);
           d0 = Math.max(0, earlier.length - 1);
         }
@@ -241,7 +253,7 @@
           now,
           onSearched: (R, { searches, tbMs, tbAsks }) => {
             S.hash_mb = hashNow();
-            writePartial(ucis, S, R, fen, tb);
+            writePartial(ucis, S, R, fen, tb, S.threads === 1 && (fellBack || !threadsOn()));
             if (runKey(S, tb) === page.setKey) resumeAt = Math.max(0, R.length - 1);
             const t = now();
             // the searches' time only: the tablebase's (its requests and the waits between them) says nothing of this device's pace

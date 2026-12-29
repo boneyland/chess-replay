@@ -391,6 +391,40 @@ test('explorer sends the token only after a 401, and a 401 without one is auth, 
   assert.deepEqual(seen.slice(3), [null, 'Bearer bad']);
 });
 
+// the explorer's CORS preflight doesn't allow the token's header (since 2026-11): the browser then fails the request itself
+test('explorer: a retry with the token that the browser refuses reads as a refused token, other failures don’t', async () => {
+  const after401 = (retry) => {
+    let n = 0;
+    return LC.create({
+      fetchFn: async (url, opts) => (n++ ? retry(opts) : { ok: false, status: 401, json: async () => null }),
+    });
+  };
+  const ask = (c, o) => c.explorer(EXFEN, {}, { token: 'tok', ...o });
+  const cors = after401(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  assert.deepEqual(await ask(cors), { auth: true });
+  assert.equal(cors.explorerCached(EXFEN, {}), undefined);
+  // answered, but not with a refusal
+  assert.equal(await ask(after401(async () => ({ ok: false, status: 500, json: async () => null }))), null);
+  assert.equal(await ask(after401(async () => ({ ok: false, status: 429, json: async () => null }))), null);
+  assert.equal(await ask(after401(async () => ({ ok: true, status: 200, json: async () => ({}) }))), null);
+  // given up by the page
+  const ctl = new AbortController();
+  const left = after401(async () => {
+    ctl.abort();
+    throw new DOMException('aborted', 'AbortError');
+  });
+  assert.equal(await ask(left, { signal: ctl.signal }), null);
+  // offline from the start: no 401 came first
+  const off = LC.create({
+    fetchFn: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  assert.equal(await ask(off), null);
+});
+
 test('explorer backs off after a 429 and gives null for an error', async () => {
   let t = 0;
   const f = fakeFetch([

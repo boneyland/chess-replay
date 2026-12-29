@@ -127,3 +127,14 @@ test('dragBox: move keeps size, edges keep 5% minimum, all inside the picture', 
   near(V.dragBox(b, 'e', -0.6, 0).x1, 0.15);
   assert.equal(V.dragBox(b, 'e', 0.1, 0).y0, 0.1);
 });
+
+test('latest: only the last one begun is current', () => {
+  const VC = window.VisionCore;
+  const begin = VC.latest(),
+    a = begin();
+  assert.equal(a(), true);
+  const b = begin();
+  assert.deepEqual([a(), b()], [false, true]);
+  assert.equal(VC.latest()()(), true, 'each has its own count');
+  assert.equal(b(), true);
+});

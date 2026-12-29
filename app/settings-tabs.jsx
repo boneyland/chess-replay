@@ -37,7 +37,13 @@ function EngineSettings({ t, setTweak, full, ES, sfKind, threading, hash, board 
             </>
           )}
           {full.err && <div className="twk-note twk-err">{full.err}</div>}
-          {full.state === 'ready' &&
+          {full.needsThreads && (
+            <div className="twk-note twk-err">
+              Full’s downloaded copy needs threads, which don’t run here, so Lite is running. Download Full again to use
+              it without them.
+            </div>
+          )}
+          {full.removable &&
             (askRemove ? (
               <>
                 <KeptRemoveAsk what="full engine" total={full.total} />
@@ -235,8 +241,8 @@ function GameAnalysisDialog({
       <div className="twk-note">
         {engineLabel(ES.game.name)} runs in your browser, {ES.game.lines === 1 ? 'one line' : ES.game.lines + ' lines'}{' '}
         per position. New settings apply to the next analysis{files.analysis ? ', which replaces this one' : ''}; a
-        stopped analysis resumes with its original settings. While it runs, Stockfish looks at nothing else: your moves
-        and Go deeper wait until it ends.
+        stopped analysis resumes only with the settings it started with. While it runs, Stockfish looks at nothing else:
+        your moves and Go deeper wait until it ends.
       </div>
       {running && (
         <div className="twk-note an-status" role="status">
