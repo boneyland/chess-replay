@@ -5561,6 +5561,44 @@ for (const name of BROWSERS)
         await assert.doesNotReject(d.waitFor({ state: 'detached', timeout: 3000 }));
         await ctx.close();
       });
+      // The title and end cards and the phone menu's status line keep names from translation, each on its own
+      await t.test('phone: names on the cards and in the menu’s status line', async () => {
+        const { p, ctx } = await namesPage({ width: 390, height: 844 });
+        const kept = (l) =>
+          l.locator('bdi').evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute('translate')]));
+        const load = async (white) => {
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Import game' }).click();
+          await typeFen(
+            p.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }),
+            `[White "${white}"]\n[Black "דנה"]\n[Result "1-0"]\n\n1. e4 e5 1-0`,
+          );
+          await p.getByRole('button', { name: 'Open', exact: true }).click();
+          await assert.doesNotReject(
+            p.locator('.part-player-bar').getByText(white, { exact: true }).waitFor({ timeout: 5000 }),
+          );
+        };
+        await load('יעל');
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        const line = p.locator('.dock-menu-status');
+        await line.waitFor({ timeout: 3000 });
+        assert.deepEqual(await kept(line), [
+          ['יעל', 'no'],
+          ['דנה', 'no'],
+        ]);
+        assert.match(await line.textContent(), /^יעל – דנה · 2 plies · /);
+        await p.keyboard.press('Escape');
+        await load('You');
+        await p.getByRole('button', { name: 'Play (space)' }).click();
+        const title = p.locator('span', { hasText: /^vs$/ }).locator('..');
+        await assert.doesNotReject(title.waitFor({ timeout: 5000 }));
+        assert.deepEqual(await kept(title), [
+          ['You', null],
+          ['דנה', 'no'],
+        ]);
+        await assert.doesNotReject(p.getByText('You win', { exact: true }).waitFor({ timeout: 40000 }));
+        await ctx.close();
+      });
       await t.test('desktop: Play vs human: names survive the editor', async () => {
         const { p, ctx, openPlay, field, bars } = await namesPage();
         const d = await openPlay('Play vs human');

@@ -1072,14 +1072,17 @@ function GameApp() {
       ? `${gameName(board.game)} · ${board.game.tc || 'no clock'} · ${window.PlayCore.played(board)} move${window.PlayCore.played(board) === 1 ? '' : 's'}${board.game.result ? ' · ' + window.PlayCore.resultText(board.game.result).score : ''}`
       : board &&
         `Free board · ${window.PlayCore.fromText(board)} · ${board.steps.length} move${board.steps.length === 1 ? '' : 's'}`;
-  const status =
-    boardStatus ||
-    `${M.white.short} – ${M.black.short} · ${M.plies.length} plies` +
-      (M.evalSource === 'analysis' ? ' · analysis evals' : M.evalSource === 'pgn' ? ' · PGN evals' : '') +
-      (M.hasNotes ? ' · notes' : '') +
-      (files.sample ? ' (sample)' : '') +
-      ' · ' +
-      fmtLen(TM.total);
+  const status = boardStatus || (
+    <>
+      <PlayerBdi {...M.white} /> – <PlayerBdi {...M.black} />
+      {` · ${M.plies.length} plies` +
+        (M.evalSource === 'analysis' ? ' · analysis evals' : M.evalSource === 'pgn' ? ' · PGN evals' : '') +
+        (M.hasNotes ? ' · notes' : '') +
+        (files.sample ? ' (sample)' : '') +
+        ' · ' +
+        fmtLen(TM.total)}
+    </>
+  );
 
   const fsLabel = fullscreenLabel(fullscreen.on);
   // a phone held sideways with its browser's bars showing (tiny) has Full screen on the transport bar too, by the menu:

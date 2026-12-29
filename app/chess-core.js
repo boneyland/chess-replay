@@ -551,7 +551,18 @@
     notes: null,
     notesName: null,
   });
-  const surname = (n) => (n || '').split(',')[0].trim();
+  // the part before the first comma ("Carlsen, Magnus"); a name starting with a comma has its first part that isn't empty
+  const surname = (n) =>
+    (n || '')
+      .split(',')
+      .map((x) => x.trim())
+      .find(Boolean) || (n || '').trim();
+  // who won game M, as { player, verb } for the end card's "Carlsen wins", or null. "You win" for the player who gave no
+  // name against Stockfish, whose whole name is You ("You, Xiaozi" is somebody's)
+  const winnerOf = (M) => {
+    const player = M.result === '1-0' ? M.white : M.result === '0-1' ? M.black : null;
+    return player && { player, verb: player.name === 'You' ? 'win' : 'wins' };
+  };
   // a game's files' name (Share and export's downloads): the players' surnames, letters of any script, digits, - and _
   // kept (every other run of characters one _, so no path characters), at most 50 characters to leave room for the
   // suffix and the extension within a file system's 255 bytes
@@ -2221,6 +2232,7 @@
   window.ChessCore = {
     START_FEN,
     fileStem,
+    winnerOf,
     links,
     splitGames,
     fmtDate,

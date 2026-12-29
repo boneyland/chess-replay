@@ -43,6 +43,7 @@ Built 2026-12-30.
 - Fixed once the game starts; **Play again** keeps them on the same sides.
 - `PlayCore` has the rules: `game.names` `{ w, b }` (left out when nobody gave one; only the player's against Stockfish), cleaned by `cleanName` as typed and again when read from storage: one line, at most 40 characters, without the characters that turn the text around them. A name with nothing to see in it, `?` or `-` (no name in a PGN) counts as empty. The field itself stops at the same 40 (`clipName`; an emoji is one).
 - Esc, Enter and Tab pressed while an input method composes a name are the input method's (`composing`, `app/engine.jsx`), so they neither close the dialog nor leave the field.
+- The replay's title and end cards show the short name (`surname`: the part before the first comma that isn't empty), and the end card says "You win" for the player who gave no name (`ChessCore.winnerOf`). There, as in the bars, My games and the menu's status line, page translation leaves names alone, and a right-to-left name doesn't reorder the text around it (`PlayerBdi`).
 
 ## Play vs human
 

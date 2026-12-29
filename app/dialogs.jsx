@@ -574,8 +574,6 @@ function LeaveDialog({ onLeave, onStay }) {
   );
 }
 
-const PlayerBdi = ({ name }) => <bdi translate={nameTranslate(name)}>{name}</bdi>;
-
 // My games: the kept games (GamesCore), newest first. A finished game replays as a loaded game, one in progress resumes
 // on the board (the one on the board now can't be resumed or deleted); Delete asks in its row
 function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }) {
