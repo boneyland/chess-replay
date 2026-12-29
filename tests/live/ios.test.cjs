@@ -286,7 +286,8 @@ try {
     });
   });
 
-  // which events a WebDriver tap gives the page, as touch and as mouse, on an empty square (e4)
+  // which events a WebDriver tap gives the page, as touch and as mouse, on an empty square (e4). The later tests go on with
+  // the mouse if touch never arrives, so they say what they can, but this one then fails: nothing after it tests touch
   await t.test('a tap reaches the page as pointer events', async () => {
     const b = await boardBox(page),
       p = square(b, 'e4'),
@@ -327,10 +328,11 @@ try {
       window.__taps = [];
     });
     await tap(p.x, p.y);
-    t.diagnostic(`corrected tap: ${(await js(() => window.__taps)).join(' ')}`);
+    const corrected = await js(() => window.__taps);
+    t.diagnostic(`corrected tap: ${corrected.join(' ')}`);
     assert.ok(
-      Object.values(seen).some((l) => l.some((e) => /^pointerdown/.test(e))),
-      'no tap gave a pointerdown',
+      [...seen[ptr], ...corrected].includes('pointerup:touch'),
+      'no tap reached the page as touch: ' + JSON.stringify({ ...seen, corrected }),
     );
   });
 

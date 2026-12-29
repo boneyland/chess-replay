@@ -354,6 +354,17 @@ test('a CDN file is fetched with CORS, so its status can be read, and kept', asy
   );
 });
 
+// a HEAD's answer has no body: kept as the file, it would be served empty to the next GET, until the next deploy
+test('a HEAD for a file not kept yet is answered from the network and not kept as the file', async () => {
+  const sw = load();
+  const r = await sw.fetchEvent('https://site.test/stockfish-19-lite.wasm', 'HEAD');
+  assert.equal(r.status, 200);
+  await Promise.all(sw.held);
+  assert.deepEqual(sw.puts, []);
+  // a CDN's HEAD isn't the worker's to answer
+  assert.equal(await sw.fetchEvent('https://cdn.jsdelivr.net/npm/x@1/x.js', 'HEAD'), undefined);
+});
+
 const OTHER = '0123456789abcdef';
 
 test("another deploy's file still kept in that deploy's copy is answered from it (a page older than its worker)", async () => {
@@ -422,10 +433,27 @@ test('with a window open, only the two newest older copies are kept', async () =
 const REMOTE_OF = (src) => JSON.parse(src.match(/^const REMOTE = (\[[\s\S]*?\]);/m)[1]);
 const INTEGRITY_OF = (src) => JSON.parse(src.match(/^const INTEGRITY = (\{[\s\S]*?\});/m)[1]);
 
+// the hashes the page itself asks its CDN scripts with, by URL: its script tags', and the export's library's
+function pageIntegrity() {
+  const page = fs.readFileSync(path.join(ROOT, 'out', 'site', 'chess-game-video.html'), 'utf8');
+  const out = {};
+  for (const [tag, src] of page.matchAll(/<script\b[^>]*\ssrc="(https:[^"]*)"[^>]*>/g))
+    out[src] = tag.match(/\sintegrity="([^"]+)"/)[1];
+  out[page.match(/html2canvas: ?['"](https:[^'"]+)['"]/)[1]] = page.match(/html2canvasHash: ?['"]([^'"]+)['"]/)[1];
+  return out;
+}
+
+test("sw.js's hashes are the ones the page asks for its CDN scripts with", () => {
+  const { src } = load();
+  const want = pageIntegrity();
+  assert.ok(Object.keys(want).length >= 3, 'React, ReactDOM, html2canvas-pro');
+  assert.deepEqual(INTEGRITY_OF(src), want);
+});
+
 test("install fetches each CDN script with the page's integrity hash", async () => {
   const sw = load();
   await sw.install();
-  const INTEGRITY = INTEGRITY_OF(sw.src);
+  const INTEGRITY = pageIntegrity();
   const scripts = REMOTE_OF(sw.src).filter((u) => /\.js$/.test(u));
   assert.ok(scripts.length >= 3, 'React, ReactDOM, html2canvas-pro');
   for (const u of scripts) {
@@ -448,7 +476,7 @@ test('a CDN script the page asks for is fetched with its hash, and a tampered on
   const u = REMOTE_OF(sw.src).find((x) => /react\.production/.test(x));
   await assert.rejects(sw.fetchEvent(u), /integrity/);
   await Promise.all(sw.held);
-  assert.equal(sw.fetchOpts[0].integrity, INTEGRITY_OF(sw.src)[u]);
+  assert.equal(sw.fetchOpts[0].integrity, pageIntegrity()[u]);
   assert.deepEqual(sw.puts, []);
 });
 

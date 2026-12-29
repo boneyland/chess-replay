@@ -3,20 +3,8 @@
 // APIs it calls.
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
-
-const APP = path.join(__dirname, '..', 'app');
-// the source of a declaration starting at `start` (a line's text from its indent), to the line closing it at that indent
-function source(file, start) {
-  const src = fs.readFileSync(path.join(APP, file), 'utf8'),
-    at = src.indexOf(start);
-  assert.ok(at >= 0, `${start} in ${file}`);
-  const indent = src.slice(src.lastIndexOf('\n', at) + 1, at),
-    end = src.indexOf('\n' + indent + '}', at);
-  return src.slice(at, src.indexOf('\n', end + 1));
-}
+const { source, line } = require('./load.cjs');
 
 // ---- encodeSound: the soundtrack through WebCodecs' AudioEncoder ----
 // A fake AudioEncoder that fails as WebCodecs does: once failed (failAt: the encode() count after which it fails, in a
@@ -102,7 +90,7 @@ function encodeSoundWith(fake) {
   vm.runInContext(
     [
       source('export.jsx', 'const opusPacketSeconds'),
-      fs.readFileSync(path.join(APP, 'export.jsx'), 'utf8').match(/^const CANCELLED = .*$/m)[0],
+      line('export.jsx', 'const CANCELLED ='),
       source('export.jsx', 'async function encodeSound'),
     ].join('\n'),
     ctx,
@@ -140,6 +128,76 @@ test('encodeSound: Cancel ends the encode at the next slice, the codec closed', 
   );
   assert.equal(fake.made[0].encoded, 1);
   assert.equal(fake.made[0].state, 'closed');
+});
+
+// An Opus packet says its own length (RFC 6716, 3.1): the first byte's top five bits give the frame's, the bottom two how
+// many frames (0: one, 1 and 2: two, 3: the number in the next byte's low six bits)
+test('opusPacketSeconds: the frame length times the number of frames', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(source('export.jsx', 'const opusPacketSeconds'), ctx);
+  const seconds = vm.runInContext('opusPacketSeconds', ctx);
+  const ms = (config, code, next = 0) => Math.round(seconds([(config << 3) | code, next]) * 1e4) / 10;
+  // SILK 10–60 ms, hybrid 10 and 20, CELT 2.5–20: the first and last config of each
+  for (const [config, frame] of [
+    [0, 10],
+    [3, 60],
+    [11, 60],
+    [12, 10],
+    [15, 20],
+    [16, 2.5],
+    [31, 20],
+  ])
+    assert.equal(ms(config, 0), frame, `config ${config}`);
+  assert.equal(ms(31, 1), 40, 'two frames of one size');
+  assert.equal(ms(31, 2), 40, 'two frames of two sizes');
+  assert.equal(ms(31, 3, 3), 60, 'three frames');
+  assert.equal(ms(16, 3, 0b11000000 | 48), 120, "48 frames, the byte's top bits (VBR, padding) left out");
+});
+
+// ---- the export's capture of one layer by html2canvas, with its box-shadow drawn under it ----
+// a corner radius or shadow the painter can't read leaves the shadow out; it once failed the whole export (#292)
+test('a layer whose corner radius or shadow can’t be read is captured without its shadow, not failed', async () => {
+  const captureWith = (style) => {
+    const picture = { width: 10, height: 10 },
+      drawn = [];
+    const ctx = vm.createContext({
+      getComputedStyle: () => ({ transform: 'none', opacity: '1', ...style }),
+      html2canvas: async () => picture,
+      scale: 1,
+      skip: () => () => false,
+      onclone: () => {},
+      MARGIN: 32,
+      boxShadows: (cx, bs, b, r) => drawn.push(r),
+      free: () => {},
+      document: { createElement: () => ({ getContext: () => ({ setTransform() {}, drawImage() {} }) }) },
+    });
+    for (const s of ['class Unsupported', 'const px =', 'const shadowsOf ='])
+      vm.runInContext(line('export-draw.js', s), ctx);
+    for (const s of ['const no =', 'const radiusOf =', 'const shadowOf =', 'const capture ='])
+      vm.runInContext(source('export-draw.js', s), ctx);
+    const capture = vm.runInContext('capture', ctx);
+    return { picture, drawn, run: () => capture({}, () => ({ x: 5, y: 6, w: 10, h: 10 })) };
+  };
+  const corners = (a, b = a) => ({
+    borderTopLeftRadius: a,
+    borderTopRightRadius: b,
+    borderBottomRightRadius: a,
+    borderBottomLeftRadius: a,
+  });
+  const shadow = 'rgba(0, 0, 0, 0.28) 0px 4px 12px 0px';
+  // readable: the shadow is drawn, round the corner's radius
+  const ok = captureWith({ boxShadow: shadow, ...corners('8px') });
+  assert.notEqual((await ok.run()).bmp, ok.picture);
+  assert.deepEqual(ok.drawn, [8]);
+  for (const style of [
+    { boxShadow: shadow, ...corners('50%') },
+    { boxShadow: shadow, ...corners('8px', '0px') },
+    { boxShadow: 'inset ' + shadow, ...corners('8px') },
+  ]) {
+    const c = captureWith(style);
+    assert.deepEqual(await c.run(), { bmp: c.picture, x: 5, y: 6 }, JSON.stringify(style));
+    assert.deepEqual(c.drawn, []);
+  }
 });
 
 // ---- saveFile: a download through a Blob URL ----

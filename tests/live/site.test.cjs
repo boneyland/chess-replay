@@ -552,13 +552,12 @@ for (const name of BROWSERS)
           await page.goto(base, { waitUntil: 'load' });
           await loaded();
           assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'crossOriginIsolated');
-          assert.ok(
-            await page.evaluate(async () => {
-              await document.fonts.ready;
-              return document.fonts.check('16px "IBM Plex Sans"');
-            }),
-            'IBM Plex Sans loaded',
-          );
+          // the faces the page declared and the browser has loaded (fonts.check is true too for a font no stylesheet names)
+          const fonts = await page.evaluate(async () => {
+            await document.fonts.ready;
+            return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, ''));
+          });
+          assert.ok(fonts.includes('IBM Plex Sans'), 'IBM Plex Sans loaded: ' + JSON.stringify(fonts));
           assert.equal(await page.evaluate(() => typeof React), 'object');
           for (const p of [PAGE, 'stockfish-19-lite.js', 'stockfish-19-lite.wasm']) {
             const h = await page.evaluate(async (u) => {
@@ -2299,6 +2298,20 @@ for (const name of BROWSERS)
           await promote();
           await p.getByRole('button', { name: 'Promote to rook' }).evaluate((el) => el.click());
           await label(/bxa8=R/);
+          // Q, R, B and N on the board itself, without going to the picker
+          for (const [key, piece] of [
+            ['n', 'N'],
+            ['q', 'Q'],
+          ]) {
+            await p.getByRole('button', { name: 'Previous move (←)' }).click();
+            await board.focus();
+            await keys('ArrowDown', 'ArrowRight');
+            await promote();
+            assert.equal(await picker.count(), 4);
+            await keys(key);
+            await label(new RegExp('bxa8=' + piece));
+            assert.equal(await picker.count(), 0);
+          }
         },
       );
       // audit 2026-12-27, L16: 0:00 is the start's own time, so a line opened there stayed, under a button that did nothing
@@ -2480,20 +2493,6 @@ for (const name of BROWSERS)
         assert.deepEqual(fl.errors, []);
         await fl.ctx.close();
       });
-      await t.test('phone: a flipped board fits the width', async () => {
-        const ph = await open(browser, { width: 390, height: 844 }, phone({ hasTouch: true }));
-        await ph.page.addInitScript(() => {
-          try {
-            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ flip: true }));
-          } catch (e) {}
-        });
-        await ph.page.goto(base, { waitUntil: 'load' });
-        await ph.page.getByRole('button', { name: 'Menu' }).waitFor();
-        assert.equal((await boardBox(ph.page)).n, 32);
-        await ph.page.screenshot({ path: path.join(OUT, host + '-flipped-phone.png') });
-        assert.deepEqual(ph.errors, []);
-        await ph.ctx.close();
-      });
       // the squares a board's images stand on, as names, seen flipped or not: { e1: 'wK', … } (the default set's pieces)
       const piecesOn = (p, b, flipped) =>
         p.evaluate(
@@ -2511,6 +2510,32 @@ for (const name of BROWSERS)
           },
           { b, flipped },
         );
+      await t.test('phone: a flipped board fits the width', async () => {
+        const ph = await open(browser, { width: 390, height: 844 }, phone({ hasTouch: true }));
+        await ph.page.addInitScript(() => {
+          try {
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ flip: true }));
+          } catch (e) {}
+        });
+        await ph.page.goto(base, { waitUntil: 'load' });
+        await ph.page.getByRole('button', { name: 'Menu' }).waitFor();
+        await loadedOn(ph.page);
+        await settled(ph.page);
+        const b = await boardBox(ph.page);
+        assert.equal(b.n, 32);
+        assert.ok(b.x0 >= 0 && b.x0 + 8 * b.sq <= 390 + 0.5, 'the board is inside the width: ' + JSON.stringify(b));
+        assert.ok(8 * b.sq > 390 * 0.9, 'and fills it: ' + JSON.stringify(b));
+        const on = await piecesOn(ph.page, b, true);
+        assert.deepEqual(
+          [on.a1, on.e1, on.d8, on.h8],
+          ['wR', 'wK', 'bQ', 'bR'],
+          'seen from Black: ' + JSON.stringify(on),
+        );
+        assert.deepEqual(await wider(ph.page), [], 'no sideways scroll');
+        await ph.page.screenshot({ path: path.join(OUT, host + '-flipped-phone.png') });
+        assert.deepEqual(ph.errors, []);
+        await ph.ctx.close();
+      });
       // the board's arrows, each as the squares its tail and tip stand on and their heights on the screen (the
       // polygon's first and last points flank the tail, its fourth is the tip)
       const arrowsOn = (p, b, flipped) =>
@@ -2567,11 +2592,11 @@ for (const name of BROWSERS)
           white: (await barNames(p, /^Carlsen/)).map((x) => x.top),
           black: (await barNames(p, /^Nepomniachtchi/)).map((x) => x.top),
         };
-        if (bars.white.length && bars.black.length)
-          assert.ok(
-            Math.min(...bars.white) < Math.min(...bars.black),
-            "White's bar above Black's: " + JSON.stringify(bars),
-          );
+        assert.ok(bars.white.length && bars.black.length, 'both player bars found: ' + JSON.stringify(bars));
+        assert.ok(
+          Math.min(...bars.white) < Math.min(...bars.black),
+          "White's bar above Black's: " + JSON.stringify(bars),
+        );
         assert.deepEqual(await overflowing(p), [], 'nothing cut off');
         assert.deepEqual(await wider(p), [], 'no sideways scroll');
         await p.screenshot({ path: path.join(OUT, host + '-flipped-sideways.png') });
@@ -6684,7 +6709,7 @@ for (const name of BROWSERS)
           // 8 pieces: the opening explorer again, nothing sent
           await setUp('8/8/8/3k4/pppp4/8/8/1N1NK3 w - - 0 1');
           await p.waitForTimeout(1500);
-          assert.doesNotMatch(await text(), /Tablebase/);
+          assert.doesNotMatch(await text(), /Tablebase/i); // the title is in capitals
           assert.match(await text(), /Opening explorer/i);
           assert.equal((await sentNow()).length, 3);
           // the setting off: a 5-piece position sends nothing
@@ -6694,7 +6719,7 @@ for (const name of BROWSERS)
           await p.keyboard.press('Escape');
           await setUp('4k3/8/8/8/8/8/3RK3/7r w - - 0 1');
           await p.waitForTimeout(1500);
-          assert.doesNotMatch(await text(), /Tablebase|TB /);
+          assert.doesNotMatch(await text(), /Tablebase|\bTB /i);
           assert.equal((await sentNow()).length, 3);
           assert.deepEqual(tb.errors, []);
           await tb.ctx.close();
@@ -10700,9 +10725,18 @@ for (const name of BROWSERS)
           const ph = await open(browser, { width: 390, height: 844 }, { isMobile: true, hasTouch: true });
           await ph.page.goto(base, { waitUntil: 'load' });
           await loadedOn(ph.page);
-          const cdp = await ph.ctx.newCDPSession(ph.page);
-          await cdp.send('Input.synthesizePinchGesture', { x: 200, y: 400, scaleFactor: 2.5 });
-          assert.equal(await ph.page.evaluate(() => visualViewport.scale), 1);
+          const pinched = async (p) => {
+            const cdp = await ph.ctx.newCDPSession(p);
+            await cdp.send('Input.synthesizePinchGesture', { x: 200, y: 400, scaleFactor: 2.5 });
+            return p.evaluate(() => visualViewport.scale);
+          };
+          // the same pinch does zoom a page that allows it, so the gesture is a real one here
+          const other = await ph.ctx.newPage();
+          await other.setContent('<meta name="viewport" content="width=device-width"><p style="height:2000px">x</p>');
+          assert.ok((await pinched(other)) > 1.5, 'the pinch zooms a page that may zoom');
+          await other.close();
+          await ph.page.bringToFront();
+          assert.equal(await pinched(ph.page), 1);
           await ph.ctx.close();
         });
 
@@ -11197,6 +11231,311 @@ for (const name of BROWSERS)
           assert.ok(box.y <= insets.top + 12, `${id}: it uses the height there is, from ${box.y}`);
           await g.ctx.close();
         }
+      });
+
+      // ---- what no test reached (audit 2026-12-27, T12-T15 and T18) ----
+      await t.test(
+        'desktop: Play vs computer, Play again keeps the side, the clock, the moves before it and its Chess960 number',
+        async () => {
+          const g = await open(browser, { width: 1440, height: 900 });
+          const p = g.page,
+            stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('chess-video.files.v1')).board);
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          // the free board on position 959 with a move played: This position is not a start, so only the board has its number
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Chess960 position' }).click();
+          const explore = p.getByRole('dialog', { name: 'Chess960 position' });
+          await explore.waitFor({ timeout: 3000 });
+          await explore.getByRole('checkbox', { name: 'Random' }).click();
+          await typeFen(explore.getByRole('textbox', { name: 'Position number' }), '959');
+          await explore.getByRole('button', { name: 'Open' }).click();
+          await explore.waitFor({ state: 'detached', timeout: 3000 });
+          await p
+            .locator('.plabel')
+            .filter({ hasText: /^Start$/ })
+            .waitFor({ timeout: 5000 });
+          await settled(p);
+          const b = await boardBox(p);
+          for (const sq of ['e2', 'e4']) await p.mouse.click(square(b, sq).x, square(b, sq).y);
+          await p
+            .locator('.plabel')
+            .filter({ hasText: /1\. e4/ })
+            .waitFor({ timeout: 5000 });
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Play vs computer' }).click();
+          const dialog = p.getByRole('dialog', { name: 'Play vs computer' });
+          await dialog.waitFor({ timeout: 3000 });
+          assert.equal(await dialog.getByRole('radio', { name: 'This position' }).getAttribute('aria-checked'), 'true');
+          await dialog.getByRole('radiogroup', { name: 'You play' }).getByRole('radio', { name: 'Black' }).click();
+          await dialog.getByRole('radiogroup', { name: 'Time control' }).getByRole('radio', { name: '10+0' }).click();
+          await dialog.getByRole('button', { name: 'Start game' }).click();
+          await dialog.waitFor({ state: 'detached', timeout: 3000 });
+          await p.locator('.part-game').waitFor({ timeout: 5000 });
+          // Black is to move, the viewer: Stockfish plays nothing here
+          const asStarted = (st) => {
+            assert.deepEqual(st.moves, ['e2e4']);
+            assert.equal(st.chess960, 959, "the board's number");
+            assert.equal(st.game.from, 1);
+            assert.equal(st.game.mode, 'stockfish');
+            assert.equal(st.game.you, 'b');
+            assert.equal(st.game.tc, '10+0');
+            assert.ok(!st.game.result);
+          };
+          const first = await stored();
+          asStarted(first);
+          // a move of the game's own, which Play again starts before
+          await settled(p);
+          const fb = await boardBox(p);
+          for (const sq of ['e7', 'e5']) await p.mouse.click(square(fb, sq, true).x, square(fb, sq, true).y);
+          await p.waitForFunction(
+            () => JSON.parse(localStorage.getItem('chess-video.files.v1')).board.moves.includes('e7e5'),
+            null,
+            { timeout: 5000 },
+          );
+          await p.getByRole('button', { name: 'Resign', exact: true }).click();
+          await p.getByText('Resign this game?').waitFor({ timeout: 3000 });
+          await p.getByRole('button', { name: 'Resign', exact: true }).click();
+          await p.getByRole('button', { name: 'Play again' }).click();
+          await p.getByRole('button', { name: 'Play again' }).waitFor({ state: 'detached', timeout: 5000 });
+          const again = await stored();
+          asStarted(again);
+          assert.equal(again.fen, first.fen);
+        },
+      );
+
+      await t.test(
+        'desktop: the first Play starts from 0:00, a later one from where it is, and the end goes round',
+        async () => {
+          const g = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+          const p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          const secs = (text) => text.split(':').reduce((a, x) => a * 60 + +x, 0);
+          const now = async () => secs(await p.locator('.ptime').first().textContent());
+          const total = secs((await p.locator('.ptime-total').textContent()).replace(/[^\d:.]/g, ''));
+          const opened = await now();
+          assert.ok(opened > 1, `the page opens on the start position's frame, past the title card (${opened})`);
+          // every time shown from the press on
+          await p.evaluate(() => {
+            const el = document.querySelector('.ptime');
+            window.__times = [];
+            new MutationObserver(() => window.__times.push(el.textContent)).observe(el, {
+              subtree: true,
+              childList: true,
+              characterData: true,
+            });
+          });
+          const times = async () => (await p.evaluate(() => window.__times.splice(0))).map(secs);
+          const running = (n) => p.waitForFunction((k) => window.__times.length >= k, n, { timeout: 10000 });
+          await p.keyboard.press('Space');
+          await running(3);
+          await p.keyboard.press('Space');
+          const first = await times();
+          assert.ok(first[0] < opened && first[0] < 1, `Play went back to 0:00 (${first.slice(0, 3)}…)`);
+          // stepped to a move, it plays on from there
+          for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight');
+          await settled(p);
+          const at = await now();
+          await times();
+          await p.keyboard.press('Space');
+          await running(3);
+          await p.keyboard.press('Space');
+          const later = await times();
+          assert.ok(Math.min(...later) >= at - 0.01, `from ${at}: ${later.slice(0, 3)}…`);
+          // the end: round to the start, still playing
+          const head = p.getByRole('slider', { name: 'Playhead' });
+          await head.focus();
+          await p.keyboard.press('End');
+          await p.keyboard.press('ArrowLeft');
+          await settled(p);
+          // from the time shown before the press: at a frame a second (WebKit with no GPU) the first one drawn is past the end
+          await p.evaluate(() => (window.__times = [document.querySelector('.ptime').textContent]));
+          await p.keyboard.press('Space');
+          await p.waitForFunction(() => window.__times.some((x, i, a) => i > 0 && a[i - 1] > x), null, {
+            timeout: 20000,
+          });
+          assert.equal(await p.getByRole('button', { name: 'Pause (space)' }).count(), 1, 'still playing');
+          const round = await times(),
+            turn = round.findIndex((x, i) => i > 0 && x < round[i - 1]);
+          assert.ok(
+            round[turn - 1] > total - 3 && round[turn] < total / 2,
+            `${round[turn - 1]} to ${round[turn]} of ${total}`,
+          );
+          await p.keyboard.press('Space');
+        },
+      );
+
+      // a line belongs to the move it was opened from: dragging the seek bar on to other moves once drew it for a frame
+      // against the new one (#293)
+      await t.test(
+        'desktop: a line shown goes in the same frame as its move when the seek bar is dragged on',
+        async () => {
+          const g = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+          const p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await p.keyboard.press('Home');
+          await p
+            .locator('.plabel')
+            .filter({ hasText: /^Start$/ })
+            .waitFor({ timeout: 5000 });
+          await settled(p);
+          const b = await boardBox(p);
+          for (const sq of ['a2', 'a4']) await p.mouse.click(square(b, sq).x, square(b, sq).y);
+          await p
+            .locator('.plabel')
+            .filter({ hasText: /You 1\. a4/ })
+            .waitFor({ timeout: 5000 });
+          // every state drawn from here: the label, and the move the Moves list marks
+          await p.evaluate(() => {
+            window.__drawn = [];
+            new MutationObserver(() => {
+              const at = document.querySelector('[data-ply][aria-current]');
+              window.__drawn.push([document.querySelector('.plabel').textContent, at ? at.dataset.ply : null]);
+            }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+          });
+          const bar = await p.getByRole('slider', { name: 'Playhead' }).boundingBox(),
+            y = bar.y + bar.height / 2;
+          await p.mouse.move(bar.x + 1, y);
+          await p.mouse.down();
+          await p.mouse.move(bar.x + bar.width / 2, y, { steps: 3 });
+          await p.mouse.up();
+          await p.waitForFunction(() => window.__drawn.some(([, at]) => at != null), null, { timeout: 5000 });
+          const drawn = await p.evaluate(() => window.__drawn);
+          assert.deepEqual(
+            drawn.filter(([label, at]) => /^You/.test(label) && at != null),
+            [],
+          );
+        },
+      );
+
+      // an analysis landing rebuilds the game: the opening's name once went back to the PGN's for 50 ms (#293)
+      await t.test('desktop: the opening name in Commentary holds still while an analysis file lands', async () => {
+        const g = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = g.page,
+          fixture = (f) => path.join(ROOT, 'tests', 'fixtures', f);
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.setInputFiles('#game-files', fixture('byrne-fischer.pgn'));
+        await p.waitForFunction(() => /Rosenwald/.test(document.body.innerText), null, { timeout: 10000 });
+        await p.locator('[data-ply="3"]').click();
+        await p.waitForFunction(() => /[A-E]\d\d /.test(document.querySelector('.part-commentary').innerText), null, {
+          timeout: 10000,
+        });
+        await p.waitForTimeout(500); // the book is built 50 ms after the paint, in place of the PGN's own name
+        await p.evaluate(() => {
+          const name = () =>
+            (document.querySelector('.part-commentary').innerText.match(/[A-E]\d\d [^\n]*/) || ['none'])[0];
+          window.__names = [name()];
+          new MutationObserver(() => {
+            const n = name();
+            if (window.__names.at(-1) !== n) window.__names.push(n);
+          }).observe(document.body, { subtree: true, childList: true, characterData: true });
+        });
+        await p.setInputFiles('#game-files', fixture('byrne-fischer_analysis.json'));
+        await p.waitForFunction(() => /Accuracy|depth \d+/i.test(document.body.innerText), null, { timeout: 10000 });
+        await p.waitForTimeout(500);
+        const names = await p.evaluate(() => window.__names);
+        assert.equal(names.length, 1, JSON.stringify(names));
+        assert.notEqual(names[0], 'none');
+      });
+
+      await t.test(
+        'desktop: an open ⓘ tip stays over a scroll elsewhere, and goes with a scroll of its own box',
+        async () => {
+          const g = await open(browser, { width: 1440, height: 640 }, { newViewer: true });
+          const p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await settled(p);
+          await p.getByRole('button', { name: 'About Moves' }).focus();
+          const tip = p.getByRole('tooltip');
+          await tip.waitFor({ timeout: 3000 });
+          // the boxes that scroll: the ones without the ⓘ in them, then a scroll of one round it
+          const moved = await p.evaluate(async () => {
+            const btn = document.querySelector('button[aria-label="About Moves"]');
+            let n = 0;
+            for (const el of document.querySelectorAll('.stage *')) {
+              if (el.contains(btn) || el.scrollHeight <= el.clientHeight + 20) continue;
+              if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+              const was = el.scrollTop;
+              el.scrollTop = was ? 0 : 20;
+              if (el.scrollTop !== was) n++;
+            }
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return n;
+          });
+          assert.ok(moved > 0, 'something else scrolled');
+          await p.waitForTimeout(200);
+          assert.equal(await tip.count(), 1, 'the tip stays');
+          await p.evaluate(() => {
+            document.querySelector('button[aria-label="About Moves"]').parentElement.dispatchEvent(new Event('scroll'));
+          });
+          await tip.waitFor({ state: 'detached', timeout: 3000 });
+        },
+      );
+
+      await t.test('desktop: a PGN that can’t be made says nothing was copied, and why', async () => {
+        const g = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = g.page;
+        g.known = /Copy failed/;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          window.ChessCore.annotatedPgn = () => {
+            throw new TypeError('a move has no name');
+          };
+        });
+        const dialog = await openShare(p);
+        await dialog.getByRole('button', { name: 'Copy raw PGN' }).click();
+        const note = p.getByRole('status').filter({ hasText: 'PGN' });
+        await note.waitFor({ timeout: 3000 });
+        assert.match(
+          await note.innerText(),
+          /The PGN couldn’t be made, so nothing was copied: TypeError: a move has no name/,
+        );
+        assert.equal(await note.getByRole('textbox').count(), 0, 'no empty box to copy from');
+        await note.getByRole('button', { name: 'Dismiss' }).click();
+        await note.waitFor({ state: 'detached', timeout: 3000 });
+      });
+
+      await t.test('desktop: a cancelled Lichess sign-in says so, and a refused token asks for another', async () => {
+        const g = await open(browser, { width: 1440, height: 900 }, { newViewer: true });
+        const p = g.page;
+        g.known = /status of 401/;
+        // Lichess refuses every token (the page's own fetch replaced: see the explorer's test)
+        await g.ctx.addInitScript(() => {
+          const f = window.fetch;
+          window.__expl = [];
+          window.fetch = function (u, o) {
+            if (!String(u).startsWith('https://explorer.lichess.ovh/')) return f.apply(this, arguments);
+            window.__expl.push((o && o.headers && o.headers.Authorization) || null);
+            return Promise.resolve(new Response('no', { status: 401 }));
+          };
+        });
+        await p.goto(base + '?error=access_denied&error_description=user+cancelled&state=lichess.s1', {
+          waitUntil: 'load',
+        });
+        await loadedOn(p);
+        assert.equal(await p.evaluate(() => location.search), '', 'the answer leaves the address bar');
+        assert.equal(await p.evaluate(() => localStorage.getItem('chess-video.lichess-auth.v1')), null);
+        const online = async () => {
+          await p.getByRole('button', { name: 'Settings' }).click();
+          await p.getByRole('tab', { name: 'Online' }).click();
+        };
+        await online();
+        await p.getByRole('switch', { name: /Lichess opening explorer/ }).click();
+        await p.getByText('Lichess sign-in was cancelled.').waitFor({ timeout: 5000 });
+        await p.keyboard.press('Escape');
+        await setUpFen(p, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1');
+        await p.getByText(/Sign in to use the explorer/).waitFor({ timeout: 10000 });
+        await online();
+        await p.getByLabel('Lichess personal token').fill('lip_refused12345');
+        await p.getByRole('button', { name: 'Use this token' }).click();
+        await p.keyboard.press('Escape');
+        await p.waitForFunction(() => window.__expl.includes('Bearer lip_refused12345'), null, { timeout: 10000 });
+        await p.getByText(/Lichess refused the token/).waitFor({ timeout: 10000 });
       });
 
       // a phone held sideways used to get the 16:9 video shrunk to a board about 230 px high

@@ -25,35 +25,16 @@ test('the sample commentary has an intro and comments on moves', () => {
 test('the built page inlines the plain units verbatim', () => {
   const { plain } = require(path.join(ROOT, 'build-js.cjs'));
   const page = fs.readFileSync(path.join(ROOT, 'out', 'site', 'chess-game-video.html'), 'utf8');
-  const units = [
-    'src/pieces.js',
-    'app/chess-core.js',
-    'app/analysis-core.js',
-    'app/openings-core.js',
-    'app/board-core.js',
-    'app/edit-core.js',
-    'app/import-core.js',
-    'app/draw-core.js',
-    'app/play-core.js',
-    'app/dead-core.js',
-    'app/games-core.js',
-    'app/stored-files.js',
-    'app/settings-store.js',
-    'app/sf-engine.js',
-    'app/move-eval.js',
-    'app/game-run.js',
-    'app/engine-opponent.js',
-    'app/queen-core.js',
-    'app/sfx-core.js',
-    'app/webp-core.js',
-    'app/export-choices.js',
-    'app/export-draw.js',
-    'app/board-geo.js',
-    'app/deeper-store.js',
-    'src/sample-game.js',
-    'src/game-data.js',
-    'app/sample-analysis.js',
-  ];
+  // from build.cjs's own list: the scripts it reads as they are (the .jsx ones are compiled, and the made-up units have
+  // no file)
+  const src = fs.readFileSync(path.join(ROOT, 'build.cjs'), 'utf8'),
+    list = src.slice(src.indexOf('const units = ['), src.indexOf('\n];', src.indexOf('const units = [')));
+  const units = [...list.matchAll(/^ {2}\['[\w-]+\.js', read\(path\.join\((app|src), '([\w-]+\.js)'\)\)\],$/gm)].map(
+    (m) => `${m[1]}/${m[2]}`,
+  );
+  const named = [...list.matchAll(/read\(path\.join\((?:app|src), '[\w-]+\.js'\)\)/g)];
+  assert.equal(units.length, named.length, 'every plain script build.cjs reads is checked');
+  assert.ok(units.includes('app/chess-core.js') && units.length > 30, units.join(' '));
   for (const u of units) {
     const code = plain(fs.readFileSync(path.join(ROOT, u), 'utf8'), path.basename(u));
     assert.ok(page.includes(code), u);
@@ -345,18 +326,22 @@ test("sw.js's VERSION changes with a file it keeps only as it is used (a piece s
     'pieces',
     fs.readdirSync(path.join(ROOT, 'vendor', 'pieces')).filter((s) => !s.startsWith('.'))[0],
   );
-  const file = path.join(piece, fs.readdirSync(piece).filter((f) => !f.startsWith('.'))[0]),
-    was = fs.readFileSync(file);
-  execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
+  const file = path.join(piece, fs.readdirSync(piece).filter((f) => !f.startsWith('.'))[0]);
+  const build = (...args) =>
+    execFileSync(process.execPath, [...args, path.join(ROOT, 'build.cjs')], {
+      cwd: ROOT,
+      env: { ...process.env, CHANGE_READ: file },
+    });
+  build();
   const before = version();
   try {
-    fs.writeFileSync(file, Buffer.concat([was, Buffer.from('\n')]));
-    execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
+    // changed only as the build reads it: writing to the tracked file left it changed when a run was killed
+    build('-r', path.join(ROOT, 'tests', 'fixtures', 'change-read.cjs'));
     assert.notEqual(version(), before);
   } finally {
-    fs.writeFileSync(file, was);
-    execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT });
+    build();
   }
+  assert.equal(version(), before);
 });
 
 // the page doesn't zoom; a browser set to ignore that still can

@@ -77,3 +77,33 @@ test('every checkout in test.yml leaves no token behind (persist-credentials: fa
   assert.ok(steps.length >= 5, 'the checkouts were found');
   for (const s of steps) assert.match(s[2], /^\s+persist-credentials: false$/m, s[0]);
 });
+
+// a push that changes only ignored files runs no job: the lint job reads every script, media/record-demo.cjs too
+test('test.yml ignores no pushed script', () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  const lists = [...yml.matchAll(/^ +paths-ignore: \[(.*)\]$/gm)].map((m) =>
+    [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]),
+  );
+  assert.equal(lists.length, 2, 'for pushes and for pull requests');
+  // GitHub's patterns, the last one that matches deciding: ** any folders, * within one, ! takes a file back
+  const re = (p) =>
+    new RegExp(
+      '^' +
+        p
+          .replace(/[.+]/g, '\\$&')
+          .replace(/\*\*\/|\*\*|\*/g, (g) => ({ '**/': '(?:.*/)?', '**': '.*' })[g] || '[^/]*') +
+        '$',
+    );
+  const ignored = (list, f) =>
+    list.reduce((was, p) => (re(p.replace(/^!/, '')).test(f) ? !p.startsWith('!') : was), false);
+  const files = require('child_process').execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n');
+  const scripts = files.filter((f) => /\.(js|jsx|cjs|mjs)$/.test(f));
+  assert.ok(scripts.includes('media/record-demo.cjs'));
+  for (const list of lists) {
+    assert.deepEqual(
+      scripts.filter((f) => ignored(list, f)),
+      [],
+    );
+    assert.ok(ignored(list, 'docs/spec.md') && ignored(list, 'media/demo.mp4') && !ignored(list, 'LAYOUT.md'));
+  }
+});

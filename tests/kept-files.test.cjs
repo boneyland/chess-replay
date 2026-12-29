@@ -213,6 +213,35 @@ test('Cancel during the checksum check or the cache puts keeps nothing and rejec
   assert.equal(storage.persisted, 0);
 });
 
+// The later checks (halt) would still reject in the end: what a Cancel must do here is stop the bytes at once
+test('Cancel while the bytes arrive stops the download there, and one before the start fetches no bytes', async () => {
+  reset();
+  let ctl = new AbortController(),
+    got = 0;
+  await assert.rejects(
+    K.download({
+      signal: ctl.signal,
+      onProgress: (n) => {
+        got = n;
+        if (n > A.length) ctl.abort(); // b.bin's first chunk is in, four are to come
+      },
+    }),
+    (e) => e.name === 'AbortError',
+  );
+  assert.ok(got > A.length && got < A.length + B.length, `stopped part-way (${got} of ${K.total()})`);
+  assert.equal(await K.present(), false);
+  reset();
+  ctl = new AbortController();
+  ctl.abort();
+  got = 0;
+  await assert.rejects(
+    K.download({ signal: ctl.signal, onProgress: (n) => (got = n) }),
+    (e) => e.name === 'AbortError',
+  );
+  assert.equal(got, 0);
+  assert.equal(await K.present(), false);
+});
+
 test('present is true only with both files; remove empties the cache', async () => {
   reset();
   await K.download();

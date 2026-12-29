@@ -6,7 +6,8 @@ const fs = require('fs'),
   vm = require('vm');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'app', 'drag-scroll.js'), 'utf8');
 
-function load() {
+// calm: the system asks for reduced motion
+function load({ calm = false } = {}) {
   const on = {},
     frames = [];
   let now = 1000;
@@ -47,7 +48,7 @@ function load() {
       }
     },
     addEventListener: (type, fn) => (on[type] = on[type] || []).push(fn),
-    matchMedia: () => ({ matches: false }),
+    matchMedia: (q) => ({ matches: calm && q === '(prefers-reduced-motion: reduce)' }),
     getComputedStyle: (el) => ({ overflowX: 'visible', overflowY: el.overflowY || 'visible' }),
     requestAnimationFrame: (fn) => frames.push(fn),
     cancelAnimationFrame: () => {},
@@ -147,4 +148,48 @@ test('a move with no button down ends a drag whose let-go never came', () => {
   d.ptr('pointermove', 299, { buttons: 2 });
   d.ptr('pointermove', 200);
   assert.equal(d.box.scrollTop, 50);
+});
+
+// a drag let go while moving, as the first test's, which glides
+function fling(d, end = 'pointerup') {
+  d.ptr('pointerdown', 300, { button: 0, target: d.box });
+  d.at(1010);
+  d.ptr('pointermove', 290);
+  d.at(1020);
+  d.ptr('pointermove', 250);
+  assert.equal(d.box.scrollTop, 50, 'the drag itself scrolls');
+  d.at(1025);
+  d.ptr(end, 250);
+}
+
+test('under reduced motion a drag scrolls but never glides on', () => {
+  const d = load({ calm: true });
+  fling(d);
+  assert.ok(!d.DragScroll.gliding(d.box));
+  assert.equal(d.frames.length, 0);
+  assert.equal(d.box.scrollTop, 50);
+});
+
+test('a drag the browser cancels stops where it is, with no glide', () => {
+  const d = load();
+  fling(d, 'pointercancel');
+  assert.ok(!d.DragScroll.gliding(d.box));
+  assert.equal(d.frames.length, 0);
+  assert.equal(d.box.scrollTop, 50);
+  assert.equal(d.root.style.cursor, '');
+});
+
+test('only the left mouse button drags: not another button, nor a finger, which scrolls by itself', () => {
+  for (const press of [
+    { button: 1, buttons: 5 },
+    { button: 2, buttons: 3 },
+    { button: 0, pointerType: 'touch' },
+  ]) {
+    const d = load();
+    d.ptr('pointerdown', 300, { target: d.box, ...press });
+    d.at(1010);
+    // the left button is held in these moves, so only the press itself says it is no drag
+    d.ptr('pointermove', 250, { buttons: press.buttons || 1 });
+    assert.equal(d.box.scrollTop, 0, JSON.stringify(press));
+  }
 });
