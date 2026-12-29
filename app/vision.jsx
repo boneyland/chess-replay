@@ -88,6 +88,9 @@ function CropBox({ bitmap, box, onBox, w, h, onKeyDown, label }) {
     cv.height = Math.round(h * dpr);
     const g = cv.getContext('2d');
     g.imageSmoothingQuality = 'high';
+    // a transparent picture on white, as the reader sees it (vision-worker.js), not on the panel's colour
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(bitmap, 0, 0, cv.width, cv.height);
   }, [bitmap, w, h]);
   const down = (handle) => (e) => {
@@ -390,7 +393,10 @@ function VisionDialog({ again, onRead, onClose }) {
       });
       if (!live.current.alive) throw new Error('Closed');
       const cv = new OffscreenCanvas(r.dw, r.dh);
-      cv.getContext('2d').drawImage(crop, 0, 0);
+      const g = cv.getContext('2d');
+      g.fillStyle = '#ffffff'; // on white here too, for the picture beside Edit position's board
+      g.fillRect(0, 0, r.dw, r.dh);
+      g.drawImage(crop, 0, 0);
       const png = cv.convertToBlob({ type: 'image/png' });
       const c = crop;
       crop = null;

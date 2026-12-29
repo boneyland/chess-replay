@@ -217,7 +217,8 @@ function ResultBar({ w, d, b, height }) {
 
 // A move row played from the keyboard (Enter or Space) is replaced by the next position's list, which would drop the focus
 // to the page: the new list's first row takes it once it shows (an answer still loading waits), unless the focus has
-// gone somewhere else meanwhile. top: the list's container; returns the row's onKeyDown, given play(event, uci)
+// gone somewhere else meanwhile. A tablebase move's button (.tb-move) is a row here too.
+// top: the list's container; returns the row's onKeyDown, given play(event, uci)
 function useRowFocus(top) {
   const want = React.useRef(false);
   React.useLayoutEffect(() => {
@@ -227,7 +228,7 @@ function useRowFocus(top) {
       want.current = false;
       return;
     }
-    const row = top.current.querySelector('.expl-row');
+    const row = top.current.querySelector('.expl-row, .tb-move');
     if (row) {
       want.current = false;
       row.focus();

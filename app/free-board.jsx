@@ -886,6 +886,7 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
               targets={input.targets}
               drag={input.drag}
               promo={input.promo}
+              onPromo={input.pickPromo}
               castle={input.castle}
               onCastle={input.pickCastle}
               {...(still ? stillInput : input.handlers)}

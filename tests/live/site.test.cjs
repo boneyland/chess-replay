@@ -2092,6 +2092,120 @@ for (const name of BROWSERS)
         assert.deepEqual(pr.errors, []);
         await pr.ctx.close();
       });
+      // audit 2026-12-27, L17: the picker's squares said they were buttons but took no focus and no press of their own (a
+      // screen reader's press is a click with no pointer)
+      await t.test(
+        'desktop: the promotion picker takes Tab, Enter and Esc, and gives the board the focus back',
+        async () => {
+          const g = await open(browser, { width: 1440, height: 900 });
+          const p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await p.setInputFiles('#game-files', {
+            name: 'promo.pgn',
+            mimeType: 'text/plain',
+            buffer: Buffer.from('1. e4 d5 2. exd5 c6 3. dxc6 Qd6 4. cxb7 Qd5 *'),
+          });
+          const label = (re) => p.locator('.plabel').filter({ hasText: re }).waitFor({ timeout: 5000 });
+          await p.waitForFunction(() => /Qd5/.test(document.body.innerText), null, { timeout: 10000 });
+          await p.keyboard.press('End');
+          await label(/Qd5/);
+          const board = p.getByRole('application', { name: 'Board' }),
+            picker = p.getByRole('button', { name: /^Promote to / });
+          const focused = () => p.evaluate(() => document.activeElement.getAttribute('aria-label'));
+          const keys = async (...ks) => {
+            for (const k of ks) await p.keyboard.press(k);
+          };
+          await board.focus();
+          // from e4 to b7, the pawn picked up and put on a8
+          await keys('ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+          const promote = () => keys('Enter', 'ArrowUp', 'ArrowLeft', 'Enter');
+          await promote();
+          assert.equal(await picker.count(), 4);
+          assert.equal(await focused(), 'Board', 'Q, R, B and N still work on the board');
+          await keys('Tab');
+          assert.equal(await focused(), 'Promote to queen');
+          await keys('Escape');
+          assert.equal(await picker.count(), 0);
+          assert.equal(await focused(), 'Board');
+          await keys('ArrowDown', 'ArrowRight');
+          await promote();
+          await keys('Tab', 'Tab');
+          assert.equal(await focused(), 'Promote to knight');
+          await keys('Enter');
+          await label(/bxa8=N/);
+          assert.equal(await picker.count(), 0);
+          assert.equal(await focused(), 'Board');
+          // a screen reader's press, on a second promotion from the game's own position
+          await p.getByRole('button', { name: 'Previous move (←)' }).click();
+          await board.focus();
+          await keys('ArrowDown', 'ArrowRight');
+          await promote();
+          await p.getByRole('button', { name: 'Promote to rook' }).evaluate((el) => el.click());
+          await label(/bxa8=R/);
+        },
+      );
+      // audit 2026-12-27, L16: 0:00 is the start's own time, so a line opened there stayed, under a button that did nothing
+      await t.test('desktop: Back to start leaves an own line opened at the start', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.keyboard.press('Home');
+        const label = (re) => p.locator('.plabel').filter({ hasText: re }).waitFor({ timeout: 5000 });
+        const own = async () => {
+          await label(/^Start$/);
+          await settled(p);
+          const b = await boardBox(p),
+            from = square(b, 'a2'),
+            to = square(b, 'a4');
+          await p.mouse.move(from.x, from.y);
+          await p.mouse.down();
+          await p.mouse.move(to.x, to.y, { steps: 8 });
+          await p.mouse.up();
+          await label(/You .*a4/);
+        };
+        const start = p.getByRole('button', { name: 'Back to start (Home)' });
+        await own();
+        await start.click();
+        await label(/^Start$/);
+        assert.ok(await start.isDisabled(), 'nothing left to go back to');
+        await own();
+        await p.keyboard.press('Home');
+        await label(/^Start$/);
+      });
+      // audit 2026-12-27, L19: the new colour waited for the next render. Not in Firefox: driven over WebDriver BiDi, it
+      // can't be given the setting
+      await t.test('desktop: the coordinates follow the contrast setting as it changes', async (st) => {
+        if (name === 'firefox') return st.skip('no contrast emulation');
+        const g = await open(browser, { width: 1440, height: 900 }, { contrast: 'no-preference' });
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.waitForTimeout(1500); // whatever still renders as the page starts
+        // the rank numbers' colours, on light and dark squares
+        const inks = () =>
+          p.evaluate(() => [
+            ...new Set(
+              [...document.querySelectorAll('span')]
+                .filter((e) => /^[1-8]$/.test(e.textContent) && e.style.left === '6px')
+                .map((e) => getComputedStyle(e).color),
+            ),
+          ]);
+        const was = await inks();
+        assert.equal(was.length, 2, `the board's own colours: ${was}`);
+        await p.emulateMedia({ contrast: 'more' });
+        await p.waitForFunction(() => matchMedia('(prefers-contrast: more)').matches, null, { timeout: 5000 });
+        await p.waitForTimeout(300);
+        const more = await inks();
+        assert.ok(
+          more.every((c) => c === 'rgb(0, 0, 0)' || c === 'rgb(255, 255, 255)'),
+          `black or white: ${more}`,
+        );
+        await p.emulateMedia({ contrast: 'no-preference' });
+        await p.waitForTimeout(300);
+        assert.deepEqual(await inks(), was);
+      });
       // Flip board turns every square→pixel conversion: pieces, the eval bar, the player bars, and the pointer input
       await t.test('desktop: Flip board turns the board and keeps moves under the pointer', async () => {
         const fl = await open(browser, { width: 1440, height: 900 });
@@ -5292,6 +5406,41 @@ for (const name of BROWSERS)
         assert.deepEqual(g.errors, []);
         await g.ctx.close();
       });
+      // audit 2026-12-27, L24: the crop step drew a transparent picture on the dialog's colour, the reader sees it on white
+      await t.test('desktop: Position from image: a transparent picture shows on white', async () => {
+        const g = await open(browser, { width: 1440, height: 900 }, { colorScheme: 'dark' });
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          window.Vision.kept.present = async () => true;
+        });
+        await p.getByRole('button', { name: 'Import game' }).click();
+        await p
+          .getByRole('dialog', { name: 'Import game' })
+          .getByRole('button', { name: /^Position from image/ })
+          .click();
+        const dialog = p.getByRole('dialog', { name: 'Position from image' });
+        await dialog.getByRole('button', { name: 'Choose image' }).waitFor({ timeout: 5000 });
+        await p.evaluate(async () => {
+          const cv = new OffscreenCanvas(300, 300);
+          cv.getContext('2d').fillRect(0, 0, 150, 300); // the left half black, the right half nothing
+          const dt = new DataTransfer();
+          dt.items.add(new File([await cv.convertToBlob({ type: 'image/png' })], 'clear.png', { type: 'image/png' }));
+          const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+          if (e.clipboardData.items.length !== 1) Object.defineProperty(e, 'clipboardData', { value: dt });
+          document.dispatchEvent(e);
+        });
+        const canvas = dialog.getByRole('group').locator('canvas');
+        await canvas.waitFor({ timeout: 10000 });
+        const at = (fx) =>
+          canvas.evaluate(
+            (cv, fx) => [...cv.getContext('2d').getImageData(cv.width * fx, cv.height / 2, 1, 1).data],
+            fx,
+          );
+        assert.deepEqual(await at(0.25), [0, 0, 0, 255]);
+        assert.deepEqual(await at(0.75), [255, 255, 255, 255]);
+      });
       // Position from image (the board reader in a Worker, its 56 MB downloaded from the site on the click): a Lichess
       // screenshot reads exactly, turned and read again; a pasted picture replaces the one at Back to crop; the same
       // screenshot turned a quarter in the file with EXIF Orientation 6 reads the same; a file that isn't a picture and
@@ -6373,6 +6522,37 @@ for (const name of BROWSERS)
           await tb.ctx.close();
         },
       );
+      // audit 2026-12-27, L23: the move's button goes with its position, and the focus went to the page
+      await t.test('desktop: a tablebase move played by Enter hands the focus to the next moves', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        await fakeTablebase(g.ctx);
+        const p = g.page,
+          FEN = '8/8/8/4k3/8/8/3KB3/7N w - - 0 1';
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const enter = async (part, where) => {
+          const move = p.locator(part + ' .tb-move', { hasText: /^Ke3(?![a-z0-9=+#])/ });
+          await move.waitFor({ timeout: 20000 });
+          await move.focus();
+          await p.keyboard.press('Enter');
+          await p.waitForFunction(() => /DTZ 54/.test(document.body.innerText), null, { timeout: 20000 });
+          await assert.doesNotReject(
+            p.waitForFunction((s) => document.activeElement.matches(s + ' .tb-move'), part, { timeout: 3000 }),
+            where,
+          );
+        };
+        await setUpFen(p, FEN);
+        await enter('.part-tablebase', 'on the free board');
+        // a loaded game's Analysis panel
+        await p.setInputFiles('#game-files', {
+          name: 'endgame.pgn',
+          mimeType: 'text/plain',
+          buffer: Buffer.from(`[SetUp "1"]\n[FEN "${FEN}"]\n\n1. Ke3 *`),
+        });
+        await p.locator('.part-tablebase').waitFor({ state: 'detached', timeout: 10000 });
+        await p.keyboard.press('Home');
+        await enter('.tb-block', 'in the replay');
+      });
       // a tablebase answer that failed (offline) is asked again when the browser says it's back online, with the
       // position still on the board: before, the box said Not available until the viewer stepped away and back
       await t.test('desktop: a failed tablebase answer is asked again when the page comes back online', async () => {
@@ -10772,6 +10952,67 @@ for (const name of BROWSERS)
         );
         assert.deepEqual(ph.errors, []);
         await ph.ctx.close();
+      });
+
+      // audit 2026-12-27, L24: Firefox for Android reports an innerWidth far past the screen after a turn (763 for a page
+      // 366 px wide), and the tip was placed by it
+      await t.test('phone: an ⓘ tip stays on the screen when innerWidth is wrong', async () => {
+        const g = await open(browser, { width: 390, height: 844 }, phone({ hasTouch: true }));
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 763 }));
+        const about = p.getByRole('button', { name: 'About Moves' });
+        await about.scrollIntoViewIfNeeded();
+        // by the keyboard's focus, at the page's right edge
+        await about.evaluate((el) => {
+          el.style.cssText = 'position: fixed; right: 4px; top: 300px';
+          el.click();
+        });
+        const tip = p.getByRole('tooltip');
+        await tip.waitFor({ timeout: 3000 });
+        const r = await tip.boundingBox();
+        assert.ok(r.x >= 8 - 0.5 && r.x + r.width <= 390 - 8 + 0.5, `the tip from ${r.x} to ${r.x + r.width}`);
+      });
+      // audit 2026-12-27, L22: the Menu's height limit left out the safe areas (an iPhone's home-screen app has 34 px at
+      // the foot) and, on a desktop, some of the bar's height. The Menu is made too tall to fit: it scrolls, its top on
+      // the screen. Only Chromium can be given insets
+      await t.test('the Menu never starts above the screen, safe areas included', async () => {
+        const none = { top: 0, bottom: 0, left: 0, right: 0 };
+        for (const [width, height, insets] of [
+          [390, 844, none],
+          [844, 390, none],
+          [1440, 900, none],
+          [390, 844, { ...none, top: 47, bottom: 34 }],
+          [844, 390, { ...none, left: 47, right: 47, bottom: 21 }],
+          [800, 480, { ...none, bottom: 34 }],
+          [1000, 700, { ...none, top: 24, bottom: 34 }],
+        ]) {
+          if (insets !== none && name !== 'chromium') continue;
+          const g = await open(browser, { width, height }, width < 900 ? phone({ hasTouch: true }) : {});
+          const p = g.page;
+          if (insets !== none)
+            await (await g.ctx.newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets });
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await settled(p);
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          const menu = p.locator('.pmenu-open .dock-items, .dock-pop');
+          await menu.waitFor();
+          await animationsDone(p);
+          const file = `${host}-menu-${width}x${height}${insets === none ? '' : '-insets'}.png`;
+          await p.screenshot({ path: path.join(OUT, file) });
+          await menu.evaluate((el) => {
+            const d = document.createElement('div');
+            d.style.cssText = 'flex: none; width: 9px; height: 3000px';
+            el.append(d);
+          });
+          const box = await menu.boundingBox(),
+            id = `${width}×${height}, insets ${JSON.stringify(insets)}`;
+          assert.ok(box.y >= insets.top + 4, `${id}: the menu's top at ${box.y}`);
+          assert.ok(box.y <= insets.top + 12, `${id}: it uses the height there is, from ${box.y}`);
+          await g.ctx.close();
+        }
       });
 
       // a phone held sideways used to get the 16:9 video shrunk to a board about 230 px high

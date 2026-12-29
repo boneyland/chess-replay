@@ -225,6 +225,11 @@ function Stage({
     };
     glideRef.current = requestAnimationFrame(tick);
   };
+  // Back to start: 0:00, and out of a line shown there, which a seek leaves open (its move, the start, stays the same)
+  const toStart = () => {
+    seek(0);
+    if (nav && nav.current && nav.current.leaveLine) nav.current.leaveLine();
+  };
   const togglePlay = () => {
     stopGlide();
     if (!playingRef.current && freshRef.current != null && Math.abs(timeRef.current - freshRef.current) < 1e-6)
@@ -259,7 +264,8 @@ function Stage({
     },
     [holdKeep],
   );
-  const colsRef = React.useRef(null); // the last column count, for the switch's hysteresis
+  // the column count, with what it needs to remember between measures (the switch's hysteresis)
+  const [pickCols] = React.useState(LayoutCore.columnPicker);
   React.useEffect(() => {
     if (still) setPlaying(false);
   }, [still]);
@@ -276,7 +282,6 @@ function Stage({
   React.useLayoutEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    const off = {}; // what each column count leaves of the viewport for the area, as last seen (LayoutCore.pickColumns)
     const measure = () => {
       // sh: the whole stage's height, which the slim bar doesn't change (the area's does), so it can decide the bar
       // the area's own padding (one column's, shell.html) is outside the page
@@ -293,8 +298,7 @@ function Stage({
       // the viewport, which caps the board's size (LayoutCore)
       const vw = document.documentElement.clientWidth,
         vh = document.documentElement.clientHeight;
-      const cols = LayoutCore.pickColumns({ w, h, vw, vh, text, video, was: colsRef.current, off });
-      colsRef.current = cols;
+      const cols = pickCols({ w, h, vw, vh, text, video });
       setArea((a) =>
         a.w === w &&
         a.h === h &&
@@ -314,7 +318,7 @@ function Stage({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, video]);
+  }, [text, video, pickCols]);
   const { w, h, cols, sh } = area;
   const hRef = React.useRef(h);
   hRef.current = h;
@@ -400,7 +404,7 @@ function Stage({
           t = clamp(timeRef.current + d, 0, duration);
         seek(t);
         settle(t, d);
-      } else if (e.key === '0' || e.code === 'Home') seek(0);
+      } else if (e.key === '0' || e.code === 'Home') toStart();
       else if (e.key === ',' || e.key === '.') {
         e.preventDefault();
         const d = e.key === '.' ? 1 : -1;
@@ -516,7 +520,7 @@ function Stage({
         still={still}
         dock={dock && dockBox(dock, area, dockExtra)}
         onPlayPause={togglePlay}
-        onReset={() => seek(0)}
+        onReset={toStart}
         onSeek={seek}
         onSettle={settle}
       />

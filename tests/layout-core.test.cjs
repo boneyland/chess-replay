@@ -700,6 +700,33 @@ test('the column count settles in every window, from either count', () => {
   assert.ok(guarded > 0, 'no window here needs the guard');
 });
 
+// audit 2026-12-27, L20: Stage forgot it at each Play and Pause, so a window that needs the guard changed layout there
+test('Play and Pause keep what each column count left of the window', () => {
+  const moved = [];
+  let checked = 0;
+  for (let vw = 360; vw <= 1600; vw += 20)
+    for (let vh = 300; vh <= 1300; vh += 10)
+      for (const text of [1, 1.3]) {
+        const pick = LC.columnPicker(),
+          room = leaves(vw, vh),
+          area = (c) => ({ w: vw - room[c][0], h: vh - room[c][1], vw, vh, text });
+        // a short window is meant to change: a video keeps two columns there
+        const same = (c, prevCols) =>
+          LC.columns({ ...area(c), prevCols }) === LC.columns({ ...area(c), prevCols, video: true });
+        if (![1, 2].every((c) => same(c, 1) && same(c, 2))) continue;
+        checked++;
+        let cols = 2;
+        const settle = (video) => {
+          for (let i = 0; i < 6; i++) cols = pick({ ...area(cols), video });
+          return cols;
+        };
+        const seen = [settle(false), settle(true), settle(false)];
+        if (new Set(seen).size > 1) moved.push(`${vw}x${vh} text ${text}: ${seen}`);
+      }
+  assert.ok(checked > 1000, `${checked} windows checked`);
+  assert.deepEqual(moved, []);
+});
+
 test('a one-column window stays so while two columns would leave over a quarter of the height empty', () => {
   // not tall for its width, and the board beside the sidebar over 380 px: only the empty height decides
   const at = (prevCols) => LC.columns({ w: 780, h: 595, prevCols });
