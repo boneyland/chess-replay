@@ -2540,6 +2540,10 @@ function PlayerBar({ M, T, S, side, a, pieces, strip }) {
   );
 }
 
+// translate="no" for a player's name, which the browser's page translation should leave alone, but not for the words
+// that stand for one nobody gave
+const nameTranslate = (name) => (['White', 'Black', 'You'].includes(name) ? undefined : 'no');
+
 // A player bar, the replay's and the free board's: the side's mark, the name and rating, the pieces it has taken (taken:
 // a count by type, more of the opponent's than of its own; none drawn where it's less) and its material edge pts, and
 // the clock ({ s, active }, or null) at the right. The full name, title and rating always; where the bar is too narrow
@@ -2644,7 +2648,7 @@ function SideBar({ side, a, name, rating, taken, pts, clock, strip }) {
       <span style={{ display: 'flex', alignItems: 'baseline', gap: tx(10) * k, minWidth: 0, whiteSpace: 'nowrap' }}>
         <span
           title={name}
-          translate="no"
+          translate={nameTranslate(name)}
           dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             font: `600 ${tx(20) * k}px ${SANS}`,
@@ -2750,7 +2754,7 @@ function StackedBar({ side, a, name, rating, shown, pts, clock, lay = L, ghost =
         />
         <span
           title={name}
-          translate="no"
+          translate={nameTranslate(name)}
           dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             // 1.3 in the pinned column, whose two-line names had their descenders clipped at 1.2

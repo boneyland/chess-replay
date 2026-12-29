@@ -5489,8 +5489,8 @@ for (const name of BROWSERS)
         await ep.ctx.close();
       });
       // The players' names, asked in the Play dialogs: on the bars, remembered, and kept through the editor and Play again
-      const namesPage = async () => {
-        const ep = await open(browser, { width: 1440, height: 900 });
+      const namesPage = async (viewport = { width: 1440, height: 900 }) => {
+        const ep = await open(browser, viewport);
         const p = ep.page;
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
@@ -5608,6 +5608,23 @@ for (const name of BROWSERS)
         await bars('Ben', 'Anna');
         await ctx.close();
       });
+      // A phone held sideways is shorter than the dialog, which scrolls: it opens at its top, where the name is, though
+      // Start game at its foot has the focus. The browser's page translation leaves names alone, not the words that stand for one
+      await t.test(
+        'phone, sideways: Play vs computer opens at its top; only names are kept from translation',
+        async () => {
+          const { p, ctx, openPlay, field } = await namesPage({ width: 844, height: 390 });
+          const d = await openPlay('Play vs computer');
+          await field(d, 'Your name').waitFor({ timeout: 3000 });
+          assert.equal(await d.evaluate((e) => e.scrollTop), 0);
+          assert.equal(await d.evaluate((e) => document.activeElement.textContent), 'Start game');
+          await p.keyboard.press('Enter');
+          const kept = (name) => p.locator(`.part-player-bar [title="${name}"]`).first().getAttribute('translate');
+          assert.equal(await kept('Stockfish 19'), 'no');
+          assert.equal(await kept('You'), null);
+          await ctx.close();
+        },
+      );
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them
