@@ -541,9 +541,7 @@ const ce = console.error; console.error = (...a) => { __errs.push(a.map(String).
     const b = await boardBox(page);
     const picker = () =>
       js(() =>
-        [...document.querySelectorAll('[role="button"]')]
-          .map((e) => e.getAttribute('aria-label'))
-          .filter((l) => /^Promote to /.test(l || '')),
+        [...document.querySelectorAll('button[aria-label^="Promote to "]')].map((e) => e.getAttribute('aria-label')),
       );
     await drag(square(b, 'b7'), square(b, 'a8'));
     await until(() => document.querySelectorAll('[aria-label^="Promote to "]').length > 0, 5000, 'no promotion picker');
