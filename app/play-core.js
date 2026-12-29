@@ -244,9 +244,9 @@
   }
 
   // A new game from the board's start: no moves yet, the clocks full and stopped (they start with the first move).
-  // opts { mode: 'human' | 'stockfish', you: 'w' | 'b', keep } (vs human by default; you only against Stockfish; keep:
-  // from the move shown, keeping the moves up to it, and dropping those after; names { w, b }: the players', either
-  // left out or empty for none)
+  // opts { mode: 'human' | 'stockfish', you: 'w' | 'b', keep, names } (vs human by default; you only against Stockfish; keep:
+  // from the move shown, keeping the moves up to it, and dropping those after). names { w, b }: the players', either
+  // left out or empty for none
   function start(board, tc, date, { mode = 'human', you = 'w', keep = false, names } = {}) {
     const n = keep ? board.upto + 1 : 0,
       t = parseTc(tc),
