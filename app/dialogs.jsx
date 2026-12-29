@@ -219,10 +219,12 @@ function DialogBox({ label, part, className, onClose, children }) {
   const box = React.useRef(null);
   React.useEffect(() => {
     const first = box.current && box.current.querySelector('[data-autofocus]');
-    if (first) first.focus();
+    // a button at the foot of a box taller than the screen leaves it at its top; a field is scrolled to, to be typed in
+    if (first) first.focus({ preventScroll: first.tagName === 'BUTTON' });
   }, []);
   const onKey = (e, root = e.currentTarget) => {
     e.stopPropagation();
+    if (composing(e.nativeEvent || e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -300,6 +302,28 @@ function DialogChoice({ label, value, options, onChange }) {
         ))}
       </div>
     </div>
+  );
+}
+
+// A player's name in the Play dialogs; none: what shows when it is left empty. Cut to the longest name kept, not by
+// maxLength, which counts an emoji as two; text still being composed is left alone until it is done
+function NameField({ label, none, value, onChange }) {
+  const { clipName } = window.PlayCore;
+  return (
+    <label className="play-name">
+      <span className="play-label">{label}</span>
+      <input
+        type="text"
+        className="twk-field dlg-field"
+        placeholder={none}
+        spellCheck={false}
+        autoComplete="off"
+        dir="auto"
+        value={value}
+        onChange={(e) => onChange(e.nativeEvent.isComposing ? e.target.value : clipName(e.target.value))}
+        onCompositionEnd={(e) => onChange(clipName(e.target.value))}
+      />
+    </label>
   );
 }
 
@@ -408,6 +432,8 @@ function Chess960Dialog({ pick, onOpen, onClose }) {
 // position) plays on from it with those moves: onStart({ here, tc, you })
 // pick960: Start from › Chess960's Random / number choice to open with (Settings'); that start is
 // onStart({ fen, chess960, pick960, tc, you }), the number drawn or typed, and pick960 the choice to remember
+// names { w, b, you }: the names last given; every choice above has names too, as typed: { w, b }, or { you } against
+// the computer
 function PlayDialog({
   mode = 'human',
   setUpFen,
@@ -415,6 +441,7 @@ function PlayDialog({
   clock,
   side,
   initial,
+  names,
   pick960,
   onStart,
   onSetUp,
@@ -429,13 +456,14 @@ function PlayDialog({
     initial ? initial.tc : window.PlayCore.TIME_CONTROLS.includes(clock) ? clock : null,
   );
   const [you, setYou] = React.useState(initial ? initial.you : ['w', 'b', 'random'].includes(side) ? side : 'w');
+  const [who, setWho] = React.useState({ ...names, ...(initial && initial.names) });
   const [c960, setC960] = React.useState(pick960 || { random: true, no: '' });
   const editFirst = from === 'setup' && !setUpFen,
     image = from === 'image' && !!onFromImage,
     is960 = from === '960';
   const bad960 = is960 && !c960.random && no960(c960.no) == null;
   const [focusNo] = React.useState(bad960);
-  const choices = { tc, you: sfGame ? you : null };
+  const choices = { tc, you: sfGame ? you : null, names: sfGame ? { you: who.you } : { w: who.w, b: who.b } };
   const start = () => {
     if (image) return onFromImage(choices);
     if (editFirst) return onSetUp(choices);
@@ -458,6 +486,25 @@ function PlayDialog({
   const n = at ? at.moves.length : 0;
   return (
     <DialogBox label={sfGame ? 'Play vs computer' : 'Play vs human'} part="play" onClose={onClose}>
+      <div className="play-row play-names">
+        {sfGame ? (
+          <NameField label="Your name" none="You" value={who.you} onChange={(you) => setWho({ ...who, you })} />
+        ) : (
+          <React.Fragment>
+            <NameField label="White" none="White" value={who.w} onChange={(w) => setWho({ ...who, w })} />
+            <NameField label="Black" none="Black" value={who.b} onChange={(b) => setWho({ ...who, b })} />
+            <button
+              type="button"
+              className="twk-btn secondary"
+              aria-label="Swap names"
+              title="Swap names"
+              onClick={() => setWho({ ...who, w: who.b, b: who.w })}
+            >
+              Swap
+            </button>
+          </React.Fragment>
+        )}
+      </div>
       <DialogChoice label="Start from" value={from} options={froms} onChange={setFrom} />
       {is960 && <Chess960Pick random={c960.random} no={c960.no} onChange={setC960} focus={focusNo} />}
       {sfGame && (
@@ -576,7 +623,17 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
               <li key={e.id} className="games-row">
                 <div className="games-text">
                   <span className="games-head">{head}</span>
-                  <span className="games-meta">{meta}</span>
+                  <span className="games-meta">
+                    {/* each name on its own, so one written right to left doesn't swap the two. (A game that can't be
+                        opened has only its raw record, whose names nothing has checked) */}
+                    {b && P.playersText(g) && (
+                      <React.Fragment>
+                        <PlayerBdi name={P.playerName(g, 'w')} /> – <PlayerBdi name={P.playerName(g, 'b')} />
+                        {' · '}
+                      </React.Fragment>
+                    )}
+                    {meta}
+                  </span>
                 </div>
                 {ask === e.id ? (
                   <div className="games-btns">

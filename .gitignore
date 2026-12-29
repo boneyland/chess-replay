@@ -8,6 +8,7 @@ __pycache__/
 # local only
 games/
 .superpowers/
+docs/plans/
 .claude/*
 
 # Local MCP configuration

@@ -33,6 +33,18 @@ The viewer sees a position or puzzle somewhere (a book diagram, a screen, someon
 - Copy FEN copies the editor's FEN.
 - **From the Play dialogs**: Play vs human and Play vs computer always offer Start from (This position where the board shows more than the start, Starting position, Set-up position, and From image where the board reader can run). With no position set up on the board, Set-up position turns Start game into **Set up position…**, which opens the editor keeping the dialog's choices (time control, side); there Done reads **Start game** and starts the game from the position, and Cancel brings the dialog back as it was.
 
+## Player names
+
+Built 2026-12-30.
+
+- The Play dialogs ask for them, always optional: **White** and **Black** (with **Swap**) in Play vs human, **Your name** in Play vs computer (the computer stays "Stockfish 19"). An empty one shows "White", "Black" or "You".
+- Remembered in this browser as settings, filled in next time: `playWhite` and `playBlack`, and `playName` apart from them. Settings › Reset all settings clears them, and its dialog says so.
+- Shown in the player bars, My games' rows ("Anna – Ben", White first) and the PGN's `White` and `Black`, so a finished game reopened from My games has them in the replay and the video. Messages about the rules keep the colours ("White resigned").
+- Fixed once the game starts; **Play again** keeps them on the same sides.
+- `PlayCore` has the rules: `game.names` `{ w, b }` (left out when nobody gave one; only the player's against Stockfish), cleaned by `cleanName` as typed and again when read from storage: one line, at most 40 characters, without the characters that turn the text around them. A name with nothing to see in it, `?` or `-` (no name in a PGN) counts as empty. The field itself stops at the same 40 (`clipName`; an emoji is one).
+- Esc, Enter and Tab pressed while an input method composes a name are the input method's (`composing`, `app/engine.jsx`), so they neither close the dialog nor leave the field.
+- The replay's title and end cards show the short name (`surname`: the part before the first comma that isn't empty), and the end card says "You win" for the player who gave no name (`ChessCore.winnerOf`). There, as in the bars, My games and the menu's status line, page translation leaves names alone, and a right-to-left name doesn't reorder the text around it (`PlayerBdi`).
+
 ## Play vs human
 
 - Two players at one screen, from the starting position or a set-up position: the board's, or one set up in the editor from the dialog (Edit position). The board turns to the side to move after each move. No eval, arrows, verdicts, engine replies or book moves; Stockfish starts no search.
@@ -48,7 +60,7 @@ The viewer sees a position or puzzle somewhere (a book diagram, a screen, someon
 
 - Every game (`board.game.id`) is kept from its first move under `chess-video.games.v1` (`GamesCore`), the 50 newest, written on each move, takeback or result. A game with every move taken back stays while its clocks run (`PlayCore.begun`: a timed game that has begun); an untimed one leaves the list. Leaving a game with no moves on the board doesn't ask first. A stored list that can't be read is copied to `chess-video.games.v1.unreadable` (once, kept by Clear saved data) before the next write replaces it.
 - The My games list resumes a game in progress or opens a finished one as a loaded game from `PlayCore.pgn` (replay, own moves, Analyse, Queen, Save PGN, video export). Each can be deleted. The crash screen's Clear saved data leaves the list alone. A game from a setup refused since it was kept is listed as "Can’t be opened" with the reason, and can only be deleted (`GamesCore.refused`).
-- PGN headers: players, date, result, `[FEN]`/`[SetUp]` for custom starts, `[TimeControl]` and `%clk` when clocked.
+- PGN headers: players (their names, see [Player names](#player-names)), date, result, `[FEN]`/`[SetUp]` for custom starts, `[TimeControl]` and `%clk` when clocked.
 
 ## Play vs computer
 

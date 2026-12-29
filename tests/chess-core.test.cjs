@@ -1726,6 +1726,25 @@ test('fileStem keeps the players’ surnames in any script, and no path characte
   assert.equal(long, 'A'.repeat(50));
 });
 
+test('a player’s short name is never empty', () => {
+  const short = (n) => CC.buildGame({ pgn: `[White "${n}"]\n[Result "*"]\n\n1. e4 *` }).white.short;
+  assert.equal(short('Carlsen, Magnus'), 'Carlsen');
+  assert.equal(short(', Anna'), 'Anna');
+  assert.equal(short(','), ',');
+});
+test('winnerOf: the winner and their verb, "You win" only for the player with no name', () => {
+  const won = (w, b, r) => {
+    const x = CC.winnerOf(CC.buildGame({ pgn: `[White "${w}"]\n[Black "${b}"]\n[Result "${r}"]\n\n1. e4 ${r}` }));
+    return x && `${x.player.short} ${x.verb}`;
+  };
+  assert.equal(won('You', 'Stockfish 19', '1-0'), 'You win');
+  assert.equal(won('Stockfish 19', 'You', '0-1'), 'You win');
+  assert.equal(won('You', 'Stockfish 19', '0-1'), 'Stockfish 19 wins');
+  assert.equal(won('You, Xiaozi', 'Carlsen, Magnus', '1-0'), 'You wins');
+  assert.equal(won('A', 'B', '1/2-1/2'), null);
+  assert.equal(won('A', 'B', '*'), null);
+});
+
 // audit 2026-12-25, item 2: rules no test noticed being broken
 test('SAN names every move of the fixture games as python-chess does', () => {
   for (const g of fixture('openings-expected.json')) {

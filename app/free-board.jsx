@@ -419,11 +419,13 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
   if (G.result) {
     const r = P.resultText(G.result);
     const { game, ...free } = board;
-    // Play again keeps the mode, the clock and the side played (a Random side stays the one it came out as), and starts
-    // where this game did: a game from a position again after the moves before it
+    // Play again keeps the mode, the clock, the names and the side played (a Random side stays the one it came out as),
+    // and starts where this game did: a game from a position again after the moves before it
     const from = G.from || 0,
-      mode = sfGame ? { mode: 'stockfish', you: G.you } : {};
-    const again = () => onChange(P.start(window.BoardCore.go(free, from - 1), G.tc, null, { ...mode, keep: from > 0 }));
+      mode = sfGame ? { mode: 'stockfish', you: G.you } : {},
+      names = G.names;
+    const again = () =>
+      onChange(P.start(window.BoardCore.go(free, from - 1), G.tc, null, { ...mode, names, keep: from > 0 }));
     return (
       <React.Fragment>
         <div className="game-result" style={{ display: 'flex', flexDirection: 'column', gap: tx(6) }}>

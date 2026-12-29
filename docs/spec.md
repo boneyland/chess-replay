@@ -12,23 +12,23 @@ The one spec for the app: what it does now, what is planned, and the decisions b
   - [Import](spec/import.md): import game, Lichess game import
   - [Position from image](spec/position-from-image.md)
   - [Chess960](spec/chess960.md): 960 positions and games, starting one, castling on the board, engine and Lichess features
-  - [Free board and games](spec/free-board.md): free board and explorer, Edit position, Play vs human, My games, Play vs computer, dead positions with chasolver
+  - [Free board and games](spec/free-board.md): free board and explorer, Edit position, player names, Play vs human, My games, Play vs computer, dead positions with chasolver
   - [Engine](spec/engine.md): Full Stockfish download, lines (MultiPV), engine lines in analysis files, multi-threaded Stockfish, asm.js Stockfish (no WebAssembly SIMD)
   - [Lichess data](spec/lichess.md): endgame tablebase, Lichess cloud evaluation, Lichess opening explorer
   - [Share and export](spec/export.md): the dialog, video and WebP export
   - [Responsive layout](spec/layout.md)
   - [Background music](spec/music.md): bundled tracks, the viewer's own files, the playlist
-- [Roadmap](roadmap.md): square layouts and breakpoints; player names; typed commentary; Maia3; peer-to-peer online play; app walk-through
+- [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; online play; app walk-through
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
 
-The page's parts by name (Game info, Transport bar, Dock…): [parts.md](parts.md). Implementation plans of built features, kept as written, are in [plans/](plans/); dated audit reports in [audits/](audits/).
+The page's parts by name (Game info, Transport bar, Dock…): [parts.md](parts.md). Dated audit reports are in [audits/](audits/). Implementation plans (`docs/plans/`) are local only, not in the repo; the ones these pages name, all from before 2026-12-29, are in git history (`git show 4e94159^:docs/plans/<file>`).
 
 ## Principles
 
 These hold across every feature; a change that breaks one is a failure even if it works.
 
-- **Nothing leaves the browser** unless the viewer turns it on (Ask Queen, the Lichess cloud evaluation and opening explorer, a pasted Lichess link, the full engine and the board reader, each behind a toggle or button), with one exception on by default: the endgame tablebase, which sends only the position's FEN, only at 7 pieces or fewer and never during a game (Settings › Online turns it off). No accounts of our own (online play, when built, is between two browsers with no account or game server of ours).
+- **Nothing leaves the browser** unless the viewer turns it on (Ask Queen, the Lichess cloud evaluation and opening explorer, a pasted Lichess link, the full engine and the board reader, each behind a toggle or button), with one exception on by default: the endgame tablebase, which sends only the position's FEN, only at 7 pieces or fewer and never during a game (Settings › Online turns it off). No accounts of our own (online play, when built, uses a server of ours that only relays, times and briefly keeps the games, still with no accounts).
 - **The playing video stays clean.** Buttons, progress lines and engine controls are for the paused page; a playing video looks like the page, without the paused page's controls (buttons, progress lines, engine controls); the title and end cards, the panels' fade-in, the blunder glow, the camera push and the typewriter commentary show only then, while stepping and paused viewing are a plain, still page.
 - **Nothing heavy starts by itself.** The engine (1.8 MB) loads on first use (the asm.js engine, 3.1 MB, where there's no WebAssembly SIMD, starts 1.5 s after the page loads, as it is slow to start); the full engine (99 MB) downloads only when the viewer asks; whole-game analysis runs only when asked.
 - **No hints in a game, but the ones asked for.** During Play vs human or Play vs computer no eval bar, arrows, book moves or engine lines show, and no verdicts but the player's own flagged moves against the computer, without the better move; against the computer the player may ask for 3 hints a game (Stockfish's best move).

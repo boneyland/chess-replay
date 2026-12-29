@@ -536,12 +536,19 @@ function GameApp() {
   // against Stockfish the side is remembered as picked, and Random resolved here, for this game
   // This position (here): a game played on after the moves to it, which it keeps. chess960: the Chess960 start's number
   // (pick960 the choice that gave it); a game from the open board's position (Set-up position, This position) keeps that
-  // board's Chess960 label, and one from a loaded Chess960 game's moves that game's
-  const startGame = (mode, { fen, here, chess960, pick960, tc, you }) => {
+  // board's Chess960 label, and one from a loaded Chess960 game's moves that game's. names: the dialog's, as typed,
+  // remembered as they are kept (an emptied one too)
+  const startGame = (mode, { fen, here, chess960, pick960, tc, you, names }) => {
     setTweak('playClock', tc || 'Off');
     if (mode === 'stockfish') setTweak('playSide', you);
     if (pick960) remember960(pick960);
     const side = you === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : you;
+    const { cleanName } = window.PlayCore;
+    if (mode === 'stockfish') setTweak('playName', cleanName(names.you));
+    else {
+      setTweak('playWhite', cleanName(names.w));
+      setTweak('playBlack', cleanName(names.b));
+    }
     const startFen = here ? here.fen : fen;
     // (Starting position from a board labelled 518 is a standard game: only here, or a set-up FEN, inherits)
     const label =
@@ -557,7 +564,7 @@ function GameApp() {
     const from = here && window.BoardCore.restore({ fen: here.fen, moves: here.moves, chess960: label });
     commitBoard(
       window.PlayCore.start(from || window.BoardCore.fromFen(fen, { chess960: label }), tc, null, {
-        ...(mode === 'stockfish' ? { mode, you: side } : {}),
+        ...(mode === 'stockfish' ? { mode, you: side, names: { [side]: names.you } } : { names }),
         keep: !!from,
       }),
     );
@@ -568,16 +575,16 @@ function GameApp() {
     startGame(mode, choice);
   };
   // Set-up position with no position set up: the editor first, keeping the dialog's choices
-  const playSetUp = ({ tc, you }) => {
+  const playSetUp = ({ tc, you, names }) => {
     const mode = playOpen;
     setPlayOpen(null);
-    openEditor({ mode, tc, you });
+    openEditor({ mode, tc, you, names });
   };
   // Start from › From image: the picture's dialog, keeping the Play dialog's choices for the editor it opens
-  const playFromImage = ({ tc, you }) => {
+  const playFromImage = ({ tc, you, names }) => {
     const mode = playOpen;
     setPlayOpen(null);
-    setVision({ play: { mode, tc, you }, again: null });
+    setVision({ play: { mode, tc, you, names }, again: null });
   };
   const closePlay = React.useCallback(() => setPlayOpen(null), []);
   const myGames = () => {
@@ -1065,14 +1072,17 @@ function GameApp() {
       ? `${gameName(board.game)} · ${board.game.tc || 'no clock'} · ${window.PlayCore.played(board)} move${window.PlayCore.played(board) === 1 ? '' : 's'}${board.game.result ? ' · ' + window.PlayCore.resultText(board.game.result).score : ''}`
       : board &&
         `Free board · ${window.PlayCore.fromText(board)} · ${board.steps.length} move${board.steps.length === 1 ? '' : 's'}`;
-  const status =
-    boardStatus ||
-    `${M.white.short} – ${M.black.short} · ${M.plies.length} plies` +
-      (M.evalSource === 'analysis' ? ' · analysis evals' : M.evalSource === 'pgn' ? ' · PGN evals' : '') +
-      (M.hasNotes ? ' · notes' : '') +
-      (files.sample ? ' (sample)' : '') +
-      ' · ' +
-      fmtLen(TM.total);
+  const status = boardStatus || (
+    <>
+      <PlayerBdi {...M.white} /> – <PlayerBdi {...M.black} />
+      {` · ${M.plies.length} plies` +
+        (M.evalSource === 'analysis' ? ' · analysis evals' : M.evalSource === 'pgn' ? ' · PGN evals' : '') +
+        (M.hasNotes ? ' · notes' : '') +
+        (files.sample ? ' (sample)' : '') +
+        ' · ' +
+        fmtLen(TM.total)}
+    </>
+  );
 
   const fsLabel = fullscreenLabel(fullscreen.on);
   // a phone held sideways with its browser's bars showing (tiny) has Full screen on the transport bar too, by the menu:
@@ -1267,7 +1277,8 @@ function GameApp() {
       {resetOpen && (
         <DialogBox label="Reset all settings" part="reset-settings" onClose={() => setResetOpen(false)}>
           <div className="dlg-note">
-            Every setting goes back to its default. Your saved games and the downloaded engine are kept.
+            Every setting goes back to its default, and the player names filled in for new games are cleared. Your saved
+            games and the downloaded engine are kept.
           </div>
           <div className="dlg-btns">
             <button type="button" className="twk-btn secondary" data-autofocus onClick={() => setResetOpen(false)}>
@@ -1297,6 +1308,11 @@ function GameApp() {
           clock={t.playClock}
           side={t.playSide}
           initial={playInit}
+          names={{
+            w: window.PlayCore.cleanName(t.playWhite),
+            b: window.PlayCore.cleanName(t.playBlack),
+            you: window.PlayCore.cleanName(t.playName),
+          }}
           pick960={pick960Of(t)}
           onStart={playStart}
           onSetUp={playSetUp}

@@ -5488,6 +5488,210 @@ for (const name of BROWSERS)
         assert.deepEqual(ep.errors, []);
         await ep.ctx.close();
       });
+      // The players' names, asked in the Play dialogs: on the bars, remembered, and kept through the editor and Play again
+      const namesPage = async (viewport = { width: 1440, height: 900 }) => {
+        const ep = await open(browser, viewport);
+        const p = ep.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const dialog = (mode) => p.getByRole('dialog', { name: mode });
+        return {
+          ...ep,
+          p,
+          openPlay: async (mode) => {
+            await p.getByRole('button', { name: 'Menu', exact: true }).click();
+            await p.getByRole('button', { name: mode }).click();
+            await assert.doesNotReject(dialog(mode).waitFor({ timeout: 3000 }));
+            return dialog(mode);
+          },
+          // typed, not filled: Firefox's fill() doesn't reach the page's state (see typeFen)
+          field: (d, name) => d.getByRole('textbox', { name, exact: true }),
+          // Black's bar is the top one: the board is drawn from White's side
+          bars: async (top, bottom) => {
+            await assert.doesNotReject(
+              p.locator('.part-player-bar.top').getByText(top, { exact: true }).waitFor({ timeout: 5000 }),
+            );
+            await assert.doesNotReject(
+              p.locator('.part-player-bar.bottom').getByText(bottom, { exact: true }).waitFor({ timeout: 5000 }),
+            );
+          },
+        };
+      };
+      await t.test('desktop: Play vs human: names, Swap, and remembered', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        let d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Swap names' }).click();
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await bars('Anna', 'Ben');
+        await p.reload({ waitUntil: 'load' });
+        await bars('Anna', 'Ben');
+        d = await openPlay('Play vs human');
+        assert.equal(await field(d, 'White').inputValue(), 'Ben');
+        assert.equal(await field(d, 'Black').inputValue(), 'Anna');
+        await ctx.close();
+      });
+      // Esc and Tab pressed while an input method composes a name are its own; a name's length counts an emoji as one
+      await t.test('desktop: Play vs human: composing a name, and one of emoji', async () => {
+        const { p, ctx, openPlay, field } = await namesPage();
+        const d = await openPlay('Play vs human');
+        const white = field(d, 'White');
+        await white.click();
+        const press = (key, how) =>
+          white.evaluate(
+            (el, [key, how]) =>
+              // true: the page left the key alone
+              el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...how })),
+            [key, how],
+          );
+        for (const how of [{ isComposing: true }, { keyCode: 229 }])
+          for (const key of ['Tab', 'Escape']) {
+            assert.equal(await press(key, how), true, `${key} ${JSON.stringify(how)}`);
+            assert.equal(await d.count(), 1, 'the dialog is still open');
+            assert.equal(await white.evaluate((el) => el === document.activeElement), true);
+          }
+        const put = (text) =>
+          white.evaluate((el, text) => (el.select(), document.execCommand('insertText', false, text)), text);
+        await put('😀'.repeat(30));
+        assert.equal(await white.inputValue(), '😀'.repeat(30));
+        await put('😀'.repeat(41));
+        assert.equal(await white.inputValue(), '😀'.repeat(40));
+        await p.keyboard.press('Escape');
+        await assert.doesNotReject(d.waitFor({ state: 'detached', timeout: 3000 }));
+        await ctx.close();
+      });
+      // The title and end cards and the phone menu's status line keep names from translation, each on its own
+      await t.test('phone: names on the cards and in the menu’s status line', async () => {
+        const { p, ctx } = await namesPage({ width: 390, height: 844 });
+        const kept = (l) =>
+          l.locator('bdi').evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute('translate')]));
+        const load = async (white) => {
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Import game' }).click();
+          await typeFen(
+            p.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }),
+            `[White "${white}"]\n[Black "דנה"]\n[Result "1-0"]\n\n1. e4 e5 1-0`,
+          );
+          await p.getByRole('button', { name: 'Open', exact: true }).click();
+          await assert.doesNotReject(
+            p.locator('.part-player-bar').getByText(white, { exact: true }).waitFor({ timeout: 5000 }),
+          );
+        };
+        await load('יעל');
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        const line = p.locator('.dock-menu-status');
+        await line.waitFor({ timeout: 3000 });
+        assert.deepEqual(await kept(line), [
+          ['יעל', 'no'],
+          ['דנה', 'no'],
+        ]);
+        assert.match(await line.textContent(), /^יעל – דנה · 2 plies · /);
+        await p.keyboard.press('Escape');
+        await load('You');
+        await p.getByRole('button', { name: 'Play (space)' }).click();
+        const title = p.locator('span', { hasText: /^vs$/ }).locator('..');
+        await assert.doesNotReject(title.waitFor({ timeout: 5000 }));
+        assert.deepEqual(await kept(title), [
+          ['You', null],
+          ['דנה', 'no'],
+        ]);
+        await assert.doesNotReject(p.getByText('You win', { exact: true }).waitFor({ timeout: 40000 }));
+        await ctx.close();
+      });
+      await t.test('desktop: Play vs human: names survive the editor', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('radio', { name: 'Set-up position' }).click();
+        await d.getByRole('button', { name: 'Set up position…' }).click();
+        await assert.doesNotReject(p.getByRole('textbox', { name: 'FEN' }).waitFor({ timeout: 5000 }));
+        await p.getByRole('button', { name: 'Cancel' }).click();
+        await assert.doesNotReject(d.waitFor({ timeout: 3000 }));
+        assert.equal(await field(d, 'White').inputValue(), 'Anna');
+        assert.equal(await field(d, 'Black').inputValue(), 'Ben');
+        await d.getByRole('button', { name: 'Set up position…' }).click();
+        await typeFen(p.getByRole('textbox', { name: 'FEN' }), '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1');
+        await p.getByRole('button', { name: 'Start game' }).click();
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
+      await t.test('desktop: Play vs computer: your name', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        let d = await openPlay('Play vs computer');
+        await field(d, 'Your name').pressSequentially('Anna');
+        await d.getByRole('radio', { name: 'Black' }).click();
+        await d.getByRole('button', { name: 'Start game' }).click();
+        // the board is drawn from the player's side
+        await bars('Stockfish 19', 'Anna');
+        // over first: a game in progress asks before it is left
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await p.getByText('Resign this game?').waitFor({ timeout: 3000 });
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        d = await openPlay('Play vs human');
+        assert.equal(await field(d, 'White').inputValue(), '');
+        assert.equal(await field(d, 'Black').inputValue(), '');
+        await ctx.close();
+      });
+      await t.test('desktop: Play again keeps the names', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await p.getByRole('button', { name: 'Resign as White' }).click();
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await assert.doesNotReject(p.getByText('White resigned').first().waitFor({ timeout: 3000 }));
+        await p.getByRole('button', { name: 'Play again' }).click();
+        await assert.doesNotReject(p.getByRole('button', { name: 'Resign as White' }).waitFor({ timeout: 3000 }));
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
+      await t.test('desktop: My games names the players', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await assert.doesNotReject(p.getByRole('button', { name: 'Resign as White' }).waitFor({ timeout: 5000 }));
+        const b = await boardBox(p),
+          from = square(b, 'e2'),
+          to = square(b, 'e4');
+        await p.mouse.move(from.x, from.y);
+        await p.mouse.down();
+        await p.mouse.move(to.x, to.y, { steps: 8 });
+        await p.mouse.up();
+        await p.getByRole('button', { name: 'Resign as Black' }).click();
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await assert.doesNotReject(p.getByText('Black resigned').first().waitFor({ timeout: 3000 }));
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'My games' }).click();
+        const row = p.locator('.games-row').first();
+        await assert.doesNotReject(row.waitFor({ timeout: 3000 }));
+        assert.match(await row.locator('.games-meta').innerText(), /^Anna – Ben · .+ · 1 move · /);
+        assert.deepEqual(await row.locator('.games-meta bdi[translate="no"]').allInnerTexts(), ['Anna', 'Ben']);
+        await row.getByRole('button', { name: 'Replay' }).click();
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
+      // A phone held sideways is shorter than the dialog, which scrolls: it opens at its top, where the name is, though
+      // Start game at its foot has the focus. The browser's page translation leaves names alone, not the words that stand for one
+      await t.test(
+        'phone, sideways: Play vs computer opens at its top; only names are kept from translation',
+        async () => {
+          const { p, ctx, openPlay, field } = await namesPage({ width: 844, height: 390 });
+          const d = await openPlay('Play vs computer');
+          await field(d, 'Your name').waitFor({ timeout: 3000 });
+          assert.equal(await d.evaluate((e) => e.scrollTop), 0);
+          assert.equal(await d.evaluate((e) => document.activeElement.textContent), 'Start game');
+          await p.keyboard.press('Enter');
+          const kept = (name) => p.locator(`.part-player-bar [title="${name}"]`).first().getAttribute('translate');
+          assert.equal(await kept('Stockfish 19'), 'no');
+          assert.equal(await kept('You'), null);
+          await ctx.close();
+        },
+      );
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them

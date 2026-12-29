@@ -2540,6 +2540,12 @@ function PlayerBar({ M, T, S, side, a, pieces, strip }) {
   );
 }
 
+// translate="no" for a player's name, which the browser's page translation should leave alone, but not for the words
+// that stand for one nobody gave
+const nameTranslate = (name) => (['White', 'Black', 'You'].includes(name) ? undefined : 'no');
+// A player's name among other text, which a name written right to left doesn't reorder. short: the part of it to show
+const PlayerBdi = ({ name, short }) => <bdi translate={nameTranslate(name)}>{short || name}</bdi>;
+
 // A player bar, the replay's and the free board's: the side's mark, the name and rating, the pieces it has taken (taken:
 // a count by type, more of the opponent's than of its own; none drawn where it's less) and its material edge pts, and
 // the clock ({ s, active }, or null) at the right. The full name, title and rating always; where the bar is too narrow
@@ -2644,6 +2650,8 @@ function SideBar({ side, a, name, rating, taken, pts, clock, strip }) {
       <span style={{ display: 'flex', alignItems: 'baseline', gap: tx(10) * k, minWidth: 0, whiteSpace: 'nowrap' }}>
         <span
           title={name}
+          translate={nameTranslate(name)}
+          dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             font: `600 ${tx(20) * k}px ${SANS}`,
             color: C.ink,
@@ -2748,8 +2756,11 @@ function StackedBar({ side, a, name, rating, shown, pts, clock, lay = L, ghost =
         />
         <span
           title={name}
+          translate={nameTranslate(name)}
+          dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             // 1.3 in the pinned column, whose two-line names had their descenders clipped at 1.2
+            textAlign: 'left',
             font: `600 ${nameFs}px/${lay.bars.pinned ? 1.3 : 1.2} ${SANS}`,
             color: C.ink,
             overflow: 'hidden',
@@ -3797,7 +3808,7 @@ function TitleCard({ M, T, CUES }) {
           }}
         >
           <span style={{ ...st(0.6), font: `400 ${size}px ${SERIF}`, color: C.ink, lineHeight: 1 }}>
-            {M.white.short}
+            <PlayerBdi {...M.white} />
           </span>
           <span
             style={{ ...st(0.9), font: `400 ${Math.round(size * 0.42)}px ${SERIF}`, color: C.dim, fontStyle: 'italic' }}
@@ -3805,7 +3816,7 @@ function TitleCard({ M, T, CUES }) {
             vs
           </span>
           <span style={{ ...st(1.1), font: `400 ${size}px ${SERIF}`, color: C.ink, lineHeight: 1 }}>
-            {M.black.short}
+            <PlayerBdi {...M.black} />
           </span>
         </div>
         {(sub(M.white) || sub(M.black)) && (
@@ -3836,14 +3847,14 @@ function EndCard({ M, T, CUES }) {
     return { opacity: e, transform: CALM ? 'none' : `translateY(${(1 - e) * 20}px)` };
   };
   const res = M.result.replace('1/2-1/2', '½–½').replace('-', '–');
-  const verdict =
-    M.result === '1-0'
-      ? `${M.white.short} wins`
-      : M.result === '0-1'
-        ? `${M.black.short} wins`
-        : M.result === '1/2-1/2'
-          ? 'Draw'
-          : '';
+  const won = window.ChessCore.winnerOf(M);
+  const verdict = won ? (
+    <>
+      <PlayerBdi {...won.player} /> {won.verb}
+    </>
+  ) : (
+    M.result === '1/2-1/2' && 'Draw'
+  );
   const hasAcc = typeof M.white.acc === 'number' && typeof M.black.acc === 'number';
   const card = { w: L.cols === 1 ? 640 : 1700, ...cardLayout(L.cols === 1 ? 660 : 1100, 700) };
   const bar = (P, d) => {
@@ -3859,6 +3870,7 @@ function EndCard({ M, T, CUES }) {
         }}
       >
         <span
+          translate={nameTranslate(P.name)}
           style={{
             font: `500 24px ${SANS}`,
             color: C.ink,

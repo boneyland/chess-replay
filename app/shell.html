@@ -441,6 +441,14 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .play-row { display: flex; flex-direction: column; gap: 6px; }
 .play-label { font: 500 0.875rem var(--sans); color: var(--dim); }
 .play-row .twk-seg button { min-height: 30px; color: var(--ink); font: 500 0.875rem var(--sans); }
+/* the players' names: fields sharing a row with Swap, wrapping on a narrow dialog. Only the font's family is set, so a
+   touch screen keeps the fields' 16px */
+.play-names { flex-direction: row; align-items: flex-end; gap: 8px; }
+.play-name { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.play-names .dlg-field { width: 100%; font-family: var(--sans); }
+.play-names .twk-btn { flex: none; min-height: 38px; padding: 4px 14px; }
+@media (max-width: 480px) { .play-names { flex-wrap: wrap; } .play-name { flex-basis: 100%; } .play-names .twk-btn { margin-left: auto; } }
+.part-play-dialog { max-height: var(--dlg-room); overflow-y: auto; }
 /* Chess960's Random box and Position number field, in one row (wrapping on a narrow dialog) */
 .pick-960-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .pick-960-row label { display: flex; align-items: center; gap: 8px; font: 500 0.875rem var(--sans); color: var(--ink); cursor: pointer; }
@@ -455,7 +463,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .games-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .games-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .games-head { font: 600 0.9375rem var(--sans); color: var(--ink); }
-.games-meta { font: 0.875rem/1.4 var(--sans); color: var(--dim); }
+.games-meta { font: 0.875rem/1.4 var(--sans); color: var(--dim); overflow-wrap: anywhere; }
 .games-btns { flex: none; display: flex; align-items: center; gap: 6px; }
 .games-ask { font: 500 0.875rem var(--sans); color: var(--dim); }
 @media (max-width: 480px) { .games-row { flex-wrap: wrap; gap: 8px; } .games-text { flex-basis: 100%; } .games-btns { margin-left: auto; } }
@@ -893,6 +901,6 @@ body:has(.stage:not(.stage-one)) .net-note { top: calc(64px + env(safe-area-inse
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
 <script>
-window.TWEAK_DEFAULTS = { flip: false, bestArrows: true, cameraPush: false, secondsPerMove: 1.6, keyHold: 1.5, fastOpening: false, queenInVideo: true, scheme: 'Auto', textSize: 'Default', pieceSet: 'cburnett', boardTheme: 'brown', boardBrightness: 100, boardContrast: 100, boardTint: 0, boardSaturation: 100, boardHue: 0, exportFps: 8, exportFormat: 'MP4', webpWidth: 0, webpQuality: 75, mp4Quality: 'High', mp4Vfr: false, blunderGlow: true, commentary: true, commentPgn: true, commentNotes: true, commentQueen: true, sound: true, mute: false, soundSet: 'Lichess sfx', soundVolume: 70, music: false, musicVolume: 70, musicBackground: false, musicPlaylist: null, musicTrack: null, sfDepth: null, sfTime: 3, sfOwnDepth: null, sfOwnTime: 5, sfLines: 1, sfHash: 64, sfThreads: null, sfGameHash: 64, sfGameLines: 1, sfGameThreads: null, sfOn: false, sfEngine: 'Lite', tablebase: true, cloudEval: false, explorer: false, explorerDb: 'Lichess', explorerRating: 'Lichess default', explorerSpeed: 'Lichess default', explorerOpen: 'here', cloudPrefer: false, playClock: 'Off', playSide: 'w', play960Random: true, play960No: '' };
+window.TWEAK_DEFAULTS = { flip: false, bestArrows: true, cameraPush: false, secondsPerMove: 1.6, keyHold: 1.5, fastOpening: false, queenInVideo: true, scheme: 'Auto', textSize: 'Default', pieceSet: 'cburnett', boardTheme: 'brown', boardBrightness: 100, boardContrast: 100, boardTint: 0, boardSaturation: 100, boardHue: 0, exportFps: 8, exportFormat: 'MP4', webpWidth: 0, webpQuality: 75, mp4Quality: 'High', mp4Vfr: false, blunderGlow: true, commentary: true, commentPgn: true, commentNotes: true, commentQueen: true, sound: true, mute: false, soundSet: 'Lichess sfx', soundVolume: 70, music: false, musicVolume: 70, musicBackground: false, musicPlaylist: null, musicTrack: null, sfDepth: null, sfTime: 3, sfOwnDepth: null, sfOwnTime: 5, sfLines: 1, sfHash: 64, sfThreads: null, sfGameHash: 64, sfGameLines: 1, sfGameThreads: null, sfOn: false, sfEngine: 'Lite', tablebase: true, cloudEval: false, explorer: false, explorerDb: 'Lichess', explorerRating: 'Lichess default', explorerSpeed: 'Lichess default', explorerOpen: 'here', cloudPrefer: false, playClock: 'Off', playSide: 'w', play960Random: true, play960No: '', playWhite: '', playBlack: '', playName: '' };
 </script>
 <!--SCRIPTS-->

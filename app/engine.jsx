@@ -51,6 +51,10 @@ const isTypingTarget = (e) => {
 // Ctrl, Cmd or Alt with a key belongs to the browser (Ctrl+0, Alt+←), never to a shortcut
 const hasModifier = (e) => e.ctrlKey || e.metaKey || e.altKey;
 
+// Whether the key e belongs to an input method composing text, which takes Esc, Enter and Tab for itself; Safari
+// sends the one that ends the composition after it, as keyCode 229
+const composing = (e) => e.isComposing || e.keyCode === 229;
+
 // A page shortcut: onKey(e) on each keydown while on, always the latest onKey (it may read props and state as they are).
 // A key another handler has already claimed (preventDefault) or one typed in a field never reaches it; fields: let the
 // field's keys through (Esc, which closes things from a field too). A handler that acts on a key claims it with
@@ -65,7 +69,7 @@ function useKeydown(onKey, { on = true, fields = false, overlay = false } = {}) 
     if (!on) return;
     const at = overlay ? document : window;
     const listen = (e) => {
-      if (!e.defaultPrevented && !e.isComposing && (fields || !isTypingTarget(e))) ref.current(e);
+      if (!e.defaultPrevented && !composing(e) && (fields || !isTypingTarget(e))) ref.current(e);
     };
     at.addEventListener('keydown', listen);
     return () => at.removeEventListener('keydown', listen);
@@ -897,6 +901,7 @@ Object.assign(window, {
   useFrame,
   isTypingTarget,
   hasModifier,
+  composing,
   useKeydown,
   useDismiss,
   ReturnFocus,

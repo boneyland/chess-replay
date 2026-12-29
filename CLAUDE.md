@@ -21,11 +21,11 @@ Browser player for annotated chess games, at https://chess-replay.onrender.com/.
 - A new file joined into `game-video.jsx` must be added to `build.cjs`'s list (`eslint.config.mjs` reads it)
 
 ## Docs
-- Spec: `docs/spec.md` (principles, contents) → `docs/spec/<area>.md`, plus `docs/roadmap.md`, `docs/known-gaps.md`, `docs/decisions.md` (append). Update them when a feature is designed, built or decided; a built roadmap item moves into its area file. `docs/plans/` holds past implementation plans as written
+- Spec: `docs/spec.md` (principles, contents) → `docs/spec/<area>.md`, plus `docs/roadmap.md`, `docs/known-gaps.md`, `docs/decisions.md` (append). Update them when a feature is designed, built or decided; a built roadmap item moves into its area file. `docs/plans/` holds implementation plans, local only (ignored by git); those from before 2026-12-29 are in git history (`git show 4e94159^:docs/plans/<file>`)
 - `docs/audits/`: dated audit reports (the `audit` skill) with Fix plans; check the ones covering the files you're changing before debt or cleanup work
 - `docs/parts.md` names the page's parts (Game info, Transport bar, Dock…), each with class `part-<name>`. Use these names with the user, not code names; a new main part gets a name, class and row
 - `LAYOUT.md` pins every vendored/downloaded file by SHA-256 (checked by `tests/pins.test.cjs`)
-- `games/` and `.superpowers/` are untracked; never commit them
+- `games/`, `.superpowers/` and `docs/plans/` are untracked; never commit them
 
 ## Gotchas
 - Layout: `LayoutCore.compute` (`app/layout-core.js`) is pure → boxes for board, bars, panels in one or two columns; `Stage` (`app/engine.jsx`) holds the hysteresis and gives `useFrame()`. Views read `L` and size text with `tx(px)`; the board is a 768 px picture scaled into `L.board` (`BoardSpace`). `.stage-one`/`.stage-short` in `app/shell.html` carry one-column and small-window CSS

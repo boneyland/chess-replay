@@ -759,7 +759,7 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
   // game opened it, for Cancel to restore
   const [vision, setVision] = React.useState(null);
   // the editor opens on the position on the board (empty when there is none); a game in progress is paused for it (and
-  // kept, when it has moves, by guard's Leave). play: the Play dialog's { mode, tc, you } when its Set-up position opened
+  // kept, when it has moves, by guard's Leave). play: the Play dialog's { mode, tc, you, names } when its Set-up position opened
   // the editor, whose Done starts that game
   // read: Position from image's { setup, image }, the editor opening on it with the picture, or Import game's
   // { setup, image: null, back }, an illegal pasted FEN, back the paste box's text for Cancel to restore
@@ -851,13 +851,14 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
     setVision(null);
     if (v && v.again) focusBack.current = '.edit-back-to-crop'; // Back to crop › Cancel: back on the button that opened it
     if (v && v.back != null) openImport(v.back);
-    if (v && !v.again && v.play) reopenPlay(v.play.mode, { from: 'image', tc: v.play.tc, you: v.play.you });
+    if (v && !v.again && v.play)
+      reopenPlay(v.play.mode, { from: 'image', tc: v.play.tc, you: v.play.you, names: v.play.names });
   };
   const editDone = () => {
     const fen = window.EditCore.toFen(editing.setup),
       play = editing.play,
       chess960 = window.EditCore.number960(editing.setup);
-    if (play) startGame(play.mode, { fen, chess960, tc: play.tc, you: play.you });
+    if (play) startGame(play.mode, { fen, chess960, tc: play.tc, you: play.you, names: play.names });
     else {
       commitBoard(window.BoardCore.fromFen(fen, { chess960 }));
     }
@@ -869,7 +870,7 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
     setEditing(null);
     if (back != null) openImport(back);
     if (r) commitBoard(window.PlayCore.runClock(r, Date.now()));
-    if (play) reopenPlay(play.mode, { from: image ? 'image' : 'setup', tc: play.tc, you: play.you });
+    if (play) reopenPlay(play.mode, { from: image ? 'image' : 'setup', tc: play.tc, you: play.you, names: play.names });
   };
   return {
     editing,
