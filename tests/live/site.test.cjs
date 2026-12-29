@@ -5488,6 +5488,99 @@ for (const name of BROWSERS)
         assert.deepEqual(ep.errors, []);
         await ep.ctx.close();
       });
+      // The players' names, asked in the Play dialogs: on the bars, remembered, and kept through the editor and Play again
+      const namesPage = async () => {
+        const ep = await open(browser, { width: 1440, height: 900 });
+        const p = ep.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const dialog = (mode) => p.getByRole('dialog', { name: mode });
+        return {
+          ...ep,
+          p,
+          openPlay: async (mode) => {
+            await p.getByRole('button', { name: 'Menu', exact: true }).click();
+            await p.getByRole('button', { name: mode }).click();
+            await assert.doesNotReject(dialog(mode).waitFor({ timeout: 3000 }));
+            return dialog(mode);
+          },
+          // typed, not filled: Firefox's fill() doesn't reach the page's state (see typeFen)
+          field: (d, name) => d.getByRole('textbox', { name, exact: true }),
+          // Black's bar is the top one: the board is drawn from White's side
+          bars: async (top, bottom) => {
+            await assert.doesNotReject(
+              p.locator('.part-player-bar.top').getByText(top, { exact: true }).waitFor({ timeout: 5000 }),
+            );
+            await assert.doesNotReject(
+              p.locator('.part-player-bar.bottom').getByText(bottom, { exact: true }).waitFor({ timeout: 5000 }),
+            );
+          },
+        };
+      };
+      await t.test('desktop: Play vs human: names, Swap, and remembered', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        let d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Swap names' }).click();
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await bars('Anna', 'Ben');
+        await p.reload({ waitUntil: 'load' });
+        await bars('Anna', 'Ben');
+        d = await openPlay('Play vs human');
+        assert.equal(await field(d, 'White').inputValue(), 'Ben');
+        assert.equal(await field(d, 'Black').inputValue(), 'Anna');
+        await ctx.close();
+      });
+      await t.test('desktop: Play vs human: names survive the editor', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('radio', { name: 'Set-up position' }).click();
+        await d.getByRole('button', { name: 'Set up position…' }).click();
+        await assert.doesNotReject(p.getByRole('textbox', { name: 'FEN' }).waitFor({ timeout: 5000 }));
+        await p.getByRole('button', { name: 'Cancel' }).click();
+        await assert.doesNotReject(d.waitFor({ timeout: 3000 }));
+        assert.equal(await field(d, 'White').inputValue(), 'Anna');
+        assert.equal(await field(d, 'Black').inputValue(), 'Ben');
+        await d.getByRole('button', { name: 'Set up position…' }).click();
+        await typeFen(p.getByRole('textbox', { name: 'FEN' }), '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1');
+        await p.getByRole('button', { name: 'Start game' }).click();
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
+      await t.test('desktop: Play vs computer: your name', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        let d = await openPlay('Play vs computer');
+        await field(d, 'Your name').pressSequentially('Anna');
+        await d.getByRole('radio', { name: 'Black' }).click();
+        await d.getByRole('button', { name: 'Start game' }).click();
+        // the board is drawn from the player's side
+        await bars('Stockfish 19', 'Anna');
+        // over first: a game in progress asks before it is left
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await p.getByText('Resign this game?').waitFor({ timeout: 3000 });
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        d = await openPlay('Play vs human');
+        assert.equal(await field(d, 'White').inputValue(), '');
+        assert.equal(await field(d, 'Black').inputValue(), '');
+        await ctx.close();
+      });
+      await t.test('desktop: Play again keeps the names', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await p.getByRole('button', { name: 'Resign as White' }).click();
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await assert.doesNotReject(p.getByText('White resigned').first().waitFor({ timeout: 3000 }));
+        await p.getByRole('button', { name: 'Play again' }).click();
+        await assert.doesNotReject(p.getByRole('button', { name: 'Resign as White' }).waitFor({ timeout: 3000 }));
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them
