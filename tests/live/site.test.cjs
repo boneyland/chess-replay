@@ -5532,6 +5532,35 @@ for (const name of BROWSERS)
         assert.equal(await field(d, 'Black').inputValue(), 'Anna');
         await ctx.close();
       });
+      // Esc and Tab pressed while an input method composes a name are its own; a name's length counts an emoji as one
+      await t.test('desktop: Play vs human: composing a name, and one of emoji', async () => {
+        const { p, ctx, openPlay, field } = await namesPage();
+        const d = await openPlay('Play vs human');
+        const white = field(d, 'White');
+        await white.click();
+        const press = (key, how) =>
+          white.evaluate(
+            (el, [key, how]) =>
+              // true: the page left the key alone
+              el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...how })),
+            [key, how],
+          );
+        for (const how of [{ isComposing: true }, { keyCode: 229 }])
+          for (const key of ['Tab', 'Escape']) {
+            assert.equal(await press(key, how), true, `${key} ${JSON.stringify(how)}`);
+            assert.equal(await d.count(), 1, 'the dialog is still open');
+            assert.equal(await white.evaluate((el) => el === document.activeElement), true);
+          }
+        const put = (text) =>
+          white.evaluate((el, text) => (el.select(), document.execCommand('insertText', false, text)), text);
+        await put('😀'.repeat(30));
+        assert.equal(await white.inputValue(), '😀'.repeat(30));
+        await put('😀'.repeat(41));
+        assert.equal(await white.inputValue(), '😀'.repeat(40));
+        await p.keyboard.press('Escape');
+        await assert.doesNotReject(d.waitFor({ state: 'detached', timeout: 3000 }));
+        await ctx.close();
+      });
       await t.test('desktop: Play vs human: names survive the editor', async () => {
         const { p, ctx, openPlay, field, bars } = await namesPage();
         const d = await openPlay('Play vs human');

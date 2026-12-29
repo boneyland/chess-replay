@@ -1242,6 +1242,9 @@ test('a typed name is cleaned', () => {
     assert.equal(P.cleanName(x), '');
   assert.equal(P.cleanName('x'.repeat(41)), 'x'.repeat(40));
   assert.equal(P.cleanName('😀'.repeat(41)), '😀'.repeat(40));
+  // the name field's own cut: the spaces typed so far stay
+  assert.equal(P.clipName('😀'.repeat(41)), '😀'.repeat(40));
+  assert.equal(P.clipName(' Anna '), ' Anna ');
 });
 test('a game has its players’ names, and its PGN too', () => {
   const g = P.start(B.fromFen(), null, '2026.12.30', { names: { w: ' Anna ', b: '' } });

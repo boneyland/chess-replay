@@ -224,6 +224,7 @@ function DialogBox({ label, part, className, onClose, children }) {
   }, []);
   const onKey = (e, root = e.currentTarget) => {
     e.stopPropagation();
+    if (composing(e.nativeEvent || e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -304,8 +305,10 @@ function DialogChoice({ label, value, options, onChange }) {
   );
 }
 
-// A player's name in the Play dialogs; none: what shows when it is left empty
+// A player's name in the Play dialogs; none: what shows when it is left empty. Cut to the longest name kept, not by
+// maxLength, which counts an emoji as two; text still being composed is left alone until it is done
 function NameField({ label, none, value, onChange }) {
+  const { clipName } = window.PlayCore;
   return (
     <label className="play-name">
       <span className="play-label">{label}</span>
@@ -313,12 +316,12 @@ function NameField({ label, none, value, onChange }) {
         type="text"
         className="twk-field dlg-field"
         placeholder={none}
-        maxLength={window.PlayCore.NAME_MAX}
         spellCheck={false}
         autoComplete="off"
         dir="auto"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.nativeEvent.isComposing ? e.target.value : clipName(e.target.value))}
+        onCompositionEnd={(e) => onChange(clipName(e.target.value))}
       />
     </label>
   );

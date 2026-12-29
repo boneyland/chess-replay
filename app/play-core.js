@@ -224,6 +224,7 @@
   // the text around them, at most NAME_MAX characters. '' for none: nothing to see in it, or PGN's ? and -, which the
   // replay reads as no name
   const NAME_MAX = 40;
+  const clipName = (x) => Array.from(x).slice(0, NAME_MAX).join('');
   function cleanName(x) {
     if (typeof x !== 'string') return '';
     const line = x
@@ -231,7 +232,7 @@
       .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-    const name = Array.from(line).slice(0, NAME_MAX).join('').trim();
+    const name = clipName(line).trim();
     return name === '?' || name === '-' || !name.replace(/[\s\p{Default_Ignorable_Code_Point}]/gu, '') ? '' : name;
   }
   // a game record's names, as { names }, or {} with none to keep. you: the player's side against Stockfish, else null
@@ -825,6 +826,7 @@
     parseTc,
     NAME_MAX,
     cleanName,
+    clipName,
     start,
     inProgress,
     played,
