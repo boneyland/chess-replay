@@ -22,12 +22,16 @@ async function boardBox(page) {
     return { n: pcs.length, x0, y0, sq: (x1 - x0) / 8, h: y1 - y0 };
   });
 }
-// The board and the stage area have held still for two animation frames: WebKit on GitHub has read a box mid-layout
-// (the board sized for the slim bar's area while the area still read the whole window; a drag that found no piece)
-const settled = (page, timeout = 5000) =>
+// The board and the stage area have held still for STILL_MS and three animation frames: WebKit on GitHub has read a box
+// mid-layout (the board sized for the slim bar's area while the area still read the whole window; a drag that found no
+// piece). Frames alone passed before a step's pieces had moved at all: its glide (300 ms, GLIDE_MS in app/engine.jsx)
+// starts slowly, and the board read then was the one before the move (Chromium in CI, 2026-12-29)
+// 15 s, as WebKit without a GPU can draw a frame a second: this took 4.8 s with nothing wrong on the page
+const STILL_MS = 250;
+const settled = (page, timeout = 15000) =>
   page
     .waitForFunction(
-      () => {
+      (stillMs) => {
         const imgs = [...document.querySelectorAll('img')]
           .map((i) => i.getBoundingClientRect())
           .filter((r) => r.width > 10);
@@ -35,11 +39,12 @@ const settled = (page, timeout = 5000) =>
           document.querySelector('.stage-area')?.clientHeight,
           ...imgs.map((r) => [r.left, r.top, r.width, r.height].map(Math.round).join(',')),
         ].join(';');
-        const seen = window.__settledSeen || [];
-        window.__settledSeen = [...seen, now].slice(-3);
-        return seen.length >= 2 && seen.every((s) => s === now);
+        const seen = window.__settledSeen,
+          t = performance.now();
+        if (!seen || seen.now !== now) window.__settledSeen = { now, since: t, frames: 0 };
+        else return ++seen.frames >= 2 && t - seen.since >= stillMs;
       },
-      null,
+      STILL_MS,
       { polling: 'raf', timeout },
     )
     .finally(() =>

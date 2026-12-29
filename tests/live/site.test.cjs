@@ -426,6 +426,33 @@ async function setUpFen(page, fen) {
   await field.waitFor({ state: 'detached', timeout: 5000 });
 }
 
+// The first page in a fresh WebKit on Linux gets no animation frames for 6–8 s, its timers running all the while and
+// Stockfish on or off; the next pages are fine. Whichever test ran first then timed out waiting for the board to settle
+// (CI, 2026-12-28), so a page of its own takes that wait: until ten frames in a row come less than half a second apart
+async function warmUp(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(base, { waitUntil: 'load' });
+    await loadedOn(page);
+    await page.waitForFunction(
+      () => {
+        const now = performance.now(),
+          w = (window.__warm = window.__warm || { last: now, n: 0 });
+        w.n = now - w.last < 500 ? w.n + 1 : 0;
+        w.last = now;
+        return w.n > 10;
+      },
+      null,
+      { polling: 'raf', timeout: 30000 },
+    );
+  } catch (e) {
+    console.log(`warming WebKit up: ${e.message.split('\n')[0]}`); // the tests still run, and say what is wrong
+  } finally {
+    await ctx.close();
+  }
+}
+
 for (const name of BROWSERS)
   for (const site of SITES) {
     test(`${name} · ${site === 'local' ? 'local build' : new URL(site).host}`, async (t) => {
@@ -445,6 +472,7 @@ for (const name of BROWSERS)
       };
       const browser = await LAUNCH[name]();
       t.after(() => browser.close());
+      if (name === 'webkit') await warmUp(browser, base);
       const shared = await open(browser, { width: 1440, height: 900 }),
         { ctx, page, errors } = shared;
       // a subtest's own contexts close after it, failed or not: one that threw before its ctx.close() left its page
@@ -4929,8 +4957,27 @@ for (const name of BROWSERS)
         const ep = await open(browser, { width: 1440, height: 900 });
         const p = ep.page,
           label = p.locator('.plabel');
+        // Stockfish thinks until the test stops it: its own 3 s ran out before the Leave dialog was up on a slow runner
+        // (WebKit in CI, 2026-12-28)
+        const THINK = 60000;
+        await p.addInitScript(() => {
+          window.__sf = { workers: [], go: null };
+          window.Worker = class extends window.Worker {
+            constructor(...args) {
+              super(...args);
+              window.__sf.workers.push(this);
+            }
+            postMessage(m, ...rest) {
+              if (typeof m === 'string' && m.startsWith('go ')) window.__sf.go = m;
+              return super.postMessage(m, ...rest);
+            }
+          };
+        });
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
+        await p.evaluate((ms) => {
+          window.PlayCore.thinkMs = () => ms;
+        }, THINK);
         await p.getByRole('button', { name: 'Menu', exact: true }).click();
         await p.getByRole('button', { name: 'Play vs computer' }).click();
         const dialog = p.getByRole('dialog', { name: 'Play vs computer' });
@@ -4952,6 +4999,8 @@ for (const name of BROWSERS)
         // Stockfish replies under the Leave dialog
         await p.getByRole('dialog', { name: 'Leave this game?' }).waitFor({ timeout: 3000 });
         assert.equal(await label.filter({ hasText: /^1… / }).count(), 0, 'no reply yet when the dialog opens');
+        await p.waitForFunction((go) => window.__sf.go === go, `go movetime ${THINK}`, { timeout: 30000 });
+        await p.evaluate(() => window.__sf.workers.forEach((w) => w.postMessage('stop')));
         await assert.doesNotReject(label.filter({ hasText: /^1… / }).waitFor({ timeout: 15000 }));
         await p.getByRole('button', { name: 'Leave the game' }).click();
         const field = p.getByRole('textbox', { name: 'FEN' });
@@ -9606,6 +9655,12 @@ for (const name of BROWSERS)
       // picture of the whole stage. Mid-move, with a badge and a best-move arrow on the board, and later in the game
       await t.test("desktop: the export's own drawing matches html2canvas", { timeout: 120000 }, async () => {
         const dk = await open(browser, { width: 1440, height: 900 });
+        // no live search: its eval and arrow changed between the two pictures of a frame (CI, 27.9 dB, 2026-12-29)
+        await dk.ctx.addInitScript(() => {
+          try {
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfOn: false }));
+          } catch (e) {}
+        });
         await dk.page.goto(base, { waitUntil: 'load' });
         await loadedOn(dk.page);
         await dk.page.addScriptTag({
