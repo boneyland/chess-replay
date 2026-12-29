@@ -10,7 +10,8 @@
 // move would be, fen its position's positionKey, best Stockfish's move there; at most HINTS a game, kept through takebacks so a hint is never had back). A game played on from a position (Play from This position) keeps the moves
 // that led there: from, when set, is how many of the board's steps came before the game, which takebacks never reach,
 // the clocks and critique leave alone, and repetitions count. clk and critique's j still index the game's moves (clk
-// from the first move of the game, j the board's step). Like boards, games are never mutated; `now` is a time in ms.
+// from the first move of the game, j the board's step). names { w, b }, when a player gave one: the players' names, ''
+// for a side without (against Stockfish only the player's). Like boards, games are never mutated; `now` is a time in ms.
 (function () {
   const CC = () => window.ChessCore;
   const sqColor = (i) => ((i % 8) + Math.floor(i / 8)) % 2; // a8 (0) is light: 0 light, 1 dark
@@ -219,10 +220,34 @@
   const CLASSES = ['inaccuracy', 'mistake', 'blunder'];
   const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
+  // A player's name as typed or stored (anything at all, then), fit to show: one line without the characters that turn
+  // the text around them, at most NAME_MAX characters. '' for none: nothing to see in it, or PGN's ? and -, which the
+  // replay reads as no name
+  const NAME_MAX = 40;
+  function cleanName(x) {
+    if (typeof x !== 'string') return '';
+    const line = x
+      .replace(/\p{Cc}/gu, ' ')
+      .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const name = Array.from(line).slice(0, NAME_MAX).join('').trim();
+    return name === '?' || name === '-' || !name.replace(/[\s\p{Default_Ignorable_Code_Point}]/gu, '') ? '' : name;
+  }
+  // a game record's names, as { names }, or {} with none to keep. you: the player's side against Stockfish, else null
+  function namesOf(names, you) {
+    const n = names && typeof names === 'object' ? names : {},
+      of = (side) => (you && side !== you ? '' : cleanName(n[side])),
+      w = of('w'),
+      b = of('b');
+    return w || b ? { names: { w, b } } : {};
+  }
+
   // A new game from the board's start: no moves yet, the clocks full and stopped (they start with the first move).
   // opts { mode: 'human' | 'stockfish', you: 'w' | 'b', keep } (vs human by default; you only against Stockfish; keep:
-  // from the move shown, keeping the moves up to it, and dropping those after)
-  function start(board, tc, date, { mode = 'human', you = 'w', keep = false } = {}) {
+  // from the move shown, keeping the moves up to it, and dropping those after; names { w, b }: the players', either
+  // left out or empty for none)
+  function start(board, tc, date, { mode = 'human', you = 'w', keep = false, names } = {}) {
     const n = keep ? board.upto + 1 : 0,
       t = parseTc(tc),
       b = { ...board, steps: board.steps.slice(0, n), upto: n - 1 };
@@ -238,6 +263,7 @@
         clock,
         result: outcome(b, mode !== 'stockfish'),
         ...(n ? { from: n } : {}),
+        ...namesOf(names, head.you),
         ...(head.you ? { critique: [], hints: [] } : {}),
       },
     };
@@ -556,9 +582,12 @@
 
   // The result for people: the score and why
   const NAME = { w: 'White', b: 'Black' };
-  // a game's players: White and Black, or "You" and "Stockfish 19" against Stockfish
+  // a game's players: the names they gave, else White and Black, or "You" and "Stockfish 19" against Stockfish
   const playerName = (g, side) =>
-    g && g.mode === 'stockfish' ? (side === g.you ? 'You' : 'Stockfish 19') : NAME[side];
+    (g && g.names && g.names[side]) ||
+    (g && g.mode === 'stockfish' ? (side === g.you ? 'You' : 'Stockfish 19') : NAME[side]);
+  // both of them, White first ("Anna – Ben"); null when nobody gave a name
+  const playersText = (g) => (g && g.names ? `${playerName(g, 'w')} – ${playerName(g, 'b')}` : null);
   // where a board (its game, if it has one) started from, for a note ("from after 12. Nf3"); long: as a sentence's
   // start ("From the position after 12. Nf3"). A Chess960 board names its position by number ("from Chess960 #612"),
   // 518 too, or "a Chess960 position" when the number isn't known
@@ -720,7 +749,7 @@
     const b = result ? board : B().go(board, n - 1);
     const id = typeof g.id === 'string' && /^[\w-]{1,40}$/.test(g.id) ? g.id : newId();
     const date = typeof g.date === 'string' && /^\d{4}\.\d\d\.\d\d$/.test(g.date) ? g.date : today();
-    if (g.mode === 'human') return { ...b, game: { mode: 'human', id, tc, date, clock, result, ...at } };
+    if (human) return { ...b, game: { mode: 'human', id, tc, date, clock, result, ...at, ...namesOf(g.names, null) } };
     // a flagged move must still be one of the player's on the board, once each
     const you = g.you === 'b' ? 'b' : 'w',
       seen = new Set();
@@ -752,7 +781,10 @@
       )
       .slice(0, HINTS)
       .map((h) => ({ j: h.j, fen: h.fen, best: h.best }));
-    return { ...b, game: { mode: 'stockfish', you, id, tc, date, clock, result, ...at, critique, hints } };
+    return {
+      ...b,
+      game: { mode: 'stockfish', you, id, tc, date, clock, result, ...at, ...namesOf(g.names, you), critique, hints },
+    };
   }
 
   // The game as a PGN (for saving, step 4 of the free-board design): the result, the start when it isn't the standard
@@ -791,6 +823,8 @@
     outcome,
     TIME_CONTROLS,
     parseTc,
+    NAME_MAX,
+    cleanName,
     start,
     inProgress,
     played,
@@ -820,6 +854,7 @@
     timeLeft,
     resultText,
     playerName,
+    playersText,
     fromText,
     ending,
     resume,

@@ -1234,3 +1234,37 @@ test('a Stockfish game from a position, and a claimed fifty-move draw, survive a
   const short = game(null, [['a1a2', 0]], '4k3/8/8/8/8/8/4P3/R3K3 w - - 98 80');
   assert.equal(reload({ ...short, game: { ...short.game, result: fifty.game.result } }).game.result, null);
 });
+test('a typed name is cleaned', () => {
+  assert.equal(P.cleanName('  Anna   B. '), 'Anna B.');
+  assert.equal(P.cleanName('An\nna'), 'An na');
+  assert.equal(P.cleanName('\u202eAnna\u2066'), 'Anna');
+  for (const x of ['', '   ', '\u200b', '\u200e\u2060', '?', '-', null, undefined, 7, {}])
+    assert.equal(P.cleanName(x), '');
+  assert.equal(P.cleanName('x'.repeat(41)), 'x'.repeat(40));
+  assert.equal(P.cleanName('😀'.repeat(41)), '😀'.repeat(40));
+});
+test('a game has its players’ names, and its PGN too', () => {
+  const g = P.start(B.fromFen(), null, '2026.12.30', { names: { w: ' Anna ', b: '' } });
+  assert.deepEqual(g.game.names, { w: 'Anna', b: '' });
+  assert.equal(P.playerName(g.game, 'w'), 'Anna');
+  assert.equal(P.playerName(g.game, 'b'), 'Black');
+  assert.equal(P.playersText(g.game), 'Anna – Black');
+  assert.match(P.pgn(g), /\[White "Anna"\]\n\[Black "Black"\]/);
+  const none = P.start(B.fromFen(), null, '2026.12.30', { names: { w: ' ', b: '' } });
+  assert.equal('names' in none.game, false);
+  assert.equal(P.playersText(none.game), null);
+});
+test('against Stockfish only the player has a name', () => {
+  const g = P.start(B.fromFen(), null, null, { mode: 'stockfish', you: 'b', names: { w: 'X', b: 'Anna' } });
+  assert.deepEqual(g.game.names, { w: '', b: 'Anna' });
+  assert.equal(P.playersText(g.game), 'Stockfish 19 – Anna');
+});
+test('a name with quotes and backslashes comes back from the PGN', () => {
+  const name = 'Anna "The \\ Rook" B',
+    g = P.move(P.start(B.fromFen(), null, null, { names: { w: name } }), CC.stepFromUci(B.pos(B.fromFen()), 'e2e4'), 0);
+  assert.equal(CC.buildGame({ pgn: P.pgn(g) }).white.name, name);
+});
+test('rules messages keep the colours', () => {
+  const g = P.resign(P.start(B.fromFen(), null, null, { names: { w: 'Anna', b: 'Ben' } }), 0, 'w');
+  assert.equal(P.resultText(g.game.result).why, 'White resigned');
+});

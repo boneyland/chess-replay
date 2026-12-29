@@ -169,3 +169,14 @@ test('a kept game from a setup now refused stays in the list and says why it won
   assert.equal(G.playable(nine), null);
   assert.equal(G.refused(nine), 'White has 9 pawns: a side has at most 8.');
 });
+test('a kept game keeps its names; stored names are not trusted', () => {
+  const g = playAll(P.start(B.fromFen(), null, '2026.12.30', { names: { w: 'Anna', b: 'Ben' } }), ['e2e4']);
+  const [e] = G.read(JSON.stringify(G.keep([], g, 1)));
+  assert.deepEqual(G.playable(e).game.names, { w: 'Anna', b: 'Ben' });
+  const withNames = (names) => G.playable({ ...e, board: { ...e.board, game: { ...e.board.game, names } } }).game;
+  assert.deepEqual(withNames({ w: 'x'.repeat(1e5), b: 7 }).names, { w: 'x'.repeat(40), b: '' });
+  for (const bad of [undefined, null, 'Anna', [], { w: 1 }]) assert.equal('names' in withNames(bad), false);
+  const sf = P.start(B.fromFen(), null, null, { mode: 'stockfish', you: 'w' });
+  const back = B.restore({ ...B.save(sf), game: { ...sf.game, names: { w: 'Anna', b: 'X' } } });
+  assert.equal(P.playersText(back.game), 'Anna – Stockfish 19');
+});
