@@ -8,6 +8,7 @@ __pycache__/
 # local only
 games/
 .superpowers/
+docs/plans/
 .claude/*
 
 # Local MCP configuration
@@ -21,4 +22,3 @@ tools/chasolver-wasm/target/
 
 # lint and format tools (npm install --no-save, see CLAUDE.md)
 node_modules/
-docs/plans/
