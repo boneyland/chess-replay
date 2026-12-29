@@ -38,7 +38,7 @@ The viewer sees a position or puzzle somewhere (a book diagram, a screen, someon
 Built 2026-12-30.
 
 - The Play dialogs ask for them, always optional: **White** and **Black** (with **Swap**) in Play vs human, **Your name** in Play vs computer (the computer stays "Stockfish 19"). An empty one shows "White", "Black" or "You".
-- Remembered in this browser as settings, filled in next time: `playWhite` and `playBlack`, and `playName` apart from them. Settings › Reset all settings clears them.
+- Remembered in this browser as settings, filled in next time: `playWhite` and `playBlack`, and `playName` apart from them. Settings › Reset all settings clears them, and its dialog says so.
 - Shown in the player bars, My games' rows ("Anna – Ben", White first) and the PGN's `White` and `Black`, so a finished game reopened from My games has them in the replay and the video. Messages about the rules keep the colours ("White resigned").
 - Fixed once the game starts; **Play again** keeps them on the same sides.
 - `PlayCore` has the rules: `game.names` `{ w, b }` (left out when nobody gave one; only the player's against Stockfish), cleaned by `cleanName` as typed and again when read from storage: one line, at most 40 characters, without the characters that turn the text around them. A name with nothing to see in it, `?` or `-` (no name in a PGN) counts as empty. The field itself stops at the same 40 (`clipName`; an emoji is one).
