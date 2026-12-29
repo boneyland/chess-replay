@@ -17,11 +17,8 @@
         .split(' ')[0]
         .match(/[pnbrqk]/gi) || []
     ).length;
-  // a ChessCore position as a full FEN: castling rights and en passant square from it (the tables need both) and half,
-  // the plies since the last capture or pawn move, which the answer counts towards the fifty-move rule (a win with DTZ
-  // 55 is a cursed win with 60 already gone)
-  const fenOf = (pos, half = 0) => window.ChessCore.fullFen(pos, { counters: [half, 1] });
-  // the cache's key: the FEN without the move number, which doesn't change the answer (the fifty-move count does)
+  // the cache's key: the FEN without the move number, which doesn't change the answer; the fifty-move count does (a win
+  // with DTZ 55 is a cursed win with 60 plies already gone)
   const tbKey = (fen) => String(fen).trim().split(/\s+/).slice(0, 5).join(' ');
   const tablebaseUrl = (fen) => TB_URL + '?fen=' + encodeURIComponent(fen);
 
@@ -193,8 +190,9 @@
     };
   }
 
-  // The opening explorer (needs a Lichess token: 401 without). db: 'lichess' or 'masters'; ratings (lichess only): the
-  // rating groups to count, e.g. [1600, 1800, 2000, 2200, 2500]; speeds (lichess only): ['blitz', 'rapid', ...]; empty = all
+  // The opening explorer (asked without a token first; a 401 means Lichess wants one). db: 'lichess' or 'masters';
+  // ratings (lichess only): the rating groups to count, e.g. [1600, 1800, 2000, 2200, 2500]; speeds (lichess only):
+  // ['blitz', 'rapid', ...]; empty = all
   const explorerDb = (o) => (o && o.db === 'masters' ? 'masters' : 'lichess');
   const explorerQuery = (fen, o = {}) => {
     const q = new URLSearchParams({ fen, moves: '12', topGames: '4', recentGames: '0' });
@@ -529,7 +527,6 @@
     TB_MAX_PIECES,
     BACKOFF_MS,
     pieceCount,
-    fenOf,
     tbKey,
     tablebaseUrl,
     parseTablebase,

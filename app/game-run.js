@@ -163,7 +163,7 @@
     }
 
     // What the page shows now: M (the game the files build), files, settings (AnalysisCore.engineSettings().game; a run
-    // keeps those it started with) and tablebaseOn (Settings › Online data › Endgame tablebase: turned off during a run,
+    // keeps those it started with) and tablebaseOn (Settings › Online › Endgame tablebase: turned off during a run,
     // the run asks it no more)
     function update({ M, files, settings, tablebaseOn }) {
       const was = page,

@@ -1,4 +1,4 @@
-// ---------- the endgame tablebase (Settings › Online data) ----------
+// ---------- the endgame tablebase (Settings › Online) ----------
 // Lichess's Syzygy tables for positions of 7 pieces or fewer: the result with best play, its distances and every move
 // ranked by result. Shown in the eval bar, in the replay's Analysis panel while it is paused and in the free board's
 // Commentary box (in place of the opening explorer), never during a game; the stored analysis is left alone.

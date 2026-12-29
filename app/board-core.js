@@ -135,7 +135,6 @@
     today,
     pgnOf,
     pgn,
-    WHEEL,
     wheelStart,
     wheel,
   };

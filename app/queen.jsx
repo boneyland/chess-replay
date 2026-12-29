@@ -570,7 +570,6 @@ function withQueen(M, resultAt) {
   });
   return any ? { ...M, plies } : M;
 }
-const fmtQ = (v) => fmtPawns(v);
 
 // live(): whether the game on the page is still the one this panel was opened for. An answer takes 20-33 s, and a
 // test many minutes: what was asked for a game since replaced draws no arrow, seeks nothing and reports no error

@@ -156,7 +156,6 @@ function Stage({
   onLayout,
   duration,
   background,
-  playback,
   nav,
   still,
   forceVideo,
@@ -165,8 +164,6 @@ function Stage({
   fps = 8,
   children,
 }) {
-  const playTimes = playback && playback.mode === 'times' ? playback.count : null;
-  const loop = !playback || playback.mode === 'loop';
   // The page opens paused on the composition's start frame (setStart); the first Play from that untouched frame
   // starts the video from 0:00, the title card
   const [time, setTime] = React.useState(0);
@@ -275,7 +272,6 @@ function Stage({
   }, [duration]);
   const video = playing || !!forceVideo;
   const lastTsRef = React.useRef(null);
-  const passesRef = React.useRef(0);
 
   // measured before the first paint, so a phone's first frame is already laid out as a phone (after it, the dock's
   // buttons showed unfolded for a frame or two, wider than the screen)
@@ -350,28 +346,14 @@ function Stage({
       lastTsRef.current = null;
       return;
     }
-    passesRef.current = 0;
     let raf;
     const step = (ts) => {
       if (lastTsRef.current == null) lastTsRef.current = ts;
       const dt = (ts - lastTsRef.current) / 1000;
       lastTsRef.current = ts;
       setTime((t) => {
-        let next = t + dt;
-        if (next >= duration) {
-          if (playTimes !== null) {
-            passesRef.current += 1;
-            if (passesRef.current >= playTimes) {
-              next = duration;
-              setPlaying(false);
-            } else next = next % duration;
-          } else if (loop) next = next % duration;
-          else {
-            next = duration;
-            setPlaying(false);
-          }
-        }
-        return next;
+        const next = t + dt;
+        return next >= duration ? next % duration : next; // the video loops
       });
       raf = requestAnimationFrame(step);
     };
@@ -380,7 +362,7 @@ function Stage({
       cancelAnimationFrame(raf);
       lastTsRef.current = null;
     };
-  }, [playing, duration, loop, playTimes]);
+  }, [playing, duration]);
 
   // Keyboard: space = play/pause, shift+arrows = seek 1 s (plain arrows are claimed by the views, which step moves), 0/Home = start,
   // , and . = pause and step one export frame (the times an export from 0:00 draws; from between two, to the one on that side)
@@ -842,17 +824,10 @@ function parseScenes(raw) {
     return null;
   }
 }
-function deriveCues(scenes) {
-  let start = 0;
-  const table = {},
-    sections = [];
-  scenes.forEach((s) => {
-    sections.push({ name: s.name, start, dur: s.dur });
-    if (!(s.name in table)) table[s.name] = Math.round(start * 1000) / 1000;
-    start += s.dur;
-  });
-  return { table, sections, total: Math.round(start * 1000) / 1000 };
-}
+const deriveCues = (scenes) => ({
+  table: window.ChessCore.cues(scenes),
+  total: Math.round(scenes.reduce((sum, s) => sum + s.dur, 0) * 1000) / 1000,
+});
 
 const CompositionContext = React.createContext(null);
 function useComposition() {
@@ -867,12 +842,10 @@ function CompositionClock({ derived, children }) {
     () => ({
       T,
       CUES: derived.table,
-      time: tl.time,
-      duration: tl.duration,
       authoredTotal: derived.total,
       playing: tl.playing,
     }),
-    [T, derived, tl.time, tl.duration, tl.playing],
+    [T, derived, tl.playing],
   );
   return <CompositionContext.Provider value={value}>{children}</CompositionContext.Provider>;
 }
@@ -883,7 +856,6 @@ function CompositionStage({
   top,
   onLayout,
   scenes,
-  playback,
   bg,
   nav,
   still,
@@ -895,13 +867,6 @@ function CompositionStage({
 }) {
   const parsed = React.useMemo(() => parseScenes(scenes), [scenes]);
   const derived = React.useMemo(() => (parsed ? deriveCues(parsed) : null), [parsed]);
-  const pb = React.useMemo(() => {
-    try {
-      return JSON.parse(playback);
-    } catch (e) {
-      return null;
-    }
-  }, [playback]);
   if (!derived) return <div className="stage-error">This game produced an invalid scene list.</div>;
   return (
     <Stage
@@ -911,7 +876,6 @@ function CompositionStage({
       onLayout={onLayout}
       duration={derived.total}
       background={bg}
-      playback={pb}
       nav={nav}
       still={still}
       forceVideo={forceVideo}

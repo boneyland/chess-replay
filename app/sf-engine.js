@@ -3,7 +3,7 @@
 // in queue order within a priority. A running search is never interrupted for a higher one.
 // A search can ask for several lines (MultiPV): the option is sent between searches, only when it changes; so are Hash and
 // Threads, which change with no restart (the threaded build, where the page allows it: threadSupport).
-// Positions go to the engine as move lists from the start: the standard one, or a game's start FEN (the page's FENs carry no castling or en passant).
+// Positions go to the engine as move lists from the start: the standard one, or a game's start FEN (its castling rights and en passant square included).
 (function () {
   const positionCommand = (moves, fen) => {
     const base = fen && fen !== window.ChessCore.START_FEN ? 'position fen ' + fen : 'position startpos';
@@ -496,7 +496,6 @@
     simdSupport,
     positionCommand,
     READY_TIMEOUT_MS,
-    HANG_MS,
     START_TRIES,
   };
 })();

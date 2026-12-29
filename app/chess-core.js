@@ -575,8 +575,10 @@
     return 'pgn';
   }
 
+  // the number of the move a ply belongs to (12 for White's and Black's); absPly as moveNo's
+  const fullMove = (absPly) => Math.floor(absPly / 2) + 1;
   // "12." for White's ply, "12…" for Black's; absPly counts half-moves from the standard start (Black's first move is 1)
-  const moveNo = (absPly) => Math.floor(absPly / 2) + 1 + (absPly % 2 ? '…' : '.');
+  const moveNo = (absPly) => fullMove(absPly) + (absPly % 2 ? '…' : '.');
 
   // ---------- FEN and setups ----------
   // A setup is { b, turn, castle, ep, half, full }: b a board (64 squares, 0 = a8), castle the rights in KQkq order ('' for
@@ -886,7 +888,7 @@
   function fenAfter(startFen, sans, pos) {
     const s = parseFen(startFen);
     return fullFen(pos, {
-      counters: [halfMoves(+s.fen.split(' ')[4], sans), Math.floor((s.ply0 + sans.length) / 2) + 1],
+      counters: [halfMoves(+s.fen.split(' ')[4], sans), fullMove(s.ply0 + sans.length)],
     });
   }
   // the half-move clock after `sans` (standard SAN: a pawn move starts with its file) from `half`: 0 after a capture or
@@ -906,6 +908,12 @@
       (k) => M.says && (M.says[k].intro || M.says[k].conclusion || M.plies.some((p) => p.says && p.says[k])),
     );
 
+  // the sources the settings t leave on (Settings › Game › Commentary), as withCommentary takes them
+  const sayFrom = (t) => ({
+    pgn: t.commentPgn !== false,
+    notes: t.commentNotes !== false,
+    queen: t.commentQueen !== false,
+  });
   // M with only the commentary of the sources show leaves on ({ pgn, notes }; a missing key is on)
   function withCommentary(M, show) {
     if (!M.says || SAY_ORDER.every((k) => show[k] !== false)) return M;
@@ -1346,7 +1354,7 @@
       const k = (MAX_TOTAL - fixed - 0.5) / sum;
       d = d.map((x) => x * k);
     }
-    const mv = (i) => Math.floor(((M.ply0 || 0) + i) / 2) + 1;
+    const mv = (i) => fullMove((M.ply0 || 0) + i);
     const DESC = {
       Opening: 'The opening moves',
       Middlegame: 'Middlegame moves leading up to the critical moment',
@@ -1400,7 +1408,7 @@
     const blunders = M.plies.map((p, i) => i).filter((i) => M.plies[i].cls === 'blunder');
     return { tp, md, N, blunders };
   }
-  // the scene start times the stage derives from timing()'s scenes (deriveCues in engine.jsx)
+  // the scene start times the stage derives from timing()'s scenes (engine.jsx)
   function cues(scenes) {
     let start = 0;
     const table = {};
@@ -1660,7 +1668,7 @@
   // PGN's move number before a move's SAN, the two kept on one line (NB becomes a space once wrapped): "12." before White's
   // move, "12..." before Black's where one is needed (the first move of a line, after a comment or a variation), else ''
   const pgnMoveNo = (abs, needed) =>
-    abs % 2 === 0 ? Math.floor(abs / 2) + 1 + '.' + NB : needed ? Math.floor(abs / 2) + 1 + '...' + NB : '';
+    abs % 2 === 0 ? fullMove(abs) + '.' + NB : needed ? fullMove(abs) + '...' + NB : '';
   // does Black's move after this token need its number again (it closes a comment or a variation)?
   const pgnReopens = (tok) => /[})]$/.test(tok || '');
   // PGN text from tags ([[name, value]]) and movetext tokens (moves, comments, the result): values escaped, the moves
@@ -2224,7 +2232,6 @@
     checkers,
     evalTicks,
     sqName: idxSq,
-    CASTLE_HOME,
     canCastle,
     castleRook,
     castleMoves,
@@ -2249,6 +2256,7 @@
     fenAfter,
     halfMoves,
     moveNo,
+    fullMove,
     moveLabel,
     sqIndex: sqIdx,
     applySan,
@@ -2264,6 +2272,7 @@
     buildGame,
     withCommentary,
     commentarySources,
+    sayFrom,
     classifyFile,
     plan,
     timing,
@@ -2295,7 +2304,6 @@
     WIN_DROP,
     winChance,
     plyCp,
-    MARK_CLASS,
     pgnClk,
     pgnMoveNo,
     pgnReopens,

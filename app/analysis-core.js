@@ -302,7 +302,7 @@
       : Math.min(g.time_limit, factor * 1.3 * Math.pow(g.lines || 1, 1.37) * Math.pow(1.45, g.depth - 22));
   // Each engine's factor before this device has timed a run with it, against the lite engine's model: the asm.js build
   // took 8.3 times as long as lite-single to depth 16 on three positions, Full's single-thread build 1.3 times
-  // (Chromium on a laptop, 2026-11-09)
+  // (Chromium on a laptop, 2026-11-09); the threaded Full, which has the same name, starts from that 1.3 too
   const PACE_START = { [ENGINE_NAMES.asm]: 8, [ENGINE_NAMES.full]: 1.3 };
   const paceStart = (name) => PACE_START[name] || 1;
   // A finished run's seconds per position → its device's factor for secondsPerPosition, within reason (around the
@@ -378,7 +378,7 @@
   // earlier: searches of the first positions from a run that stopped, to resume from; onSearched gets every
   // search so far after each new one, so a run that stops can be resumed
   // settings: the engine settings to search with and to record (engineSettings().game)
-  // tablebase: Lichess's tablebase client (LichessCore.create(), Settings › Online data › Endgame tablebase on), else
+  // tablebase: Lichess's tablebase client (LichessCore.create(), Settings › Online › Endgame tablebase on), else
   // null: a position of 7 pieces or fewer takes its certain answer instead of a search (tablebaseResult); an uncertain
   // one is searched. Its requests go tbGapMs apart (TB_GAP_MS). While the client backs off after a 429 the positions
   // are searched, then it is asked again; after a request that fails otherwise (offline, an error, the timeout) the run
@@ -620,16 +620,13 @@
     canGoDeeper,
     cloudEnough,
     bestOf,
-    winningChances,
     infoToScore,
     infoStats,
     rateMove,
     rateByOutcome,
-    tbDecided,
     mateLine,
     positionFens,
     playerStats,
-    engineLines,
     alternativesOf,
     buildAnalysisJson,
     runAnalysis,
