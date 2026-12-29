@@ -2393,11 +2393,12 @@ function LineChips({ name, nameColor, accent, moves, ply0, c, legal, sel, onPick
   );
 }
 
-// tb: the endgame tablebase's result for the position shown ({ cp, txt }, tbBar), drawn instead of the evals; dead: a dead
-// position's (deadBar), drawn instead of both; deep: the live eval of the move paused on, once it shows (as in Analysis):
-// Go deeper's on an analysis, the move's own search on a game without one
-function EvalBar({ M, T, S, a, tb, dead, deep }) {
-  return <EvalBarView {...window.ChessCore.evalBar(M, T, S, { tb, dead, deep }, MOTION.move)} a={a} />;
+// over: what is drawn instead of the game's evals (ChessCore.overBar): preview, the line's step under the mouse; dead, a
+// dead position's (deadBar); tb, the endgame tablebase's result for the position shown (tbBar); deep, the live eval of the
+// move paused on, once it shows (as in Analysis): Go deeper's on an analysis, the move's own search on a game without
+// one; picked, the shown line's step
+function EvalBar({ M, T, S, a, ...over }) {
+  return <EvalBarView {...window.ChessCore.evalBar(M, T, S, over, MOTION.move)} a={a} />;
 }
 // the bar itself: White's share from cp (White's view), and txt in the part of the bar side (the eval txt says, cp
 // unless given) favours
@@ -3387,6 +3388,12 @@ function Analysis({
           .slice(0, 6)
       : [];
   const qLegal = qLine.length ? playLineCached(M, c + 1, qLine) : [];
+  // the lines on the board with their own scores, for the eval bar: Better was's is the eval before the move, the Best
+  // line's the one after it; Queen's has none
+  const { scoreAt, scoreLine } = window.ChessCore;
+  const betterSteps = scoreLine(betterLegal, scoreAt(M, c - 1)),
+    nextSteps = scoreLine(nextLegal, deeper || scoreAt(M, c)),
+    qSteps = scoreLine(qLegal, null);
   return (
     <AnalysisPanel box={box} a={a} paused={paused} depth={depth} deep={M.hasEval ? deep : null}>
       <div>
@@ -3447,8 +3454,8 @@ function Analysis({
             c={c}
             legal={betterLegal.length}
             sel={vline && vline.src === 'sf' ? vline.upto : null}
-            onPick={(j) => onLine('sf', betterLegal, j)}
-            onHover={(j) => onPreview('sf', betterLegal, j)}
+            onPick={(j) => onLine('sf', betterSteps, j)}
+            onHover={(j) => onPreview('sf', betterSteps, j)}
           />
         )}
         {manyLines ? (
@@ -3472,8 +3479,8 @@ function Analysis({
             c={c + 1}
             legal={nextLegal.length}
             sel={nextSel}
-            onPick={(j) => onLine('next', nextLegal, j, c + 1)}
-            onHover={(j) => onPreview('next', nextLegal, j, c + 1)}
+            onPick={(j) => onLine('next', nextSteps, j, c + 1)}
+            onHover={(j) => onPreview('next', nextSteps, j, c + 1)}
           />
         ) : cls === 'best' ? (
           <span>{agreeText}</span>
@@ -3490,8 +3497,8 @@ function Analysis({
             c={c + 1}
             legal={qLegal.length}
             sel={vline && vline.src === 'queen' ? vline.upto : null}
-            onPick={(j) => onLine('queen', qLegal, j, c + 1)}
-            onHover={(j) => onPreview('queen', qLegal, j, c + 1)}
+            onPick={(j) => onLine('queen', qSteps, j, c + 1)}
+            onHover={(j) => onPreview('queen', qSteps, j, c + 1)}
           />
         )}
         {P.advice && <span style={{ color: C.inaccuracy }}>{P.advice}</span>}
@@ -4592,6 +4599,10 @@ function GameVideo({ M, tw, d, probe, queen, nav, sf, orient }) {
       : gameEval.after && !gameEval.after.stored
         ? gameEval.after
         : null;
+  // the shown line's move for the eval bar, by the line's score where no search of its own answers; the viewer's own
+  // moves have no line's score
+  const shownStep = vline && vline.upto >= 0 ? vline.moves[vline.upto] : null,
+    pickedStep = shownStep && (vline.src !== 'you' || shownStep.score) ? shownStep : null;
   // a picked line's own moves end where the replies begin (n)
   const onReply = (steps) => {
     setPv(null);
@@ -4712,6 +4723,8 @@ function GameVideo({ M, tw, d, probe, queen, nav, sf, orient }) {
               tb={tbBar(tb)}
               dead={deadBar(dead)}
               deep={!playing && liveAfter && liveAfter.cp != null ? liveAfter.cp : null}
+              preview={pv ? pv.moves[pv.upto] : null}
+              picked={pickedStep}
             />
             <PlayerBar M={M} T={T} S={S} side="b" a={enter(1)} pieces={pieces} />
             <BoardSpace onStep={tw.exporting ? null : stepBy}>

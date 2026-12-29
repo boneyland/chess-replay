@@ -161,7 +161,7 @@ function OpeningExplorer({ board, book, onPlay, onHover, std = true }) {
 function StartAnalysis({ board, ev, status, why, onLine, onHover }) {
   const after = ev.after,
     down = status === 'unavailable' || status === 'stopped' || status === 'off' || status === 'busy';
-  const line = engineSteps(board.start.pos, after && after.pv);
+  const line = window.ChessCore.scoreLine(engineSteps(board.start.pos, after && after.pv), after);
   const turn = board.start.pos.turn === 'w' ? 'White' : 'Black';
   return (
     <React.Fragment>
@@ -849,12 +849,19 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
           )
         }
       >
-        {!G &&
-          (deadv || tbv ? (
-            <EvalBarView cp={(deadv || tbv).cp} txt={(deadv || tbv).txt} a={1} />
-          ) : (
-            <EvalBarView cp={cp == null ? 0 : cp} txt={cp == null ? (down ? '' : '…') : fmtSf(cp)} a={1} />
-          ))}
+        {!G && (
+          <EvalBarView
+            {...(window.ChessCore.overBar({
+              preview: pv && pv.length ? pv[pv.length - 1] : null,
+              dead: deadv,
+              tb: tbv,
+              deep: cp,
+              // a move played from a line keeps the line's score until its own search answers
+              picked: upto >= 0 && steps[upto].score ? steps[upto] : null,
+            }) || { cp: 0, txt: down ? '' : '…' })}
+            a={1}
+          />
+        )}
         <FreeBar pos={pos} side="b" a={1} clock={clockOf('b')} name={G ? window.PlayCore.playerName(G, 'b') : null} />
         <BoardSpace onStep={!steps.length ? null : (d) => goIf(upto + d)}>
           <LineBoard

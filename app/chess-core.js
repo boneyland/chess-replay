@@ -1472,13 +1472,54 @@
     if (ev.mate != null) return mateIn(cp) === 0 ? (cp > 0 ? '1-0' : '0-1') : (cp > 0 ? 'M' : '−M') + Math.abs(ev.mate);
     return (cp > 0 ? '+' : cp < 0 ? '−' : '') + Math.abs(cp / 100).toFixed(2);
   }
-  // What the eval bar shows: { cp: where the bar stands, txt: its number, side: the eval the number says, whose sign puts
-  // it at White's or Black's end }. over: what is drawn instead of the game's evals, first to last: dead (a dead
-  // position's { cp, txt }), tb (the tablebase's), deep (the live eval of the move paused on, once it shows)
-  function evalBar(M, T, S, { dead, tb, deep } = {}, ease) {
+  // ---------- the eval bar over a line ----------
+  // A line's score is the eval of the position it starts from: { cp, tb } as decodeEval takes them, or null for none
+  // (Queen's). The score of the game's position after ply i (-1: the start), null where no eval says
+  function scoreAt(M, i) {
+    if (!M.hasEval) return null;
+    if (i < 0) return M.evalStartKnown ? { cp: M.evalStart, tb: M.plies[0] && M.plies[0].tbBefore } : null;
+    const p = M.plies[i];
+    const cp = p.cp != null ? p.cp : p.mate != null ? mateCp(p.mate) : null;
+    return cp == null ? null : { cp, tb: p.tb };
+  }
+  // The line's steps, each with the line's score as it stands after that step (step.score): the same eval all along, a
+  // mate counted down by the moves made. steps: the line from its start
+  function scoreLine(steps, score) {
+    if (!score || score.cp == null || !steps.length) return steps.map((s) => ({ ...s, score: null }));
+    const { cp, tb } = score,
+      n = decodeEval(cp, tb).mate;
+    if (n == null) return steps.map((s) => ({ ...s, score: { cp, tb } }));
+    // the plies left to the mate: the side to move makes the last of them, or its opponent does
+    const mates = n > 0 ? 'w' : 'b',
+      plies = 2 * Math.abs(n) - (steps[0].pos.turn === mates ? 0 : 1);
+    return steps.map((s, j) => ({
+      ...s,
+      score: { cp: mateCp(Math.sign(n) * Math.max(1, Math.ceil((plies - j - 1) / 2))), tb },
+    }));
+  }
+  // the eval bar on a line's step: a checkmate or stalemate on the board, else the line's score, else unknown
+  function stepBar({ pos, score }) {
+    const at = (cp, txt) => ({ cp, side: cp, txt });
+    if (!hasLegal(pos))
+      return inCheck(pos.b, pos.turn) ? (pos.turn === 'b' ? at(MATE_CP, '1-0') : at(-MATE_CP, '0-1')) : at(0, '½–½');
+    return score ? at(score.cp, fmtSf(score.cp, score.tb)) : at(0, '…');
+  }
+  // What the eval bar draws in place of the game's evals (evalBar's shape, null for nothing), first to last: preview
+  // (the step of a line under the mouse: nothing about the position behind it shows), dead (a dead position's
+  // { cp, txt }), tb (the tablebase's), deep (the live eval of the position on the board, once it shows), picked (the
+  // step of a line picked from the panel, until or without a search of its own)
+  function overBar({ preview, dead, tb, deep, picked } = {}) {
+    if (preview) return stepBar(preview);
     const fixed = dead || tb;
     if (fixed) return { cp: fixed.cp, side: fixed.cp, txt: fixed.txt };
     if (deep != null) return { cp: deep, side: deep, txt: fmtSf(deep) };
+    return picked ? stepBar(picked) : null;
+  }
+  // What the eval bar shows: { cp: where the bar stands, txt: its number, side: the eval the number says, whose sign puts
+  // it at White's or Black's end }. over: what is drawn instead of the game's evals (overBar)
+  function evalBar(M, T, S, over, ease) {
+    const drawn = overBar(over);
+    if (drawn) return drawn;
     if (!M.hasEval) return { cp: 0, side: 0, txt: '' };
     const { c, cp } = evalNow(M, T, S, ease);
     const shown = c >= 0 ? M.plies[c] : null,
@@ -2234,6 +2275,9 @@
     cpOf,
     evalNow,
     evalBar,
+    overBar,
+    scoreAt,
+    scoreLine,
     fmtEval,
     fmtSf,
     clockOf,

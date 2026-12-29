@@ -583,13 +583,14 @@ function engineSteps(pos, pv, max = 8) {
 }
 
 // Analysis › ☰ › Lines above one: each line's eval and first moves, the moves wrapping under each other beside
-// the eval (a narrow panel scrolls to the later lines); a move plays the line on the board up to it. c: the ply the lines start at
+// the eval (a narrow panel scrolls to the later lines); a move plays the line on the board up to it, with the line's own
+// score for the eval bar (ChessCore.scoreLine). c: the ply the lines start at
 // cloud: the lines are Lichess's cloud evaluation's
 function EngineLines({ lines, pos, ply0, c, onPick, onHover, cloud }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: tx(6) }}>
       {lines.map((l) => {
-        const st = engineSteps(pos, l.pv, 6),
+        const st = window.ChessCore.scoreLine(engineSteps(pos, l.pv, 6), { cp: l.cp }),
           ev = fmtSf(l.cp);
         return (
           <div
@@ -674,7 +675,7 @@ function OwnMoveAnalysis({ M, vline, own, status, why, onReply, onHover, top, wh
       : rated.evalLoss > 0
         ? `−${Math.round(rated.evalLoss)} cp vs ${own.bestSan || before.best}`
         : `as good as ${own.bestSan || before.best}`;
-  const replies = engineSteps(step.pos, after && after.pv);
+  const replies = window.ChessCore.scoreLine(engineSteps(step.pos, after && after.pv), after);
   const many = after && after.lines && after.lines.length > 1;
   return (
     <React.Fragment>
