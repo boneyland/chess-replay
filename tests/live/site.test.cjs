@@ -780,6 +780,12 @@ for (const name of BROWSERS)
       await t.test('desktop: an own move off a picked best line steps back to where the line started', async () => {
         const g = await open(browser, { width: 1440, height: 900 });
         const p = g.page;
+        // no live search: it changes the line's moves within a second, between the test reading them and clicking one
+        await p.addInitScript(() => {
+          try {
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfOn: false }));
+          } catch (e) {}
+        });
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
         const chips = p.locator('.mv[role="button"][title^="Show best line"]');
@@ -2634,9 +2640,11 @@ for (const name of BROWSERS)
         // the replay: the sample game, flipped, at a move with a best line
         const fr = await open(browser, { width: 1440, height: 900 });
         p = fr.page;
+        // no live search: it changed the line's first move (e6, then Nf6) between the test reading it and hovering it (CI,
+        // 2026-12-29)
         await p.addInitScript(() => {
           try {
-            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ flip: true }));
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ flip: true, sfOn: false }));
           } catch (e) {}
         });
         await p.goto(base, { waitUntil: 'load' });
@@ -2664,9 +2672,8 @@ for (const name of BROWSERS)
         // game's own last move is what's lit
         await p.waitForFunction((was) => window.__imgsAt() !== was, before, { timeout: 5000 });
         await settled(p);
-        // the line's move lights its two squares, the last one its destination. The pieces can move before the
-        // highlight follows (WebKit on GitHub read the game's own last move, g8 f6, several times), so wait for the
-        // destination itself to light rather than for any two lit squares
+        // the line's move lights its two squares, the last one its destination: wait for that one, as the pieces can move
+        // before the highlight follows
         const litSquares = ({ b, dest }) => {
           const lit = [...document.querySelectorAll('div')]
             .filter((d) => getComputedStyle(d).backgroundColor === 'rgba(155, 199, 0, 0.41)')
