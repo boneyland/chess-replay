@@ -759,7 +759,7 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
   // game opened it, for Cancel to restore
   const [vision, setVision] = React.useState(null);
   // the editor opens on the position on the board (empty when there is none); a game in progress is paused for it (and
-  // kept, when it has moves, by guard's Leave). play: the Play dialog's { mode, tc, you } when its Set-up position opened
+  // kept, when it has moves, by guard's Leave). play: the Play dialog's { mode, tc, you, names } when its Set-up position opened
   // the editor, whose Done starts that game
   // read: Position from image's { setup, image }, the editor opening on it with the picture, or Import game's
   // { setup, image: null, back }, an illegal pasted FEN, back the paste box's text for Cancel to restore
