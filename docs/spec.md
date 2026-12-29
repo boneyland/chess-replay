@@ -22,7 +22,7 @@ The one spec for the app: what it does now, what is planned, and the decisions b
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
 
-The page's parts by name (Game info, Transport bar, Dock…): [parts.md](parts.md). Implementation plans of built features, kept as written, are in [plans/](plans/); dated audit reports in [audits/](audits/).
+The page's parts by name (Game info, Transport bar, Dock…): [parts.md](parts.md). Dated audit reports are in [audits/](audits/). Implementation plans (`docs/plans/`) are local only, not in the repo; the ones these pages name, all from before 2026-12-29, are in git history (`git show 4e94159^:docs/plans/<file>`).
 
 ## Principles
 
