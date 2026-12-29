@@ -274,6 +274,7 @@
     };
     // one request at a time per endpoint, the next waiting for the last to settle; a 429 closes the gate for a minute
     const gate = (name) => gates[name] || (gates[name] = { busy: Promise.resolve(), until: 0 });
+    // extra.failed: what to answer when the request itself fails (not aborted or timed out), else null
     // missing: an HTTP status meaning "no answer for this position" (the cloud's 404), cached as null so it isn't asked again
     async function get(name, key, url, parse, signal, missing, extra = {}) {
       if (cache.has(key)) {
@@ -296,11 +297,13 @@
           stop = () => ctl.abort();
         if (signal) signal.addEventListener('abort', stop);
         const timer = setTimeout(stop, TIMEOUT_MS);
+        let answered = false;
         try {
           const r = await (fetchFn || window.fetch)(url, {
             signal: ctl.signal,
             headers: { Accept: 'application/json', ...extra.headers },
           });
+          answered = true;
           if (r.status === 429) {
             g.until = now() + BACKOFF_MS;
             return null;
@@ -315,7 +318,7 @@
           remember(key, v);
           return v;
         } catch (e) {
-          return null;
+          return (!answered && !ctl.signal.aborted && extra.failed) || null;
         } finally {
           clearTimeout(timer);
           if (signal) signal.removeEventListener('abort', stop);
@@ -340,15 +343,17 @@
       // fen's explorer answer (see parseExplorer), { auth: true } when Lichess wants a token (none, or one it refuses; not
       // cached), or null: offline, an error, a 429 back-off, or aborted. Answers are cached whatever token asked.
       // Asked without the token first: since 2026-11 the explorer answers anyone again, and its CORS preflight no longer
-      // allows an Authorization header, so a browser request with the token fails; the token goes only after a 401
+      // allows an Authorization header, so a browser request with the token fails; the token goes only after a 401. A
+      // request with the token that fails outright reads as a refused one: Lichess had just answered without it
       explorer: async (fen, o = {}, { signal, token } = {}) => {
-        const ask = (headers) =>
+        const ask = (headers, failed) =>
           get('explorer', explorerKey(fen, o), explorerUrl(fen, o), parseExplorer, signal, null, {
             headers,
+            failed,
             special: { 401: { auth: true } },
           });
         const x = await ask({});
-        return x && x.auth && token ? ask({ Authorization: 'Bearer ' + token }) : x;
+        return x && x.auth && token ? ask({ Authorization: 'Bearer ' + token }, { auth: true }) : x;
       },
       explorerCached: (fen, o = {}) => cache.get(explorerKey(fen, o)),
       backedOff: (name) => now() < gate(name).until,
