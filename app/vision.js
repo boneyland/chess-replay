@@ -33,6 +33,8 @@
   // (the second load waits as long as it takes: a slow device isn't stopped twice)
   const LOAD_MS = 30000;
   let oneThread = false;
+  // a read takes about 1 s on a laptop; one with no answer by then has hung, and its Worker is stopped
+  const READ_MS = 120000;
 
   // the Worker's next answer of type `want`; its error, or the Worker failing, rejects
   function answer(want) {
@@ -65,7 +67,12 @@
       files.revoke();
       throw new Error('The board reader was stopped');
     }
-    worker = new Worker(window.siteFile('vision-worker.js'), { type: 'module' });
+    try {
+      worker = new Worker(window.siteFile('vision-worker.js'), { type: 'module' });
+    } catch (e) {
+      files.revoke();
+      throw e;
+    }
     worker.onmessage = (e) =>
       settle((w) =>
         e.data.type === w.want
@@ -109,8 +116,16 @@
         throw e;
       }
       const got = answer('logits');
-      worker.postMessage({ type: 'image', image: bitmap }, [bitmap]);
-      return (await got).logits;
+      const timer = setTimeout(() => {
+        settle((w) => w.no(new Error('The board reader stopped answering. Read the board again to restart it.')));
+        stop();
+      }, READ_MS);
+      try {
+        worker.postMessage({ type: 'image', image: bitmap }, [bitmap]);
+        return (await got).logits;
+      } finally {
+        clearTimeout(timer);
+      }
     } finally {
       busy = false;
     }
@@ -126,5 +141,5 @@
     settle((p) => p.no(new Error('The board reader was stopped')));
   }
 
-  window.Vision = { supported, kept, read, stop };
+  window.Vision = { supported, kept, read, stop, READ_MS };
 })();

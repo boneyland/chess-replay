@@ -102,7 +102,18 @@
     return { x0, y0, x1, y1 };
   }
 
+  // Of several things begun one after another (pictures decoding), which is the last: each call begins one and returns
+  // whether it still is
+  function latest() {
+    let n = 0;
+    return () => {
+      const mine = ++n;
+      return () => mine === n;
+    };
+  }
+
   window.VisionCore = {
+    latest,
     FILES,
     CACHE,
     SIZE,

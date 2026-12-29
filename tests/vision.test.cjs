@@ -122,6 +122,65 @@ test('a copy that is not kept is refused without a Worker; removing the copy sto
   await assert.rejects(p, /stopped/);
 });
 
+test('a Worker that can’t be made lets the Blob URLs go, and the next read starts afresh', async () => {
+  workers.length = 0;
+  await keep();
+  const real = globalThis.Worker,
+    from = made.length;
+  revoked.length = 0;
+  globalThis.Worker = class {
+    constructor() {
+      throw new Error('no Workers here');
+    }
+  };
+  const pic = bitmap();
+  try {
+    await assert.rejects(V.read(pic), /no Workers here/);
+  } finally {
+    globalThis.Worker = real;
+  }
+  assert.ok(pic.closed);
+  assert.equal(made.length - from, VC.FILES.length);
+  assert.equal(revoked.length, VC.FILES.length);
+  const p = V.read(bitmap());
+  await settle();
+  await settle();
+  assert.equal(workers.length, 1);
+  V.stop();
+  await assert.rejects(p, /stopped/);
+});
+
+test('a read the Worker never answers is given up, and the next one gets a new Worker', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tick = async () => {
+    for (let i = 0; i < 6; i++) await new Promise((ok) => setImmediate(ok));
+  };
+  workers.length = 0;
+  await keep();
+  const p = V.read(bitmap());
+  p.catch(() => {});
+  await tick();
+  workers[0].answer({ type: 'ready' });
+  await tick();
+  t.mock.timers.tick(V.READ_MS - 1);
+  await tick();
+  assert.equal(workers[0].ended, false, 'still waiting');
+  t.mock.timers.tick(1);
+  await assert.rejects(p, /stopped answering/);
+  assert.ok(workers[0].ended);
+  const q = V.read(bitmap());
+  await tick();
+  assert.equal(workers.length, 2);
+  workers[1].answer({ type: 'ready' });
+  await tick();
+  workers[1].answer({ type: 'logits', logits: new Float32Array(832) });
+  assert.equal((await q).length, 832);
+  t.mock.timers.tick(V.READ_MS);
+  await tick();
+  assert.equal(workers[1].ended, false, 'an answered read’s timer is gone');
+  V.stop();
+});
+
 // last: the page then keeps to one thread
 test('a threaded load that never finishes is stopped after 30 s and started again on one thread', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
