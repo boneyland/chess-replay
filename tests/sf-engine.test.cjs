@@ -1072,3 +1072,59 @@ test('a replacement worker that hangs while it starts gets START_TRIES tries in 
   await wait(100);
   assert.equal(ws.length, 7, 'no more workers after it failed');
 });
+
+// ---------- a start's tries, with threads and without (startEngine) ----------
+// tries: what each threaded try does ('ok', 'hang': its threads fail, 'missing': its files do); replaceAt: the engine is
+// replaced during that try (1: the first); during: replaced while the fallback looks for a kept copy
+function starts({ threadsOn = true, tries = [], replaceAt = 0, during = false } = {}) {
+  const log = { attempts: [], off: 0 };
+  let wanted = true;
+  const p = SF.startEngine({
+    threadsOn,
+    wanted: () => wanted,
+    attempt: async (withThreads, kind) => {
+      log.attempts.push([withThreads, kind]);
+      await null;
+      const how = withThreads ? tries[log.attempts.length - 1] || 'hang' : 'ok';
+      if (log.attempts.length === replaceAt) wanted = false;
+      if (how === 'ok') return 'engine';
+      throw Object.assign(new Error(how), { threads: how === 'hang' });
+    },
+    single: async () => {
+      if (during) wanted = false;
+      return 'lite';
+    },
+    threadsFailed: () => log.off++,
+  });
+  return { p, log };
+}
+test('startEngine: threads get START_TRIES tries, then the page runs one thread', async () => {
+  const a = starts();
+  assert.equal(await a.p, 'engine');
+  assert.deepEqual(a.log, {
+    attempts: [...Array(SF.START_TRIES).fill([true, undefined]), [false, 'lite']],
+    off: 1,
+  });
+  const b = starts({ tries: ['hang', 'ok'] });
+  assert.equal(await b.p, 'engine');
+  assert.deepEqual([b.log.attempts.length, b.log.off], [2, 0]);
+  const c = starts({ threadsOn: false });
+  await c.p;
+  assert.deepEqual(c.log, { attempts: [[false, undefined]], off: 0 });
+});
+test('startEngine: missing files are not the threads’ fault', async () => {
+  const a = starts({ tries: ['missing'] });
+  await assert.rejects(a.p, /missing/);
+  assert.deepEqual([a.log.attempts.length, a.log.off], [1, 0]);
+});
+test('startEngine: an engine replaced while it starts tries no more and leaves the page’s threads on', async () => {
+  for (const [o, n] of [
+    [{ replaceAt: 1 }, 1],
+    [{ replaceAt: SF.START_TRIES }, SF.START_TRIES],
+    [{ during: true }, SF.START_TRIES],
+  ]) {
+    const a = starts(o);
+    await assert.rejects(a.p, /replaced/);
+    assert.deepEqual([a.log.attempts.length, a.log.off], [n, 0], JSON.stringify(o));
+  }
+});

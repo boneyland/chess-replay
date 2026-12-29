@@ -60,6 +60,30 @@
   // page's (stockfish.jsx starts a new engine each time), a replacement's after a hang this engine's own
   const START_TRIES = 3;
 
+  // One engine's start (stockfish.jsx's useEngine): threaded tries while the page allows threads, then one without.
+  // attempt(threaded, kind): one try, a promise of the engine; its failure carries threads: true when the threaded engine
+  // itself didn't start (a missing file isn't the threads' fault, and ends the start)
+  // wanted(): false once the page has replaced this engine: it then tries no more, and its failure says nothing about the page's threads
+  // single(): the kind to run without threads (a promise); threadsFailed(kind): the threads are given up, before that start
+  async function startEngine({ threadsOn, attempt, wanted, single, threadsFailed }) {
+    if (!threadsOn) return attempt(false);
+    const stillWanted = () => {
+      if (!wanted()) throw new Error('Stockfish was replaced by another engine');
+    };
+    for (let i = 0; i < START_TRIES; i++) {
+      try {
+        return await attempt(true);
+      } catch (e) {
+        stillWanted();
+        if (!e || !e.threads) throw e;
+      }
+    }
+    const kind = await single();
+    stillWanted();
+    threadsFailed(kind);
+    return attempt(false, kind);
+  }
+
   // Whether the threaded builds can run here, as Lichess decides it (lila's sharedMemoryTest): the page cross-origin
   // isolated, shared memory a WebAssembly module can use, and not Safari 26.2 (a WebKit crash). g: the page's globals
   function threadSupport(g = globalThis) {
@@ -453,5 +477,14 @@
     return { ready, search, setHash, setThreads, threaded, quit, failed: () => failed, hashMB: () => hashWant };
   }
 
-  window.SFEngine = { create, threadSupport, simdSupport, positionCommand, READY_TIMEOUT_MS, HANG_MS, START_TRIES };
+  window.SFEngine = {
+    create,
+    startEngine,
+    threadSupport,
+    simdSupport,
+    positionCommand,
+    READY_TIMEOUT_MS,
+    HANG_MS,
+    START_TRIES,
+  };
 })();

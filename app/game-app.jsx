@@ -363,7 +363,7 @@ function GameApp() {
   // nor while Edit position covers the game (its arrows would have no board)
   const askable = !board && !editing && !window.ChessCore.is960(M.start.pos);
   // the engine drop-down: Full runs once its download is kept; until then Lite does
-  const full = useFullEngine();
+  const full = useFullEngine(t.sfEngine === 'Full');
   const sfKind = !SF_SIMD ? 'asm' : t.sfEngine === 'Full' && full.state === 'ready' ? 'full' : 'lite';
   // threads where the page allows them, lite or full
   const threading = useSfThreading();

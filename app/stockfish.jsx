@@ -38,8 +38,7 @@ const sfMakeWorker = (file, wasm) => () =>
 // gets too); then this page runs one thread. Nothing is remembered: a hang
 // can't be told from a browser that can't run threads, and remembering one would turn threads off in Firefox for good
 const SF_PROBE_MS = (threads) => 3000 + 1500 * threads,
-  SF_LITE_LOAD_MS = 10000,
-  SF_THREADED_TRIES = window.SFEngine.START_TRIES;
+  SF_LITE_LOAD_MS = 10000;
 // The asm.js engine (3.2 MB of JavaScript, compiled as it loads) gets this long to start: about 1–1.7 s in Firefox on a
 // laptop, but the Samsung SM-T510 it runs on went past 30 s on a first visit ("Stockfish did not start", 2026-11-01)
 const SF_ASM_LOAD_MS = 120000;
@@ -120,8 +119,7 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
     has = React.useRef(kind),
     broken = React.useRef(onBroken),
     hashFail = React.useRef(onHashFail);
-  const nThreads = React.useRef(threads),
-    threaded = React.useRef(false);
+  const nThreads = React.useRef(threads);
   hash.current = hashMB;
   nThreads.current = threads;
   const held = React.useRef(null),
@@ -187,10 +185,11 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
       // an engine that dies later is dropped too: the panels say so, and the next use starts a new one
       let mine = null;
       const k = has.current;
+      // false once another engine has taken this one's place (drop)
+      const wanted = () => ref.current === mine;
       // one try with threads where the page allows them, and if that engine won't start, one without. kk: the engine
       // kind to start (a full engine whose threaded build won't start, with no single-thread copy kept, falls back to lite)
       const attempt = async (withThreads, kk = k) => {
-        threaded.current = false; // set once the files are there: a missing file is not the threads' fault
         let make;
         if (kk === 'full') {
           try {
@@ -205,7 +204,7 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
             throw new Error('The Stockfish files are missing next to this page');
           make = sfMakeWorker(file, kk !== 'asm');
         }
-        threaded.current = withThreads;
+        if (!wanted()) throw new Error('Stockfish was replaced by another engine');
         // an engine that dies before it is ready is start()'s to handle: ready() rejects, and a threaded one falls back,
         // a single-thread one ends 'unavailable' (with Try again), not 'stopped'
         let up = false;
@@ -218,44 +217,46 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
             setWhy(sfReason(err));
           }
         };
-        const eng = window.SFEngine.create(make, {
-          hashMB: hashNow(),
-          threaded: withThreads,
-          threads: withThreads ? nThreads.current : 1,
-          probeMs: withThreads ? SF_PROBE_MS(nThreads.current) : 0,
-          ...(withThreads && kk === 'lite'
-            ? { readyTimeoutMs: SF_LITE_LOAD_MS }
-            : kk === 'asm'
-              ? { readyTimeoutMs: SF_ASM_LOAD_MS }
-              : {}),
-          onFail,
-          onHashFail: (mb, to) => {
-            if (held.current != null) held.current = to;
-            else hash.current = to;
-            if (hashFail.current) hashFail.current(mb, to);
-          },
-        });
-        await eng.ready();
+        let eng;
+        try {
+          eng = window.SFEngine.create(make, {
+            hashMB: hashNow(),
+            threaded: withThreads,
+            threads: withThreads ? nThreads.current : 1,
+            probeMs: withThreads ? SF_PROBE_MS(nThreads.current) : 0,
+            ...(withThreads && kk === 'lite'
+              ? { readyTimeoutMs: SF_LITE_LOAD_MS }
+              : kk === 'asm'
+                ? { readyTimeoutMs: SF_ASM_LOAD_MS }
+                : {}),
+            onFail,
+            onHashFail: (mb, to) => {
+              if (held.current != null) held.current = to;
+              else hash.current = to;
+              if (hashFail.current) hashFail.current(mb, to);
+            },
+          });
+          await eng.ready();
+        } catch (e) {
+          // the files were there, so this is the threads' failure (startEngine)
+          throw Object.assign(new Error(sfReason(e)), { threads: withThreads });
+        }
         up = true;
         return eng;
       };
-      const start = async () => {
-        if (!sfThreading.on) return attempt(false);
-        for (let i = 0; i < SF_THREADED_TRIES; i++) {
-          try {
-            return await attempt(true);
-          } catch (e) {
-            if (!threaded.current) throw e;
-          }
-        }
+      const start = window.SFEngine.startEngine({
+        threadsOn: sfThreading.on,
+        attempt,
+        wanted,
         // Full with no single-thread copy kept runs Lite: marked as running before the threads turn off, so the switch
         // to Lite that follows (useFullEngine) doesn't quit this engine
-        const kk = k === 'full' && !(await window.SFFull.present('single')) ? 'lite' : k;
-        if (kk !== k) has.current = kk;
-        sfThreadsFailed('The threaded engine didn’t start');
-        return attempt(false, kk);
-      };
-      mine = ref.current = start().then(
+        single: async () => (k === 'full' && !(await window.SFFull.present('single')) ? 'lite' : k),
+        threadsFailed: (kk) => {
+          has.current = kk;
+          sfThreadsFailed('The threaded engine didn’t start');
+        },
+      });
+      mine = ref.current = start.then(
         (eng) => {
           if (ref.current === mine) setStatus('ready');
           return eng;
@@ -282,42 +283,27 @@ function useEngine(hashMB, threads, kind = 'lite', onBroken, onHashFail) {
 }
 
 // The full engine's download (the Analysis panel's engine drop-down and menu).
-// state: 'checking', 'absent', 'downloading' (got: bytes so far) or 'ready'; err: why the last download, start or removal failed
+// state: 'checking', 'absent', 'downloading' (got: bytes so far) or 'ready'; err: why the last download, start or removal
+// failed; removable and needsThreads: SFFull.view's
 const SF_FULL_OFFERED = SF_SIMD && !!(window.SFFull && window.SFFull.supported());
 // build: the threaded one where the page allows threads. Which builds are kept is checked once, so the state follows the
 // build at once when threads turn off (the threaded engine wouldn't run): Full stays where its single-thread copy is
 // kept, else the viewer is back on Lite (a state passing through 'checking' would switch engines twice, quitting the
-// one just started)
-function useFullEngine() {
+// one just started). chosen: the viewer picked Full
+function useFullEngine(chosen) {
   const threading = useSfThreading(),
     build = threading.on ? 'threads' : 'single';
   const [kept, setKept] = React.useState(null); // { single, threads } once checked
-  const dl = useKeptDownload(),
-    wasReady = React.useRef(false);
+  const dl = useKeptDownload();
   React.useEffect(() => {
     if (SF_FULL_OFFERED)
       Promise.all([window.SFFull.present('single'), window.SFFull.present('threads')]).then(([single, threads]) =>
         setKept((k) => k || { single, threads }),
       );
   }, []);
-  const state = !SF_FULL_OFFERED
-    ? 'absent'
-    : dl.on
-      ? 'downloading'
-      : !kept
-        ? 'checking'
-        : kept[build]
-          ? 'ready'
-          : 'absent';
-  // (this runs before the next effect, so wasReady is still the last build's)
-  React.useEffect(() => {
-    if (state === 'absent' && wasReady.current)
-      dl.setErr('Full’s threaded build didn’t run here, so Lite is running. Download Full again to use it.');
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a build change only, before wasReady follows the new state; dl.setErr only calls a state setter
-  }, [build]);
-  React.useEffect(() => {
-    if (state !== 'checking') wasReady.current = state === 'ready';
-  }, [state]);
+  const view = SF_FULL_OFFERED
+    ? window.SFFull.view({ offered: true, downloading: dl.on, kept, threadsOn: threading.on, chosen })
+    : { state: 'absent', removable: false, needsThreads: false };
   const download = async () => {
     const b = build,
       ok = await dl.start((o) => window.SFFull.download({ build: b, ...o }));
@@ -338,7 +324,7 @@ function useFullEngine() {
   }, [build]);
   return {
     offered: SF_FULL_OFFERED,
-    state,
+    ...view,
     got: dl.got,
     err: dl.err,
     build,

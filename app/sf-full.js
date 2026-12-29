@@ -105,7 +105,23 @@
     return { kept: { single: r.kept, threads: r.err ? await present('threads') : false }, err: r.err };
   }
 
+  // What the engine menu shows. kept: { single, threads }, the copies kept (null until checked); threadsOn: the page runs
+  // threads, so Full is its threaded build, else the single-thread one; chosen: the viewer picked Full
+  // state: 'checking', 'absent', 'downloading' or 'ready' (the build that would run here is kept)
+  // removable: a copy is kept, whether or not it can run here (its 99 MB can be removed)
+  // needsThreads: Full is picked and only its threaded copy is kept, on a page without threads
+  function view({ offered, downloading, kept, threadsOn, chosen }) {
+    const has = offered && !downloading && kept ? kept : { single: false, threads: false },
+      ready = threadsOn ? has.threads : has.single;
+    return {
+      state: !offered ? 'absent' : downloading ? 'downloading' : !kept ? 'checking' : ready ? 'ready' : 'absent',
+      removable: has.single || has.threads,
+      needsThreads: chosen && !threadsOn && has.threads && !has.single,
+    };
+  }
+
   window.SFFull = {
+    view,
     BASE,
     BUILDS,
     FILES,

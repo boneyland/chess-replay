@@ -302,3 +302,33 @@ test('download: a build replaces the other, before the storage check', async () 
   await F.download({ build: 'single' });
   assert.equal(await F.present('threads'), false);
 });
+
+test('view: what the engine menu shows of the kept copies', () => {
+  const view = (o) =>
+    F.view({
+      offered: true,
+      downloading: false,
+      kept: { single: false, threads: true },
+      threadsOn: true,
+      chosen: true,
+      ...o,
+    });
+  assert.deepEqual(view({}), { state: 'ready', removable: true, needsThreads: false });
+  // the threads failed: under Full (its own, or Lite's before Full was picked) the kept copy can't run, and the menu says so
+  assert.deepEqual(view({ threadsOn: false }), { state: 'absent', removable: true, needsThreads: true });
+  // Lite's threads failed with Full kept but not chosen: nothing to say, and the 99 MB can still be removed
+  assert.deepEqual(view({ threadsOn: false, chosen: false }), {
+    state: 'absent',
+    removable: true,
+    needsThreads: false,
+  });
+  const single = { single: true, threads: false };
+  assert.deepEqual(view({ threadsOn: false, kept: single }), { state: 'ready', removable: true, needsThreads: false });
+  // a page with threads needs the threaded copy; the other one still takes the room
+  assert.deepEqual(view({ kept: single }), { state: 'absent', removable: true, needsThreads: false });
+  const none = { single: false, threads: false };
+  assert.deepEqual(view({ threadsOn: false, kept: none }), { state: 'absent', removable: false, needsThreads: false });
+  assert.deepEqual(view({ kept: null }), { state: 'checking', removable: false, needsThreads: false });
+  assert.deepEqual(view({ downloading: true }), { state: 'downloading', removable: false, needsThreads: false });
+  assert.deepEqual(view({ offered: false }), { state: 'absent', removable: false, needsThreads: false });
+});

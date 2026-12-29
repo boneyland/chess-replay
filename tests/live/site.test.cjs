@@ -3659,11 +3659,69 @@ for (const name of BROWSERS)
               );
             else
               await assert.doesNotReject(
-                p.getByText(/^Full’s threaded build didn’t run here, so Lite is running/).waitFor({ timeout: 3000 }),
+                p.getByText(/^Full’s downloaded copy needs threads, which don’t run here/).waitFor({ timeout: 3000 }),
               );
             assert.deepEqual(nb.errors, []);
             await nb.ctx.close();
           }
+        },
+      );
+
+      // Lite's own threads fail with Full's threaded copy kept but not picked: nothing is said of Full until it is picked,
+      // and its copy can still be removed
+      await t.test(
+        'desktop: Lite’s threads failing says nothing of a kept Full, which can still be removed',
+        { timeout: 180000 },
+        async () => {
+          const nb = await open(browser, { width: 1440, height: 900 });
+          const p = nb.page;
+          await p.addInitScript(spyEngine, { hang: 3 });
+          await p.addInitScript(() => {
+            let real,
+              kept = true;
+            Object.defineProperty(window, 'SFFull', {
+              configurable: true,
+              get: () =>
+                real && {
+                  ...real,
+                  supported: () => true,
+                  present: async (b) => b === 'threads' && kept,
+                  removeKept: async () => {
+                    kept = false;
+                    return { kept: { single: false, threads: false }, err: '' };
+                  },
+                },
+              set: (v) => {
+                real = v;
+              },
+            });
+            try {
+              localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfOwnTime: 1 }));
+            } catch (e) {}
+          });
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          const seen = await ownMoveRated(p, 120000);
+          assert.equal(singleOf(seen), 1, 'the threads failed: ' + seen.urls.join(' '));
+          await p.getByRole('button', { name: 'Engine options' }).click();
+          const remove = p.getByRole('button', { name: /^Remove the full engine download/ }),
+            note = p.getByText(/^Full’s (downloaded copy|threaded build)/);
+          await remove.waitFor({ timeout: 5000 });
+          assert.equal(await note.count(), 0, 'Lite is what was picked');
+          await p.screenshot({ path: path.join(OUT, host + '-full-kept-lite.png') });
+          const pick = p.getByRole('combobox', { name: 'Engine', exact: true });
+          await pick.selectOption('Full');
+          if (!(await note.count()) && !(await remove.count()))
+            await p.getByRole('button', { name: 'Engine options' }).click();
+          await note.waitFor({ timeout: 5000 });
+          await p.screenshot({ path: path.join(OUT, host + '-full-needs-threads.png') });
+          await remove.click();
+          await p.getByRole('button', { name: 'Remove', exact: true }).click();
+          await remove.waitFor({ state: 'detached', timeout: 5000 });
+          assert.equal(await note.count(), 0, 'nothing kept, nothing to say');
+          await p.getByRole('button', { name: /^Download full Stockfish/ }).waitFor({ timeout: 5000 });
+          assert.deepEqual(nb.errors, []);
+          await nb.ctx.close();
         },
       );
 
@@ -5180,6 +5238,60 @@ for (const name of BROWSERS)
           await ep.ctx.close();
         },
       );
+      // two pictures pasted one after the other, the first slower to decode: the last one pasted shows. (The reader's files
+      // aren't needed to pick one: they are said to be kept)
+      await t.test('desktop: Position from image: of two quick pastes the last one stays', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.evaluate(() => {
+          window.Vision.kept.present = async () => true;
+          const make = window.createImageBitmap;
+          window.__decoded = [];
+          window.__slow = new Promise((ok) => (window.__slowStarted = ok));
+          window.createImageBitmap = async (f, ...rest) => {
+            if (f.name === 'slow.png') window.__slowStarted();
+            const b = await make.call(window, f, ...rest);
+            if (f.name) {
+              if (f.name === 'slow.png') await new Promise((ok) => setTimeout(ok, 1000));
+              window.__decoded.push(f.name);
+            }
+            return b;
+          };
+        });
+        await p.getByRole('button', { name: 'Import game' }).click();
+        await p
+          .getByRole('dialog', { name: 'Import game' })
+          .getByRole('button', { name: /^Position from image/ })
+          .click();
+        const dialog = p.getByRole('dialog', { name: 'Position from image' });
+        await dialog.getByRole('button', { name: 'Choose image' }).waitFor({ timeout: 5000 });
+        // a wide picture, then a square one
+        await p.evaluate(async () => {
+          for (const [name, w, h] of [
+            ['slow.png', 600, 200],
+            ['last.png', 300, 300],
+          ]) {
+            const cv = new OffscreenCanvas(w, h);
+            cv.getContext('2d').fillRect(0, 0, w, h);
+            const dt = new DataTransfer();
+            dt.items.add(new File([await cv.convertToBlob({ type: 'image/png' })], name, { type: 'image/png' }));
+            const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+            if (e.clipboardData.items.length !== 1) Object.defineProperty(e, 'clipboardData', { value: dt });
+            document.dispatchEvent(e);
+            // (one overtaken before it is decoded is dropped there, and this is about one overtaken while it is)
+            if (name === 'slow.png') await window.__slow;
+          }
+        });
+        await p.waitForFunction(() => window.__decoded.length === 2, null, { timeout: 10000 });
+        assert.deepEqual(await p.evaluate(() => window.__decoded), ['last.png', 'slow.png']);
+        await p.waitForTimeout(300); // the slow one would show now
+        const box = await dialog.getByRole('group').locator('canvas').boundingBox();
+        assert.ok(Math.abs(box.width - box.height) <= 1, `the square picture shows: ${box.width} × ${box.height}`);
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
       // Position from image (the board reader in a Worker, its 56 MB downloaded from the site on the click): a Lichess
       // screenshot reads exactly, turned and read again; a pasted picture replaces the one at Back to crop; the same
       // screenshot turned a quarter in the file with EXIF Orientation 6 reads the same; a file that isn't a picture and
