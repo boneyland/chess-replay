@@ -625,6 +625,128 @@ for (const name of BROWSERS)
         },
       );
 
+      // the eval bar shows the eval of the line on the board, not of the position behind it (audit 2026-12-27, L18).
+      // Stockfish off: 28. Qxb5 (ply 54) lost most of White's edge, so Better was's score (the eval before it) and the
+      // Best line's (after it) differ
+      const barText = (p) => p.locator('.part-eval-bar').innerText();
+      const barReads = (p, txt, what) =>
+        assert.doesNotReject(
+          p.waitForFunction((x) => document.querySelector('.part-eval-bar').innerText.trim() === x, txt, {
+            timeout: 5000,
+          }),
+          `${what}: ${txt}`,
+        );
+      await t.test('desktop: the eval bar follows a previewed or picked line in the replay', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page;
+        await p.addInitScript(() => {
+          try {
+            localStorage.setItem('chess-video.tweaks.v1', JSON.stringify({ sfOn: false, tablebase: false }));
+          } catch (e) {}
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        const { before, after, key } = await p.evaluate(() => {
+          const C = window.ChessCore,
+            M = C.buildGame({ pgn: window.SAMPLE_PGN, analysis: window.SAMPLE_ANALYSIS });
+          return {
+            before: C.fmtEval(M.plies[53]),
+            after: C.fmtEval(M.plies[54]),
+            key: M.plies
+              .slice(0, 55)
+              .map((q) => q.uci)
+              .join(' '),
+          };
+        });
+        assert.notEqual(before, after);
+        // Queen's line has no score of its own
+        await p.setInputFiles('#game-files', {
+          name: 'sample_queen.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(
+            JSON.stringify({
+              format: 'queen-answers',
+              version: 1,
+              answers: { [key]: { prose: ['Fine.'], evalText: 'Equal.', line: '28... c4 29. Qxd7 Bxd7' } },
+            }),
+          ),
+        });
+        await p.getByRole('button', { name: 'Close Queen' }).click();
+        await p.locator('[data-ply="54"]').click();
+        await barReads(p, after, 'the move itself');
+        const chip = (line, j) => p.locator(`.mv[role="button"][title^="Show ${line}"]`).nth(j);
+        await chip('better line', 2).hover();
+        await barReads(p, before, "a later move of Better was: the line's own eval");
+        await p.screenshot({ path: path.join(OUT, host + '-eval-bar-line.png') });
+        await chip('queen line', 1).hover();
+        await barReads(p, '…', "Queen's line: no eval");
+        await chip('best line', 2).hover();
+        await barReads(p, after, 'the Best line');
+        await p.mouse.move(5, 5);
+        await barReads(p, after, 'the mouse gone');
+        // picked, with Stockfish off: no search takes over, so the line's eval stays
+        await chip('better line', 1).click();
+        await p.mouse.move(5, 5);
+        await p.waitForFunction(() => /On the board: better line/i.test(document.body.innerText), null, {
+          timeout: 5000,
+        });
+        await barReads(p, before, 'the picked line');
+        await p.keyboard.press('Escape');
+        await barReads(p, after, 'the line left');
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
+
+      // a mate in 2 with two other lines, answered by a faked cloud (Stockfish off)
+      await t.test('desktop: the eval bar follows a previewed or picked line on the free board', async () => {
+        const g = await open(browser, { width: 1440, height: 900 });
+        const p = g.page,
+          FEN = '7k/8/5K2/8/8/8/8/R7 w - - 0 1';
+        await fakeCloud(g.ctx, {
+          known: {
+            [cloudKey(FEN)]: {
+              fen: FEN,
+              knodes: 1000,
+              depth: 60,
+              pvs: [
+                { mate: 2, moves: 'f6g6 h8g8 a1a8' },
+                { cp: 350, moves: 'a1a7 h8g8 a7a6' },
+                { cp: 340, moves: 'a1b1 h8g8 b1b7' },
+              ],
+            },
+          },
+        });
+        await p.addInitScript(() => {
+          try {
+            localStorage.setItem(
+              'chess-video.tweaks.v1',
+              JSON.stringify({ sfOn: false, cloudEval: true, sfLines: 3, tablebase: false }),
+            );
+          } catch (e) {}
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await setUpFen(p, FEN);
+        const chip = (k, j) => p.locator(`.mv[role="button"][title^="Show Lichess cloud's line ${k} "]`).nth(j);
+        await chip(2, 1).waitFor({ timeout: 20000 });
+        await barReads(p, 'M2', 'the position itself');
+        await chip(1, 0).hover();
+        await barReads(p, 'M1', 'a mate counts down along its line');
+        await chip(1, 2).hover();
+        await barReads(p, '1-0', 'the checkmate at its end');
+        await chip(2, 1).hover();
+        await barReads(p, '+3.50', "line 2's own eval");
+        await p.screenshot({ path: path.join(OUT, host + '-eval-bar-free-line.png') });
+        await p.mouse.move(5, 5);
+        await barReads(p, 'M2', 'the mouse gone');
+        await chip(2, 1).click();
+        await p.mouse.move(5, 5);
+        await p.waitForFunction(() => /Stockfish is off/i.test(document.body.innerText), null, { timeout: 5000 });
+        assert.equal((await barText(p)).trim(), '+3.50', 'the picked line, with nothing searching it');
+        assert.deepEqual(g.errors, []);
+        await g.ctx.close();
+      });
+
       // a best line picked from the panel, branched off with the viewer's own move and stepped back past its first move,
       // shows the position it started from (it had none, and the page crashed to Recover)
       await t.test('desktop: an own move off a picked best line steps back to where the line started', async () => {

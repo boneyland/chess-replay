@@ -115,6 +115,96 @@ test('what the eval bar draws instead: a dead position, then the tablebase, then
   assert.equal(bar({ deep: 30 }, bare).txt, '+0.30');
 });
 
+// ---------- the eval bar over a line ----------
+// a line's steps from a position, by UCI
+const stepsFrom = (fen, ucis) => {
+  let pos = CC.parseFen(fen).pos;
+  return ucis.map((u) => {
+    const s = CC.stepFromUci(pos, u);
+    pos = s.pos;
+    return s;
+  });
+};
+const txts = (steps) => steps.map((s) => CC.overBar({ preview: s }).txt);
+
+test("a line's own score holds for every position along it", () => {
+  const steps = CC.scoreLine(
+    stepsFrom('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', ['e2e4', 'e7e5', 'g1f3']),
+    {
+      cp: -45,
+    },
+  );
+  assert.deepEqual(txts(steps), ['−0.45', '−0.45', '−0.45']);
+  assert.deepEqual(CC.overBar({ preview: steps[2] }), { cp: -45, side: -45, txt: '−0.45' });
+  const even = CC.scoreLine(steps.slice(0, 1), { cp: 0 });
+  assert.deepEqual(txts(even), ['0.00'], 'a score of 0 is one');
+});
+
+// White mates in 2: 1. Kg6 Kg8 2. Ra8#
+const M2 = '7k/8/5K2/8/8/8/8/R7 w - - 0 1',
+  MATING = ['f6g6', 'h8g8', 'a1a8'];
+
+test('a mate counts down along its line, to the checkmate', () => {
+  const steps = CC.scoreLine(stepsFrom(M2, MATING), { cp: CC.mateCp(2) });
+  // after White's move Black still has one to make: the mate is one move off, before and after it
+  assert.deepEqual(txts(steps), ['M1', 'M1', '1-0']);
+  assert.equal(CC.overBar({ preview: steps[2] }).cp, CC.MATE_CP);
+  // the side being mated to move: its move leaves the count as it was
+  const late = CC.scoreLine(stepsFrom('7k/8/6K1/8/8/8/8/R7 b - - 0 1', MATING.slice(1)), { cp: CC.mateCp(1) });
+  assert.deepEqual(txts(late), ['M1', '1-0']);
+  // Black mating, from White's view
+  const black = CC.scoreLine(stepsFrom('r7/8/8/8/8/5k2/8/7K b - - 0 1', ['f3g3', 'h1g1', 'a8a1']), {
+    cp: CC.mateCp(-2),
+  });
+  assert.deepEqual(txts(black), ['−M1', '−M1', '0-1']);
+});
+
+test("a tablebase win with no distance to mate isn't counted down", () => {
+  const tb = { category: 'win', dtm: null };
+  const steps = CC.scoreLine(stepsFrom(M2, MATING.slice(0, 2)), { cp: CC.mateCp(1), tb });
+  assert.deepEqual(txts(steps), ['1-0', '1-0']);
+});
+
+test('checkmate and stalemate on the board come before any score, or none', () => {
+  const mate = stepsFrom(M2, MATING)[2];
+  assert.deepEqual(CC.overBar({ preview: mate }), { cp: CC.MATE_CP, side: CC.MATE_CP, txt: '1-0' });
+  const stale = CC.scoreLine(stepsFrom('7k/8/6K1/8/8/8/8/5Q2 w - - 0 1', ['f1f7']), { cp: 900 })[0];
+  assert.deepEqual(CC.overBar({ preview: stale }), { cp: 0, side: 0, txt: '½–½' });
+});
+
+test('a line with no score leaves the bar level and unknown, never the number behind it', () => {
+  const M = evals([100]),
+    S = sched(1),
+    [step] = CC.scoreLine(stepsFrom(M2, MATING.slice(0, 1)), null),
+    unknown = { cp: 0, side: 0, txt: '…' };
+  assert.deepEqual(CC.evalBar(M, 20, S, { preview: step }, linear), unknown);
+  assert.deepEqual(CC.evalBar(M, 20, S, { picked: step }, linear), unknown);
+});
+
+test('over a preview nothing of the position behind shows; a picked line gives way to answers about its own', () => {
+  const [step] = CC.scoreLine(stepsFrom(M2, MATING.slice(0, 1)), { cp: 250 }),
+    dead = { cp: 0, txt: 'DEAD' },
+    tb = { cp: 0, txt: 'TB 0.00' };
+  assert.equal(CC.overBar({ preview: step, dead, tb, deep: 55 }).txt, '+2.50');
+  assert.equal(CC.overBar({ picked: step, dead, tb, deep: 55 }).txt, 'DEAD');
+  assert.equal(CC.overBar({ picked: step, tb, deep: 55 }).txt, 'TB 0.00');
+  assert.equal(CC.overBar({ picked: step, deep: 55 }).txt, '+0.55');
+  assert.equal(CC.overBar({ picked: step, deep: null }).txt, '+2.50');
+  assert.equal(CC.overBar({}), null);
+});
+
+test("the score of a game's position: a line's from there", () => {
+  const tb = { category: 'win' },
+    M = evals([100, { mate: 3 }, { won: 'w', cp: 9990, tb }, {}], { evalStartKnown: true });
+  assert.deepEqual(CC.scoreAt(M, -1), { cp: 20, tb: undefined });
+  assert.deepEqual(CC.scoreAt(M, 0), { cp: 100, tb: undefined });
+  assert.deepEqual(CC.scoreAt(M, 1), { cp: CC.mateCp(3), tb: undefined });
+  assert.deepEqual(CC.scoreAt(M, 2), { cp: 9990, tb });
+  assert.equal(CC.scoreAt(M, 3), null, 'a move with no eval');
+  assert.equal(CC.scoreAt(evals([{}]), -1), null, "a start whose eval isn't known");
+  assert.equal(CC.scoreAt(evals([{}], { hasEval: false, evalStartKnown: true }), -1), null, 'a game without evals');
+});
+
 // clk: seconds left after each move, null where the PGN gives none; first: who moves first
 const clocks = (clk, { start = 300, first = 'w' } = {}) => ({
   clockStart: start,
