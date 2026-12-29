@@ -248,7 +248,13 @@
   const afterState = ({ at, can, done, calling, running, failed }) =>
     !can ? 'none' : done ? 'done' : calling || running ? 'busy' : failed.includes(at) ? 'failed' : 'idle';
 
+  // The seconds a new position takes (its ZeroGPU quota too), least and most, and a test of n positions in minutes
+  const SECONDS = [20, 35];
+  const testMinutes = (n) => Math.ceil((n * SECONDS[1]) / 60);
+
   window.QueenCore = {
+    SECONDS,
+    testMinutes,
     afterState,
     pyParse,
     queenPayload,

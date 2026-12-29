@@ -246,3 +246,9 @@ test('afterState: a failed position offers Retry only while nothing else runs', 
   assert.equal(st({ done: true, running: true }), 'done');
   assert.equal(st({ can: false, failed: [5] }), 'none');
 });
+
+test('testMinutes: a test’s estimate goes by the seconds a position the panel says', () => {
+  assert.equal(Q.testMinutes(1), 1);
+  assert.equal(Q.testMinutes(12), Math.ceil((12 * Q.SECONDS[1]) / 60));
+  assert.equal(Q.testMinutes(12), 7);
+});
