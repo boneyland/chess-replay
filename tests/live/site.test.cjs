@@ -8198,7 +8198,11 @@ for (const name of BROWSERS)
             .filter({ hasText: /1\. e4/ })
             .waitFor({ timeout: 5000 }),
         );
+        // rated first, as on desktop: Stockfish's lines coming in move the rows by about a row, and a tap pressed on one row
+        // and let go on the next is no click (WebKit in CI still showed 1. e4 5 s after this tap, 2026-12-29)
+        await rated(ph.page, 45000);
         await row(ph.page, 'c5').click();
+        await assert.doesNotReject(ph.page.locator('.plabel').filter({ hasText: /1… c5/ }).waitFor({ timeout: 5000 }));
         await named(ph.page, /Sicilian Defense/);
         assert.deepEqual(await wider(ph.page), [], 'no sideways scroll');
         await ph.page.screenshot({ path: path.join(OUT, host + '-explorer-phone.png') });

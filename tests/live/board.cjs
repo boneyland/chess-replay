@@ -67,34 +67,68 @@ function namePending(page) {
   // WebKit in CI now and then never gets the page's own HTML from the local server (6 runs from 2026-11-19 to 12-26, also
   // with the server's idle connections kept open; 58 loads in a row didn't show it on a laptop): a goto of a local page
   // with no answer at all after HTML_MS is sent once more, and the log says whether the server ever got the first
-  const send = page.goto.bind(page);
-  page.goto = async (url, ...rest) => {
-    if (!/^http:\/\/127\.0\.0\.1[:/]/.test(url)) return send(url, ...rest);
+  // Firefox in CI once never started a reload (2026-12-29: nothing still loading, and Playwright saw no navigation; 30
+  // tries of the same steps on a laptop, 8 with every core busy, didn't show it): a reload that hasn't changed the
+  // document after HTML_MS is sent once more too
+  const twice = async (what, send, started, again = send) => {
     const before = arrivals.length;
-    let answered = false,
-      timer;
-    const onAnswer = (r) => {
-      if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) answered = true;
-    };
-    page.on('response', onAnswer);
-    const first = send(url, ...rest);
-    first.catch(() => {}); // the second goto cuts it off
+    let timer;
+    const first = send();
+    first.catch(() => {}); // the second one cuts it off
     try {
       const stuck = await Promise.race([
         first.then(() => false),
         new Promise((ok) => {
-          timer = setTimeout(() => ok(!answered), HTML_MS);
+          timer = setTimeout(() => ok(!started()), HTML_MS);
         }),
       ]);
       if (!stuck) return await first;
       const got = arrivals.slice(before);
       console.log(
-        `goto ${url}: no answer in ${HTML_MS / 1000} s, sent again; the server got ${got.length ? got.join(', ') : 'no request'}`,
+        `${what}: no answer in ${HTML_MS / 1000} s, sent again; the server got ${got.length ? got.join(', ') : 'no request'}`,
       );
-      return await send(url, ...rest);
+      return await again();
     } finally {
       clearTimeout(timer);
+    }
+  };
+  const local = (url) => /^http:\/\/127\.0\.0\.1[:/]/.test(url);
+  const goto = page.goto.bind(page),
+    reload = page.reload.bind(page);
+  page.goto = async (url, ...rest) => {
+    if (!local(url)) return goto(url, ...rest);
+    let answered = false;
+    const onAnswer = (r) => {
+      if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) answered = true;
+    };
+    page.on('response', onAnswer);
+    try {
+      return await twice(
+        `goto ${url}`,
+        () => goto(url, ...rest),
+        () => answered,
+      );
+    } finally {
       page.off('response', onAnswer);
+    }
+  };
+  page.reload = async (...args) => {
+    if (!local(page.url())) return reload(...args);
+    let changed = false;
+    const onNav = (f) => {
+      if (f === page.mainFrame()) changed = true;
+    };
+    page.on('framenavigated', onNav);
+    try {
+      return await twice(
+        `reload ${page.url()}`,
+        () => reload(...args),
+        () => changed,
+        // a second reload fails with the first one it cuts off ("Navigation failed"); a goto doesn't
+        () => goto(page.url(), ...args),
+      );
+    } finally {
+      page.off('framenavigated', onNav);
     }
   };
   for (const m of ['goto', 'reload']) {
