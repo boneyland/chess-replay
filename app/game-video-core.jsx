@@ -620,6 +620,12 @@ function useBoardLook(theme, adj, exporting) {
   const [failed, setFailed] = React.useState(null);
   const [, bump] = React.useReducer((n) => n + 1, 0);
   const last = React.useRef(BOARD_LOOK);
+  // the coordinates' colour follows the system's contrast setting at once (coordInk reads it as the board draws)
+  React.useEffect(() => {
+    if (!MORE_MQ || !MORE_MQ.addEventListener) return;
+    MORE_MQ.addEventListener('change', bump);
+    return () => MORE_MQ.removeEventListener('change', bump);
+  }, []);
   const need = pic && (!BT.loaded(id) || (exporting && !BT.rendered(id, a)));
   React.useEffect(() => {
     if (!need) return;
@@ -1868,6 +1874,64 @@ const PROMO_PIECES = ['q', 'n', 'r', 'b'];
 const BOARD_KEYS =
   'Arrows move the square; Enter or Space picks up a piece, then plays it on the square you choose; Esc puts it down; Q, R, B or N chooses a promotion.';
 const promoPieces = (pr) => PROMO_PIECES.map((t, k) => ({ t, sq: pr.to + (pr.white ? 8 : -8) * k }));
+// The promotion picker's four squares over the board (BoardTouch, promo: useBoardInput's). A press goes through them to
+// the board, whose handler knows which one it was on; as buttons they are for Tab, Enter and a screen reader's own press
+// (Q, R, B and N work on them as on the board). When they go with the focus inside, the board gets it back
+function PromoPicker({ promo, onPick }) {
+  const wrap = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const el = wrap.current,
+      board = el.parentElement;
+    return () => {
+      if (el.contains(document.activeElement)) board.focus();
+    };
+  }, []);
+  return (
+    <div
+      ref={wrap}
+      role="group"
+      aria-label="Promotion"
+      onKeyDown={(e) => {
+        const t = e.key.toLowerCase();
+        if (e.ctrlKey || e.metaKey || e.altKey || !PROMO_PIECES.includes(t)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onPick(t);
+      }}
+    >
+      {promoPieces(promo).map(({ t, sq }) => (
+        <button
+          key={t}
+          type="button"
+          aria-label={'Promote to ' + { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }[t]}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPick(t);
+          }}
+          style={{
+            position: 'absolute',
+            left: idxXY(sq)[0] * SQ,
+            top: idxXY(sq)[1] * SQ,
+            width: SQ,
+            height: SQ,
+            padding: 0,
+            border: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '50%',
+            background: BOARD.light,
+            boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+            pointerEvents: 'none',
+            zIndex: 5,
+          }}
+        >
+          <img src={img(promo.white ? 'w' : 'b', t)} alt="" style={{ width: SQ * 0.86, height: SQ * 0.86 }} />
+        </button>
+      ))}
+    </div>
+  );
+}
 // A 960 castle's side as the page names it: 'Castle a-side' / 'Castle h-side'
 const castleName = (side) => `Castle ${side}-side`;
 // The castle-or-move question over the board (BoardTouch, castle: useBoardInput's): Castle a-side/h-side, and Move the
@@ -1989,7 +2053,21 @@ function useKbFocus() {
 // keys: useBoardInput's keyboard (null: the board takes no keys, e.g. while the video plays or the free board is still).
 // The board is then a Tab stop that acts on keys only while it has the keyboard's focus (focused by Tab or the castle
 // question, not by a press, so a press on a piece leaves Space and the arrows to the page's shortcuts), with the cursor outlined
-function BoardTouch({ pos, targets, drag, promo, castle, onCastle, onDown, onMove, onUp, onCancel, onBack, keys }) {
+function BoardTouch({
+  pos,
+  targets,
+  drag,
+  promo,
+  onPromo,
+  castle,
+  onCastle,
+  onDown,
+  onMove,
+  onUp,
+  onCancel,
+  onBack,
+  keys,
+}) {
   const dragged = drag && drag.moved ? drag.piece || pos.b[drag.from] : null,
     own = React.useRef(null),
     el = keys ? keys.boardEl : own;
@@ -2113,31 +2191,7 @@ function BoardTouch({ pos, targets, drag, promo, castle, onCastle, onDown, onMov
           }}
         />
       )}
-      {promo &&
-        promoPieces(promo).map(({ t, sq }) => (
-          <div
-            key={t}
-            role="button"
-            aria-label={'Promote to ' + { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }[t]}
-            style={{
-              position: 'absolute',
-              left: idxXY(sq)[0] * SQ,
-              top: idxXY(sq)[1] * SQ,
-              width: SQ,
-              height: SQ,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '50%',
-              background: BOARD.light,
-              boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
-              pointerEvents: 'none',
-              zIndex: 5,
-            }}
-          >
-            <img src={img(promo.white ? 'w' : 'b', t)} alt="" style={{ width: SQ * 0.86, height: SQ * 0.86 }} />
-          </div>
-        ))}
+      {promo && <PromoPicker promo={promo} onPick={onPromo} />}
       {castle && (
         <div
           style={{
@@ -3164,6 +3218,9 @@ function Analysis({
   castle,
 }) {
   const c = lastPly(T, S);
+  // a tablebase move played by Enter: the focus goes on to the next position's moves (tbAt's block, wherever it is drawn)
+  const tbTop = React.useRef(null),
+    tbKey = useRowFocus(tbTop);
   // Stockfish runs as asm.js here (stockfish.jsx, which a page without the engine doesn't load)
   const sfAsm = typeof SF_SIMD !== 'undefined' && !SF_SIMD;
   // a rule block (a dead position, the fifty-move rule) goes under the lines; the panel scrolls where they don't fit
@@ -3179,13 +3236,14 @@ function Analysis({
   const tbAt = (first) =>
     tb && (
       <div
+        ref={tbTop}
         style={
           first
             ? { marginBottom: anGap(16), paddingBottom: anGap(14), borderBottom: `1px solid ${C.line}` }
             : { marginTop: anGap(16), paddingTop: anGap(14), borderTop: `1px solid ${C.line}` }
         }
       >
-        <TablebaseBlock t={tb} onPlay={onTb} />
+        <TablebaseBlock t={tb} onPlay={onTb} rowKey={tbKey} />
       </div>
     );
   // Go deeper's search of this move, once it has passed the analysis's (deep: useMoveEval's)
@@ -3919,6 +3977,11 @@ function useBoardInput({ pos, onPick, onMiss, onMove }) {
     onMove(step);
     return true;
   };
+  // the picker's answer (a PROMO_PIECES letter)
+  const pickPromo = (t) => {
+    setPromo(null);
+    playMove(promo.from, promo.to, t);
+  };
   // the selected piece's squares; a 960 king's castling squares (c, g) too, where castling is legal from it
   const castleTo = (from) =>
     pos.rooks ? [2, 6].map((x) => (from >> 3) * 8 + x).filter((to) => CC.castleTarget(pos, from, to)) : [];
@@ -3957,9 +4020,11 @@ function useBoardInput({ pos, onPick, onMiss, onMove }) {
       if (promo) {
         // the picker's squares run from the promotion square towards the middle; anywhere else takes the move back
         const k = promoPieces(promo).findIndex((q) => q.sq === p.sq);
-        setPromo(null);
-        if (k >= 0) playMove(promo.from, promo.to, PROMO_PIECES[k]);
-        else onMiss();
+        if (k >= 0) pickPromo(PROMO_PIECES[k]);
+        else {
+          setPromo(null);
+          onMiss();
+        }
         return;
       }
       if (sel != null && sel !== p.sq && targets.includes(p.sq)) {
@@ -4047,8 +4112,7 @@ function useBoardInput({ pos, onPick, onMiss, onMove }) {
     if (promo) {
       const t = { Enter: 'q', ' ': 'q', q: 'q', r: 'r', b: 'b', n: 'n' }[k];
       if (!t) return;
-      setPromo(null);
-      playMove(promo.from, promo.to, t);
+      pickPromo(t);
     } else if (to != null) {
       setCursor(to);
       setPlayed(null);
@@ -4103,7 +4167,7 @@ function useBoardInput({ pos, onPick, onMiss, onMove }) {
       e.stopPropagation();
     },
   };
-  return { sel, drag, promo, castle, pickCastle, targets, handlers, keys, stillKeys, cancelPromo, clear };
+  return { sel, drag, promo, pickPromo, castle, pickCastle, targets, handlers, keys, stillKeys, cancelPromo, clear };
 }
 
 // When the schedule changes (a Queen answer lengthens a move's hold, a commentary source is turned off), keep the board
@@ -4320,6 +4384,7 @@ function useReplayNav({ nav, M, S, c, line, input, goTo, fen, keys = true }) {
           next: () => stepLine(1),
           hasLast: true,
           last: () => goTo(S.N - 1),
+          leaveLine: () => setVline(null),
         }
       : {
           label: c < 0 ? 'Start' : label(M, c),
@@ -4683,6 +4748,7 @@ function GameVideo({ M, tw, d, probe, queen, nav, sf, orient }) {
                   targets={input.targets}
                   drag={input.drag}
                   promo={input.promo}
+                  onPromo={input.pickPromo}
                   castle={input.castle}
                   onCastle={input.pickCastle}
                   {...input.handlers}

@@ -111,8 +111,9 @@ function useScrollTop(posKey) {
 }
 
 // The Analysis panel's Tablebase block: the verdict and distances, then the moves by result (each group one line that
-// scrolls sideways), best first; a move plays it on the board. t: useTablebase's answer
-function TablebaseBlock({ t, onPlay }) {
+// scrolls sideways), best first; a move plays it on the board. t: useTablebase's answer; rowKey: useRowFocus's, from
+// the panel, which outlives this block (a move played can draw it anew)
+function TablebaseBlock({ t, onPlay, rowKey }) {
   if (!t) return null;
   const LC = window.LichessCore;
   const head = (txt, color) => (
@@ -152,6 +153,11 @@ function TablebaseBlock({ t, onPlay }) {
     );
   const tb = t.tb,
     white = t.turn === 'w';
+  const play = (e, uci) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onPlay(uci);
+  };
   return (
     <div className="tb-block" style={{ display: 'flex', flexDirection: 'column', gap: GAP }}>
       {head([LC.verdict(tb, t.turn), ...tbDistances(tb)].join(' · '), C.ink)}
@@ -185,18 +191,9 @@ function TablebaseBlock({ t, onPlay }) {
                     tabIndex={0}
                     title={tip}
                     aria-label={tip}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onPlay(m.uci);
-                    }}
+                    onClick={(e) => play(e, m.uci)}
                     onPointerDown={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onPlay(m.uci);
-                      }
-                    }}
+                    onKeyDown={rowKey(play, m.uci)}
                     style={moveChip(white, { flex: 'none', cursor: 'pointer', ...tbEdge(g.outcome) })}
                   >
                     {m.san}
@@ -223,7 +220,8 @@ function TablebaseExplorer({ t, posKey, onPlay }) {
     e.stopPropagation();
     onPlay(uci);
   };
-  const top = useScrollTop(posKey);
+  const top = useScrollTop(posKey),
+    rowKey = useRowFocus(top);
   let body,
     right = null;
   if (t.state === 'loading') body = heading('Looking up…', true);
@@ -271,9 +269,7 @@ function TablebaseExplorer({ t, posKey, onPlay }) {
                     title={tip}
                     aria-label={tip}
                     onClick={(e) => play(e, m.uci)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') play(e, m.uci);
-                    }}
+                    onKeyDown={rowKey(play, m.uci)}
                     style={rowChip(white, { cursor: 'pointer', ...tbEdge(g.outcome) })}
                   >
                     {m.san}

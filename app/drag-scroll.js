@@ -88,6 +88,12 @@
   window.addEventListener('pointermove', (e) => {
     const d = drag;
     if (!d || e.pointerId !== d.id) return;
+    // the button came up where the page didn't hear it (another window, a context menu): the drag is over, with no glide
+    if (!(e.buttons & 1)) {
+      drag = null;
+      if (d.el) document.documentElement.style.cursor = '';
+      return;
+    }
     if (!d.el) {
       const dx = e.clientX - d.x,
         dy = e.clientY - d.y;

@@ -113,7 +113,9 @@ function InfoTip({ info, label }) {
     const r = btn.current.getBoundingClientRect(),
       w = tip.current.offsetWidth,
       h = tip.current.offsetHeight;
-    const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+    // the root's client width, not innerWidth, which Firefox for Android gets wrong after a turn (layout-core.js)
+    const vw = document.documentElement.clientWidth;
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8));
     setAt({ left, top: r.top - h - 6 >= 8 ? r.top - h - 6 : r.bottom + 6 });
   }, [open]);
   React.useEffect(() => {

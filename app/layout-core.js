@@ -210,6 +210,21 @@
       return was;
     return cols;
   }
+  // pickColumns for a stage measured again and again: the last count, and what each count left of the window, kept while
+  // the page plays and pauses; another text size changes the bar's height, so what was left is seen afresh
+  function columnPicker() {
+    let was = null,
+      off = {},
+      at = null;
+    return (o) => {
+      if (o.text !== at) {
+        off = {};
+        at = o.text;
+      }
+      was = pickColumns({ ...o, was, off });
+      return was;
+    };
+  }
 
   // moves.rows: how many lines of moves fit under the list's title; moves.chrome: the height around the list (MoveList
   // gives the list the rest of the box)
@@ -521,6 +536,7 @@
     textScale,
     columns,
     pickColumns,
+    columnPicker,
     compute,
     exportScale,
     exportPx,

@@ -148,6 +148,12 @@ body { --pbar-total: 60px; }
 @media (max-width: 599px), (max-height: 499px) { body { --pbar-total: 48px; } }
 body:has(.stage-one) { --pbar-total: 41px; }
 body:has(.stage-short) { --pbar-total: 38px; }
+/* The height from the bar's top edge to 8 px under the screen's top or its inset, for the Menu over the bar, less the
+   Menu's own gap to the bar: without the insets a menu tall enough to scroll began above the screen's top (audit
+   2026-12-27; an iPhone's home-screen app has 34 px at the foot). A short window's bar is above the bottom inset twice
+   (the page's padding and the stage's) */
+body { --menu-room: calc(100dvh - var(--pbar-total) - 8px - var(--safe-t) - var(--safe-b)); }
+body:has(.stage-short) { --menu-room: calc(100dvh - var(--pbar-total) - 8px - var(--safe-t) - 2 * var(--safe-b)); }
 /* panels open 10 px above the transport bar, so they leave its buttons uncovered, and grow no higher than 16 px under
    the top or its inset (the bottom inset taken off too: on an iPhone home-screen app Queen's header started above the
    screen, audit 2026-11-27) */
@@ -289,7 +295,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
   background: var(--panel-glass); border: 1px solid var(--line); box-shadow: 0 12px 32px var(--shadow), var(--halo);
 }
 /* never past the top of the screen: what doesn't fit scrolls */
-.pmenu-open .dock-items { display: flex; max-height: calc(100dvh - 64px); overflow-y: auto; }
+.pmenu-open .dock-items { display: flex; max-height: calc(var(--menu-room) - 12px); overflow-y: auto; }
 .pmenu .dock-btn { height: auto; padding: 10px 14px; text-align: left; }
 .pmenu .dock-icons { display: flex; justify-content: flex-end; gap: 6px; }
 .pmenu .dock-iconic { width: 40px; height: 40px; padding: 0; }
@@ -314,7 +320,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 @media (orientation: landscape) and (max-height: 399px) {
   .pmenu .dock-items, .pmenu .dock-group { gap: 4px; }
   .pmenu .dock-items { padding: 6px; bottom: calc(100% + 8px); }
-  .pmenu-open .dock-items { max-height: calc(100dvh - 52px); }
+  .pmenu-open .dock-items { max-height: calc(var(--menu-room) - 8px); }
   .pmenu .dock-btn { padding: 6px 12px; }
   .pmenu .dock-iconic { width: 32px; height: 32px; padding: 0; }
   .pmenu .dock-menu-label { padding-top: 2px; }
@@ -330,7 +336,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 }
 .dock-pop .dock-btn { text-align: left; }
 /* a short screen (901×376): Explore and Play side by side; never past the top of the screen, what doesn't fit scrolls */
-.dock-pop { max-height: calc(100dvh - 64px); overflow-y: auto; }
+.dock-pop { max-height: calc(var(--menu-room) - 12px); overflow-y: auto; }
 @media (max-height: 480px) {
   .dock-pop { flex-direction: row; align-items: flex-start; }
   .dock-pop .dock-group { display: flex; flex-direction: column; gap: 6px; }
