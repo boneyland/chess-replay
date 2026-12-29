@@ -63,8 +63,18 @@ function load() {
     frames,
     fire,
     at: (t) => (now = t),
+    root: win.document.documentElement,
     DragScroll: win.DragScroll,
-    ptr: (type, y, extra) => fire(type, { pointerId: 1, pointerType: 'mouse', clientX: 10, clientY: y, ...extra }),
+    // the left button is down except at the let-go
+    ptr: (type, y, extra) =>
+      fire(type, {
+        pointerId: 1,
+        pointerType: 'mouse',
+        clientX: 10,
+        clientY: y,
+        buttons: type === 'pointerup' ? 0 : 1,
+        ...extra,
+      }),
   };
 }
 
@@ -116,4 +126,25 @@ test('a let-go whose last two points share a time does not glide forever or flin
     assert.ok(Number.isFinite(d.box.scrollTop), 'no NaN scroll');
     assert.ok(d.box.scrollTop - top < 100, `no full-speed fling (${d.box.scrollTop - top} px)`);
   }
+});
+
+// audit 2026-12-27, L21: a button let go where the page doesn't hear it (another window) left the drag on, and moves with
+// no button down went on scrolling
+test('a move with no button down ends a drag whose let-go never came', () => {
+  const d = load();
+  d.ptr('pointerdown', 300, { button: 0, target: d.box });
+  d.at(1010);
+  d.ptr('pointermove', 250);
+  assert.equal(d.box.scrollTop, 50);
+  assert.equal(d.root.style.cursor, 'grabbing');
+  d.at(1020);
+  d.ptr('pointermove', 200, { buttons: 0 });
+  assert.equal(d.box.scrollTop, 50, 'no more scrolling');
+  assert.equal(d.root.style.cursor, '');
+  assert.ok(!d.DragScroll.gliding(d.box), 'and no glide');
+  // the right button held is no drag either, and a press not yet moved is forgotten too
+  d.ptr('pointerdown', 300, { button: 0, target: d.box });
+  d.ptr('pointermove', 299, { buttons: 2 });
+  d.ptr('pointermove', 200);
+  assert.equal(d.box.scrollTop, 50);
 });
