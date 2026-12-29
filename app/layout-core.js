@@ -108,7 +108,7 @@
     minBoard: 150,
     maxH: 0.45,
   };
-  const ONE_COL = { comment: 200, analysis: 260, panel: 260 }; // paused heights, times text (Moves: its five lines)
+  const ONE_COL = { comment: 200, analysis: 260, panel: 260 }; // paused heights, times text (Moves: its three lines)
   const VIDEO_PREF = [96, 120, 96],
     PANEL_FLOOR = 48; // comment, analysis, moves under a video's board, times text
   // MoveList's chrome as it draws it (game-video-core.jsx, whose tx() sizes are 0.8 × the text size): a move row, and
@@ -398,7 +398,7 @@
       const floors = tiers.find((f) => avail >= sum(f)) || tiers[2];
       const floor = sum(floors);
       if (avail >= sumPref) {
-        // the room past the preferred heights goes to the panels in proportion, but Moves stops at its five lines
+        // the room past the preferred heights goes to the panels in proportion, but Moves stops at its three lines
         const mi = sized.findIndex((p) => p[0] === 'moves');
         heights = prefs.map((p) => (p * avail) / sumPref);
         if (mi >= 0 && heights[mi] > movesMax(text, MOVE_LINES_ONE)) {

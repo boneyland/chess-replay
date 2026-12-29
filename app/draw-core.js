@@ -3,7 +3,6 @@
 // circle), never mutated; a list of them is what the board shows. Drawing a shape again in its colour takes it off, in
 // another colour recolours it.
 (function () {
-  const BRUSHES = ['green', 'red', 'blue', 'yellow'];
   // Lichess's brush colours, darker than the engine's and Queen's arrows so the viewer's own read as theirs
   const COLORS = { green: '#15781b', red: '#882020', blue: '#003088', yellow: '#e68f00' };
   // the modifier held as the button goes down picks the colour, as on Lichess: none green, Shift or Ctrl red (Ctrl for
@@ -23,5 +22,5 @@
     return shapes.map((t, j) => (j === k ? s : t));
   };
   const sqName = (i) => window.ChessCore.sqName(i);
-  window.DrawCore = { BRUSHES, COLORS, brush, shape, toggle, sqName };
+  window.DrawCore = { COLORS, brush, shape, toggle, sqName };
 })();

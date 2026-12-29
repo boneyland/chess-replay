@@ -1015,7 +1015,6 @@ function glideFrom(el, dx, dy, prev) {
   return { dx, dy, t0: now, anim, orient: ORIENT };
 }
 
-// thin: a lesser engine line's arrow
 // thin: an engine line other than the best; w (0 to 1) then takes it from the thinnest (0) up to the best line's thickness (1)
 function Arrow({ from, to, color, a, grow, thin, w = 0 }) {
   const [x1, y1] = sqC(from),
@@ -1903,7 +1902,7 @@ function PromoPicker({ promo, onPick }) {
         <button
           key={t}
           type="button"
-          aria-label={'Promote to ' + { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }[t]}
+          aria-label={'Promote to ' + PIECE_NAME[t]}
           onClick={(e) => {
             e.stopPropagation();
             onPick(t);

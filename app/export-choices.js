@@ -113,7 +113,7 @@
   }
   // the file name's part for a stretch, by move number and side ("_3w-12b"); '' for the whole game
   function clipSuffix(M, { from, to }) {
-    const tag = (i) => `${Math.floor((M.ply0 + i) / 2) + 1}${(M.ply0 + i) % 2 ? 'b' : 'w'}`,
+    const tag = (i) => `${window.ChessCore.fullMove(M.ply0 + i)}${(M.ply0 + i) % 2 ? 'b' : 'w'}`,
       n = M.plies.length;
     if (from < 0 && to >= n) return '';
     return `_${from < 0 ? 'start' : tag(from)}-${to >= n ? 'end' : tag(to)}`;

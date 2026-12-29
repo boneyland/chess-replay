@@ -348,7 +348,7 @@ const sfIsBrowserAnalysis = (analysis) => {
 // The full-game analysis (GameRun, which holds its rules), told what the page shows before each paint and drawn.
 // getFiles: the loaded files as they are now; commit: shows and stores a finished run's
 // settings: the engine settings for a game (AnalysisCore.engineSettings().game)
-// tbOn: Settings › Online data › Endgame tablebase: positions of 7 pieces or fewer ask it first (runAnalysis)
+// tbOn: Settings › Online › Endgame tablebase: positions of 7 pieces or fewer ask it first (runAnalysis)
 function useGameAnalysis(M, files, getFiles, commit, engine, settings, tbOn) {
   const calls = React.useRef(null);
   calls.current = { getFiles, commit };
@@ -454,7 +454,7 @@ function EngineEmptyState({ M, sf, paused, compact, ask = true }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: tx(14), flexWrap: 'wrap' }}>
         <FrameButton app primary onClick={sf.ask}>
           {(run.resumeAt
-            ? `${narrow ? 'Resume' : 'Resume analysis'} from move ${Math.floor((M.ply0 + run.resumeAt) / 2) + 1}`
+            ? `${narrow ? 'Resume' : 'Resume analysis'} from move ${window.ChessCore.fullMove(M.ply0 + run.resumeAt)}`
             : 'Analyse with Stockfish') + (narrow ? '' : ` · ${est}`)}
         </FrameButton>
         {narrow && (

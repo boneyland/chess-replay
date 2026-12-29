@@ -18,7 +18,7 @@
       .join('');
   const kingAt = (b, r) => b.indexOf(r < 'a' ? 'K' : 'k');
   // the setup with these rights and rook squares; rooks goes entirely when every right is the standard home pair
-  // (ChessCore.CASTLE_HOME)
+  // (CASTLE_HOME in chess-core.js)
   function withRooks(s, castle, rooks) {
     const { rooks: _, ...rest } = s;
     return CC().stdRights(s.b, castle, rooks) ? { ...rest, castle } : { ...rest, castle, rooks };

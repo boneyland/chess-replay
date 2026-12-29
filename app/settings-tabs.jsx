@@ -191,7 +191,7 @@ function GameAnalysisDialog({
   const stopsAt = 'Each position’s search stops at its depth or time limit, whichever comes first.';
   const running = analysis.state === 'running';
   const label = analysis.resumeAt
-    ? `Resume from move ${Math.floor((M.ply0 + analysis.resumeAt) / 2) + 1}`
+    ? `Resume from move ${window.ChessCore.fullMove(M.ply0 + analysis.resumeAt)}`
     : files.analysis
       ? 'Analyse again'
       : 'Analyse with Stockfish';
@@ -544,11 +544,12 @@ function ViewSettings({
               label="Reset colours to default"
               onClick={() => {
                 setResetPreview(false);
-                setTweak('boardBrightness', 100);
-                setTweak('boardContrast', 100);
-                setTweak('boardTint', 0);
-                setTweak('boardSaturation', 100);
-                setTweak('boardHue', 0);
+                const S = window.BoardThemes.SLIDERS;
+                setTweak('boardBrightness', S.brightness.def);
+                setTweak('boardContrast', S.contrast.def);
+                setTweak('boardTint', S.tint.def);
+                setTweak('boardSaturation', S.saturation.def);
+                setTweak('boardHue', S.hue.def);
               }}
             />
           </div>
@@ -666,7 +667,7 @@ function OnlineSettings({ t, setTweak, sfKind }) {
 // (ChessCore.commentarySources); queenSays: Queen has said something on a move in the video
 function CommentarySettings({ t, setTweak, files, sources, queenSays }) {
   const showCommentary = t.commentary !== false;
-  const sayFrom = { pgn: t.commentPgn !== false, notes: t.commentNotes !== false, queen: t.commentQueen !== false };
+  const sayFrom = window.ChessCore.sayFrom(t);
   return (
     <>
       <TweakToggle

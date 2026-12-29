@@ -6,7 +6,6 @@ const SAMPLE = {
   sampleNotes: window.SAMPLE_NOTES,
   sample: true,
 };
-const PLAYBACK = '{"mode":"loop"}';
 // Files dragged over the window (the PGN overlay; Position from image's drop zone): over(e) on each dragover, off() once the
 // files leave the window, are dropped or the drag ends, drop(e) on a drop. No timer: Firefox fires dragover only while the
 // pointer moves, so a file held still would time out. Leaving is counted (dragenter up, dragleave down: the next element's
@@ -150,16 +149,16 @@ function useFullscreen() {
   return { ok: FS_OK, on, toggle };
 }
 
-// Whether the browser has a connection (navigator.onLine: false means none; true can still be a network that gets
-// nowhere). A change shows a note for a few seconds, and a tag above the frame says Offline for as long as it lasts.
-// the Settings button's icon: an eight-toothed cog with a hole (16 × 16)
 // the Share and export button's icon: an arrow up out of an open box (16 × 16, stroked)
 const SHARE = 'M8 10V1.8M5 4.6L8 1.6L11 4.6M5.6 7H3v7.4h10V7h-2.6';
 // a copy icon: one sheet over another (16 × 16, stroked); TICK once copied
 const COPY = 'M6 5.5h7v8.5H6Z M10 3V2H3v8.5h1',
   TICK = 'M3 8.5l3.2 3.2L13 4.8';
+// the Settings button's icon: an eight-toothed cog with a hole (16 × 16)
 const GEAR =
   'M13.33 6.27L15.24 6.46L15.24 9.54L13.33 9.73L12.99 10.54L14.21 12.03L12.03 14.21L10.54 12.99L9.73 13.33L9.54 15.24L6.46 15.24L6.27 13.33L5.46 12.99L3.97 14.21L1.79 12.03L3.01 10.54L2.67 9.73L0.76 9.54L0.76 6.46L2.67 6.27L3.01 5.46L1.79 3.97L3.97 1.79L5.46 3.01L6.27 2.67L6.46 0.76L9.54 0.76L9.73 2.67L10.54 3.01L12.03 1.79L14.21 3.97L12.99 5.46Z M10.4 8a2.4 2.4 0 1 0 -4.8 0a2.4 2.4 0 1 0 4.8 0Z';
+// Whether the browser has a connection (navigator.onLine: false means none; true can still be a network that gets
+// nowhere). A change shows a note for a few seconds, and a tag above the frame says Offline for as long as it lasts.
 const OFFLINE_NOTE = 'You’re offline. Replays, Stockfish and exports keep working; Ask Queen needs a connection.';
 function useOnline() {
   const [online, setOnline] = React.useState(() => navigator.onLine !== false);
@@ -316,7 +315,7 @@ function GameApp() {
     },
     startGame: (mode, choice) => startGame(mode, choice),
   });
-  const [fenNote, setFenNote] = React.useState(null); // { fen, ok } after Copy FEN; a copy that failed stays up to select
+  const [fenNote, setFenNote] = React.useState(null); // { what, fen }: a copy that failed, its text to select; { what, err }: a text that couldn't be made
 
   // the Play dialog's mode while it is open: 'human' or 'stockfish'
   const [playOpen, setPlayOpen] = React.useState(null);
@@ -401,7 +400,7 @@ function GameApp() {
   const engine = useEngine(ES.own.hash_mb, ES.own.threads, sfKind, full.broken, onHashFail);
   const queenInVideo = t.queenInVideo !== false;
   const showCommentary = t.commentary !== false;
-  const sayFrom = { pgn: t.commentPgn !== false, notes: t.commentNotes !== false, queen: t.commentQueen !== false };
+  const sayFrom = window.ChessCore.sayFrom(t);
   const sources = React.useMemo(() => window.ChessCore.commentarySources(M), [M]);
   // commentary off (or a source off): no comments, intro or conclusion from it, so the video's timing drops their reading time too
   const MV = React.useMemo(() => {
@@ -515,16 +514,10 @@ function GameApp() {
     setShareOpen(null);
     setFenNote(
       err
-        ? { ok: false, what, err: (err.name && err.name !== 'Error' ? err.name + ': ' : '') + (err.message || err) }
-        : { fen: text, ok: false, what },
+        ? { what, err: (err.name && err.name !== 'Error' ? err.name + ': ' : '') + (err.message || err) }
+        : { what, fen: text },
     );
   };
-  React.useEffect(() => {
-    if (fenNote && fenNote.ok) {
-      const id = setTimeout(() => setFenNote(null), 4000);
-      return () => clearTimeout(id);
-    }
-  }, [fenNote]);
   // the Play dialog's choices to open with (after the editor's Cancel), else its defaults
   const [playInit, setPlayInit] = React.useState(null);
   // the position on the board when a Play dialog opens, with the moves to it, for its This position
@@ -1146,7 +1139,6 @@ function GameApp() {
           dockExtra={fsOnBar ? 40 : 0}
           onLayout={onLayout}
           scenes={scenes}
-          playback={PLAYBACK}
           bg={C.bg}
           still={!!board || !!editing}
         >
@@ -1220,10 +1212,8 @@ function GameApp() {
           <span>
             {fenNote.err
               ? `The ${fenNote.what} couldn’t be made, so nothing was copied: ${fenNote.err}`
-              : fenNote.ok
-                ? `${fenNote.what || 'FEN'} copied`
-                : `Copy this ${fenNote.what || 'FEN'}`}
-            {!fenNote.err && (!fenNote.ok || !fenNote.what) && (
+              : `Copy this ${fenNote.what}`}
+            {!fenNote.err && (
               <>
                 :{' '}
                 <textarea
@@ -1231,7 +1221,7 @@ function GameApp() {
                   readOnly
                   rows={2}
                   value={fenNote.fen}
-                  aria-label={fenNote.what || 'FEN'}
+                  aria-label={fenNote.what}
                   onFocus={(e) => e.target.select()}
                 />
               </>
