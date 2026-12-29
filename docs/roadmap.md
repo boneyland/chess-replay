@@ -8,22 +8,6 @@ Planned, roughly in this order; each item gets its own PR(s) on a branch. Items 
 
 Built so far (2026-10-28): a square-ish two-column layout (at least 0.77 times as tall as wide, up to 1.25: Analysis the full width under the board, the eval graph under it where there's room, Moves 40% of the sidebar; see [Responsive layout](spec/layout.md)), and a foldable tier (a viewport 0.8–1.2 times as tall as wide, spaced as a tablet). Device tiers (`LayoutCore.tierOf`): phone under 600 px wide or 500 px high, tablet and foldable 600–1180, desktop from 1181 (since 2026-10-31; `shell.html`'s @media alike). Open: whether a square screen wants more than that (the panels in a band beside the board, sized for both, rather than the sidebar's shares); whether these breakpoints and the stacking rules hold up on real devices (iPhone Duo's viewports per WebKit: 382–951 wide, 368–902 high); whether a half-folded screen (`device-posture: folded`, viewport segments, in preview in Safari 27.1) puts the board and the panels on separate halves. Asked for 2026-10-27.
 
-## Player names (*designed 2026-12-30, not built*)
-
-Names for the players of a game, so the bars, My games and a saved PGN say who played. Built before [Online play](#online-play-approach-picked-design-to-be-approved), which sends "Your name" on joining.
-
-- **Asked in the Play dialogs, always optional.** Play vs human: White and Black, with a Swap button that exchanges them. Play vs computer: Your name (the computer stays "Stockfish 19").
-- **Empty** shows what shows today: "White" and "Black", or "You".
-- **Remembered** in this browser only and filled in next time: White's and Black's last names, and Your name apart from them. Online play uses the same Your name.
-- **Shown** in the player bars, My games' rows ("Anna – Ben", "Anna – Stockfish 19") and the PGN's `White` and `Black`, so a finished game reopened from My games has them in the replay and the video.
-- **Not shown** in messages about the rules, which keep the colours ("White resigned", "Black offers a draw").
-- **Play again** keeps the names on the same sides.
-- **Limits**: 40 characters, any script; the bars shorten what doesn't fit.
-- Games kept before this stay as they are. A game stores its names with it (`board.game`), read back as untrusted input.
-- **Not in it**: changing a name once the game has started (start again, or edit the saved PGN).
-
-Approaches: the dialogs (picked by the user); typing into the player bar (allows a rename in the middle of a game, but puts a text field by the board, where keys step the moves); a name in Settings (suits Your name, not two people at one screen).
-
 ## Typed commentary (*needs design*)
 
 The user types their own comment on a move. Open: where (replay, free board, a game from My games, all); how it sits with PGN comments, the notes file and Queen in the Commentary box (each now a Settings toggle) and in the video; whether Save PGN writes it as `{ }`; where it is kept (with the loaded game, with a My games entry, which ties in with replayed games losing their analysis and commentary today).
@@ -34,7 +18,7 @@ Maia predicts human moves at a chosen rating, unlike Stockfish's best move. Open
 
 ## Online play (*approach picked, design to be approved*)
 
-Play vs human between two devices, for people who know each other: one player makes a game and sends a link, the other opens it and joins. Built after [Player names](#player-names-designed-2026-12-30-not-built), which it uses. Single-sitting games first. Discussed with the user 2026-12-29 and 30; points marked † are proposals the user has seen and not objected to, not decisions.
+Play vs human between two devices, for people who know each other: one player makes a game and sends a link, the other opens it and joins. It uses the [player names](spec/free-board.md#player-names) (Your name, `playName`), sent on joining. Single-sitting games first. Discussed with the user 2026-12-29 and 30; points marked † are proposals the user has seen and not objected to, not decisions.
 
 **Approach (decided): a scorekeeper server.** A small room server, on Cloudflare Durable Objects †, that knows no chess: it gives out the two seats, then numbers, timestamps, stores and passes on each message (move, offer, answer, claim, resignation, a player's connection lost or back). Both browsers run the same list through `PlayCore`, with the server's timestamps as `now`, so they agree on the board, the clocks and the result; a reload replays the list. Each side ignores an illegal or out-of-date message. Weighed against it: a referee server running `PlayCore` itself (one authority, but the rules deployed in two places in step), and PeerJS with no server of ours (fails on some networks, shows players each other's IP addresses, and one player's browser keeps the clock). boardgame.io and PurrNet Cheetah were looked at too: neither has the clocks, takebacks or offers.
 

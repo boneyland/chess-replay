@@ -2644,6 +2644,8 @@ function SideBar({ side, a, name, rating, taken, pts, clock, strip }) {
       <span style={{ display: 'flex', alignItems: 'baseline', gap: tx(10) * k, minWidth: 0, whiteSpace: 'nowrap' }}>
         <span
           title={name}
+          translate="no"
+          dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             font: `600 ${tx(20) * k}px ${SANS}`,
             color: C.ink,
@@ -2748,8 +2750,11 @@ function StackedBar({ side, a, name, rating, shown, pts, clock, lay = L, ghost =
         />
         <span
           title={name}
+          translate="no"
+          dir="auto" // a cut name loses its end, whichever way it is written
           style={{
             // 1.3 in the pinned column, whose two-line names had their descenders clipped at 1.2
+            textAlign: 'left',
             font: `600 ${nameFs}px/${lay.bars.pinned ? 1.3 : 1.2} ${SANS}`,
             color: C.ink,
             overflow: 'hidden',

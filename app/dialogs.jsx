@@ -619,7 +619,18 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
               <li key={e.id} className="games-row">
                 <div className="games-text">
                   <span className="games-head">{head}</span>
-                  <span className="games-meta">{meta}</span>
+                  <span className="games-meta">
+                    {/* each name on its own, so one written right to left doesn't swap the two. (A game that can't be
+                        opened has only its raw record, whose names nothing has checked) */}
+                    {b && P.playersText(g) && (
+                      <React.Fragment>
+                        <bdi translate="no">{P.playerName(g, 'w')}</bdi> –{' '}
+                        <bdi translate="no">{P.playerName(g, 'b')}</bdi>
+                        {' · '}
+                      </React.Fragment>
+                    )}
+                    {meta}
+                  </span>
                 </div>
                 {ask === e.id ? (
                   <div className="games-btns">

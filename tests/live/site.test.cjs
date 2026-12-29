@@ -5581,6 +5581,33 @@ for (const name of BROWSERS)
         await bars('Ben', 'Anna');
         await ctx.close();
       });
+      await t.test('desktop: My games names the players', async () => {
+        const { p, ctx, openPlay, field, bars } = await namesPage();
+        const d = await openPlay('Play vs human');
+        await field(d, 'White').pressSequentially('Anna');
+        await field(d, 'Black').pressSequentially('Ben');
+        await d.getByRole('button', { name: 'Start game' }).click();
+        await assert.doesNotReject(p.getByRole('button', { name: 'Resign as White' }).waitFor({ timeout: 5000 }));
+        const b = await boardBox(p),
+          from = square(b, 'e2'),
+          to = square(b, 'e4');
+        await p.mouse.move(from.x, from.y);
+        await p.mouse.down();
+        await p.mouse.move(to.x, to.y, { steps: 8 });
+        await p.mouse.up();
+        await p.getByRole('button', { name: 'Resign as Black' }).click();
+        await p.getByRole('button', { name: 'Resign', exact: true }).click();
+        await assert.doesNotReject(p.getByText('Black resigned').first().waitFor({ timeout: 3000 }));
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'My games' }).click();
+        const row = p.locator('.games-row').first();
+        await assert.doesNotReject(row.waitFor({ timeout: 3000 }));
+        assert.match(await row.locator('.games-meta').innerText(), /^Anna – Ben · .+ · 1 move · /);
+        assert.deepEqual(await row.locator('.games-meta bdi[translate="no"]').allInnerTexts(), ['Anna', 'Ben']);
+        await row.getByRole('button', { name: 'Replay' }).click();
+        await bars('Ben', 'Anna');
+        await ctx.close();
+      });
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them
