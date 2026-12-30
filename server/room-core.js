@@ -14,11 +14,12 @@ export const CLOSED = 10e3;
 // a seat's allowance of messages: this many at once, and one more every REFILL ms
 const TOKENS = 20;
 const REFILL = 500;
-// the list's length, all of a room's games together: from NEXT_CAP no new game starts (one that did could fill the list
-// part-way), from CAP no move or offer is taken, and from HARD_CAP nothing from the players
-export const NEXT_CAP = 1000;
-export const CAP = 2000;
-export const HARD_CAP = 2200;
+// How many messages each player may send in a room, all its games together: from NEXT_CAP no new game starts (one that
+// did could reach the cap part-way), from CAP no move or offer is taken, and from HARD_CAP nothing. Counted for each, so
+// that one player can't use up the other's
+export const NEXT_CAP = 500;
+export const CAP = 1000;
+export const HARD_CAP = 1100;
 
 const text = (s, max) => typeof s === 'string' && s.length <= max;
 const key = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(s);
@@ -29,6 +30,7 @@ const player = (p) => key(p.key) && text(p.name, 160) && text(p.rules, 32);
 const newSeat = (k, now) => ({
   key: k,
   lastId: 0,
+  sent: 0,
   conn: 0,
   open: false,
   heard: now,
@@ -79,7 +81,8 @@ export function step(state, event, now) {
   return r;
 }
 
-// When the next tick is due. Never a time a tick has already dealt with: the alarm would fire again at once, for ever
+// When the next tick is due. Not a time that a tick has dealt with and leaves standing: the alarm
+// would fire again at once, for ever
 export function deadline(s) {
   let t = removeAt(s);
   for (const seat of s.seats) {
@@ -142,6 +145,9 @@ function join(r, e, now) {
     if (s.seats[1]) return refuse(CLOSE.full);
     i = 1;
     s.seats[1] = newSeat(e.key, now);
+    // the wait for a creator who isn't there starts now, not from when they left: nobody was waiting then
+    s.seats[0].heard = now;
+    if (!s.seats[0].open) s.seats[0].closedAt = now;
     add(r, now, 1, null, 'join', { name: e.name, rules: e.rules });
   }
   const seat = s.seats[i];
@@ -174,7 +180,7 @@ function message(r, e, now) {
   const refuse = (why) => r.send.push({ to: 'conn', msg: { t: 'refused', id: e.id, why } });
   if (!Number.isInteger(e.id) || e.id < 1 || !KINDS.includes(e.kind)) return cut(CLOSE.bad);
   seat.heard = now;
-  seat.tokens = Math.min(TOKENS, seat.tokens + (now - seat.tokensAt) / REFILL);
+  seat.tokens = Math.min(TOKENS, seat.tokens + Math.max(0, now - seat.tokensAt) / REFILL);
   seat.tokensAt = now;
   if (seat.tokens < 1) return cut(CLOSE.rate);
   seat.tokens--;
@@ -185,12 +191,16 @@ function message(r, e, now) {
     r.close.push({ to: 'conn', code: CLOSE.gone });
     return;
   }
-  const cap = e.kind === 'next' ? NEXT_CAP : e.kind === 'move' || e.kind === 'offer' ? CAP : HARD_CAP;
-  if (s.n >= cap) return refuse('full');
+  const full =
+    e.kind === 'next'
+      ? s.seats.some((x) => x.sent >= NEXT_CAP)
+      : seat.sent >= (e.kind === 'move' || e.kind === 'offer' ? CAP : HARD_CAP);
+  if (full) return refuse('full');
   if (e.kind === 'next' && s.over == null) return refuse('not-over');
   if (e.kind === 'move') s.moved = now;
   if (e.kind === 'over') s.over ??= now;
   if (e.kind === 'next') s.over = null;
   seat.lastId = e.id;
+  seat.sent++;
   add(r, now, e.seat, e.id, e.kind, e.body ?? null);
 }

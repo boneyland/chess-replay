@@ -113,19 +113,48 @@ test('what a replaced or cut-off connection still delivers is ignored', () => {
   assert.deepEqual([cut.close[0].code, cut.state.seats[0].open, cut.state.seats[0].closedAt], [4009, false, 30]);
   assert.deepEqual(msg(cut.state, 0, 1, 'move', 40, {}, old).append, []);
 });
+// a room whose players have sent this many messages
+const sent = (state, ...counts) => ({ ...state, seats: state.seats.map((x, i) => ({ ...x, sent: counts[i] })) });
 test('a rematch needs room for a whole game', () => {
   const s = msg(two(0), 0, 1, 'over', 5).state;
-  assert.equal(msg({ ...s, n: NEXT_CAP }, 0, 2, 'next', 6).send[0].msg.why, 'full');
-  assert.equal(msg({ ...s, n: NEXT_CAP - 1 }, 0, 2, 'next', 6).append.length, 1);
+  assert.equal(msg(sent(s, 1, NEXT_CAP), 0, 2, 'next', 6).send[0].msg.why, 'full');
+  assert.equal(msg(sent(s, NEXT_CAP - 1, NEXT_CAP - 1), 0, 2, 'next', 6).append.length, 1);
 });
-test('a full list still takes the end of the game', () => {
-  const s = { ...two(0), n: CAP };
+test('a player at the cap can still end the game, and the other plays on', () => {
+  const s = sent(two(0), CAP, 0);
   assert.equal(msg(s, 0, 1, 'move', 5).send[0].msg.why, 'full');
   assert.equal(msg(s, 0, 1, 'offer', 5).send[0].msg.why, 'full');
   assert.equal(msg(s, 0, 1, 'resign', 5).append.length, 1);
-  assert.equal(msg({ ...s, n: HARD_CAP }, 0, 1, 'resign', 5).send[0].msg.why, 'full');
+  const end = sent(two(0), HARD_CAP, 0);
+  assert.equal(msg(end, 0, 1, 'resign', 5).send[0].msg.why, 'full');
+  for (const kind of ['move', 'resign']) assert.equal(msg(end, 1, 1, kind, 5).append.length, 1);
+  // each message taken counts for the one who sent it
+  assert.deepEqual(
+    msg(two(0), 0, 1, 'move', 5).state.seats.map((x) => x.sent),
+    [1, 0],
+  );
 });
-
+test('a refused message can be sent again', () => {
+  const waiting = join(made(0), K, 1).state,
+    s = two(0);
+  assert.equal(msg(waiting, 0, 1, 'move', 2).state.seats[0].lastId, 0);
+  assert.equal(msg(s, 0, 1, 'next', 5).state.seats[0].lastId, 0);
+  assert.equal(msg(sent(s, CAP, 0), 0, 1, 'move', 5).state.seats[0].lastId, 0);
+});
+test('resending, refused messages and joining again all come out of the same allowance', () => {
+  let resent = msg(two(0), 0, 1, 'offer', 1000),
+    refused = { state: two(0) };
+  for (let i = 0; i < 19; i++) resent = msg(resent.state, 0, 1, 'offer', 1000);
+  assert.equal(msg(resent.state, 0, 1, 'offer', 1000).close[0].code, 4008);
+  for (let i = 0; i < 20; i++) refused = msg(refused.state, 0, 1, 'next', 1000);
+  const cut = msg(refused.state, 0, 1, 'next', 1000);
+  assert.equal(cut.close[0].code, 4008);
+  assert.equal(msg(join(cut.state, K, 1000).state, 0, 1, 'offer', 1000).close[0].code, 4008);
+});
+test("the server's clock stepping back costs a player nothing", () => {
+  const s = msg(two(100000), 0, 1, 'move', 100000).state;
+  assert.equal(msg(s, 0, 2, 'move', 60000).append.length, 1);
+});
 test('a closed connection is away after 10 s, and a reload within that shows nothing', () => {
   const s = shut(two(0), 1, 1000);
   assert.equal(deadline(s), 11000);
@@ -209,4 +238,39 @@ test('a room both players left goes an hour after the later one, unless one retu
   assert.equal(tick(s, 5000 + HOUR).remove, true);
   s = join(s, K, 30000, 4).state;
   assert.equal(tick(s, 5000 + HOUR, [HOUR, null]).remove, false);
+});
+
+test('a friend who comes late finds the creator away only from then on', () => {
+  // the invite was sent from a phone, which closed the page meanwhile
+  const s = join(shut(join(made(0), K, 1).state, 0, 60000), L, 1800000).state;
+  assert.equal(deadline(s), 1810000);
+  assert.deepEqual(tick(s, 1810000, [null, 1809000]).append[0].body, { since: 1800000 });
+  // or its connection went silent, and the friend came before that was noticed
+  const quiet = join(join(made(0), K, 1).state, L, 70000).state;
+  assert.deepEqual(tick(quiet, 75001, [1, 75000]).append, []);
+  assert.deepEqual(tick(quiet, 145000, [1, 144000]).append[0].body, { since: 70000 });
+});
+test('a player heard from by a message or a join is not cut off for want of a ping', () => {
+  const s = msg(two(0), 0, 1, 'move', 60000).state;
+  for (const ping of [null, 1000]) assert.deepEqual(tick(s, 80000, [ping, 79000]).append, []);
+  assert.deepEqual(tick(join(s, K, 120000).state, 180000, [null, 179000]).append, []);
+});
+test('a return after 10 s that no tick saw is still an away and a back', () => {
+  const r = join(shut(two(0), 1, 1000), L, 11000, 2);
+  assert.deepEqual(
+    r.append.map((e) => e.kind),
+    ['away', 'back'],
+  );
+  assert.equal(r.joined.after, 2);
+  assert.deepEqual(r.close, []);
+});
+test('a room that goes tells everyone in it', () => {
+  const s = msg(two(0), 0, 1, 'over', 1000).state,
+    all = [
+      { to: 0, code: 4004 },
+      { to: 1, code: 4004 },
+    ];
+  assert.deepEqual(tick(s, 1000 + HOUR, [HOUR, HOUR]).close, all);
+  assert.deepEqual(msg(s, 0, 2, 'next', 1000 + HOUR).close, [{ to: 'conn', code: 4004 }, ...all]);
+  assert.deepEqual(msg(join(made(0), K, 1).state, 0, 1, 'cancel', 2).close, [{ to: 'conn', code: 4004 }]);
 });
