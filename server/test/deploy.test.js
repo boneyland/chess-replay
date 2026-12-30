@@ -19,7 +19,7 @@ function run(
     moved = false,
     live = ['old', 200],
     flaky = false,
-    after = 'same',
+    after = ['same', 200],
     env = {},
   } = {},
 ) {
@@ -62,7 +62,7 @@ function run(
     'curl',
     `echo "$*" >> curl.log
      if ${flaky} && [ ! -f tried ]; then touch tried; ${answer(['error page', 503])}; exit; fi
-     if [ -f deployed ]; then ${answer([after === 'same' ? '$SERVER_VERSION' : after, 200])}
+     if [ -f deployed ]; then ${answer([after[0] === 'same' ? '$SERVER_VERSION' : after[0], after[1]])}
      else ${answer([live[0] === 'same' ? '$SERVER_VERSION' : live[0], live[1]])}; fi`,
   );
   bin(
@@ -139,6 +139,14 @@ test('what goes wrong fails the job', () => {
   const lost = run('live', { env: { CLOUDFLARE_API_TOKEN: '' } });
   assert.deepEqual([lost.status, lost.npx], [1, ''], 'the token is gone, the account is not');
   assert.equal(run('test', { env: { ROOMS_SUBDOMAIN: '' } }).status, 1);
-  assert.equal(run('live', { after: 'old' }).status, 1, 'the new version never answers');
+  assert.equal(run('live', { after: ['old', 200] }).status, 1, 'the new version never answers');
   assert.equal(run('nonsense').status, 1);
+});
+
+test("a deployed server that never answers is given up on well within the job's 10 minutes", () => {
+  const r = run('live', { after: ['', '000'] });
+  assert.equal(r.status, 1);
+  assert.match(r.text, /::error::.*doesn't answer/);
+  // each try can take curl's 10 s and a pause of 3
+  assert.ok(r.curl.trim().split('\n').length * 13 < 360, r.curl);
 });

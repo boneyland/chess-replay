@@ -74,8 +74,9 @@ fi
 
 env -u CLOUDFLARE_API_TOKEN npx cf build --mode "$mode"
 npx cf deploy --prebuilt --mode "$mode"
+# one try each, or a server that never answers would outlast the job's 10 minutes, and the error below never be seen
 for _ in $(seq 20); do
-  ask
+  ask_once
   if [ "$status" = 200 ] && [ "$there" = "$SERVER_VERSION" ]; then
     echo "$name is at $SERVER_VERSION"
     exit 0
