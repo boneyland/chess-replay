@@ -13,6 +13,12 @@ export const SILENT = 75e3;
 export const CLOSED = 10e3;
 // a seat's allowance of messages: this many at once, and one more every REFILL ms
 const TOKENS = 20;
+const REFILL = 500;
+// the list's length, all of a room's games together: from NEXT_CAP no new game starts (one that did could fill the list
+// part-way), from CAP no move or offer is taken, and from HARD_CAP nothing from the players
+export const NEXT_CAP = 1000;
+export const CAP = 2000;
+export const HARD_CAP = 2200;
 
 const text = (s, max) => typeof s === 'string' && s.length <= max;
 const key = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(s);
@@ -56,6 +62,7 @@ export function create(p, now) {
 export function step(state, event, now) {
   const r = result(structuredClone(state));
   if (event.type === 'join') join(r, event, now);
+  else if (event.type === 'msg') message(r, event, now);
   else if (event.type === 'closed') closed(r, event, now);
   return r;
 }
@@ -83,4 +90,37 @@ function join(r, e, now) {
 function closed(r, e, now) {
   const seat = r.state.seats[e.seat];
   if (seat && seat.open && seat.conn === e.conn) Object.assign(seat, { open: false, closedAt: now });
+}
+
+// A player's message. One from a connection since replaced or cut off is ignored (what was in flight still arrives): the
+// seat's new connection may use the same id. A message sent again (its id not above the last one taken) counts once
+function message(r, e, now) {
+  const s = r.state,
+    seat = s.seats[e.seat];
+  if (!seat || !seat.open || seat.conn !== e.conn) return;
+  const cut = (code) => {
+    r.close.push({ to: 'conn', code });
+    Object.assign(seat, { open: false, closedAt: now });
+  };
+  const refuse = (why) => r.send.push({ to: 'conn', msg: { t: 'refused', id: e.id, why } });
+  if (!Number.isInteger(e.id) || e.id < 1 || !KINDS.includes(e.kind)) return cut(CLOSE.bad);
+  seat.heard = now;
+  seat.tokens = Math.min(TOKENS, seat.tokens + (now - seat.tokensAt) / REFILL);
+  seat.tokensAt = now;
+  if (seat.tokens < 1) return cut(CLOSE.rate);
+  seat.tokens--;
+  if (e.id <= seat.lastId) return;
+  if (!s.seats[1]) {
+    if (e.kind !== 'cancel') return refuse('waiting');
+    r.remove = true;
+    r.close.push({ to: 'conn', code: CLOSE.gone });
+    return;
+  }
+  const cap = e.kind === 'next' ? NEXT_CAP : e.kind === 'move' || e.kind === 'offer' ? CAP : HARD_CAP;
+  if (s.n >= cap) return refuse('full');
+  if (e.kind === 'next' && s.over == null) return refuse('not-over');
+  if (e.kind === 'over') s.over ??= now;
+  if (e.kind === 'next') s.over = null;
+  seat.lastId = e.id;
+  add(r, now, e.seat, e.id, e.kind, e.body ?? null);
 }
