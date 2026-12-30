@@ -7,11 +7,18 @@ const SERVER = path.join(import.meta.dirname, '..');
 const FILES = ['worker.js', 'room-core.js', 'http-core.js', 'cloudflare.config.ts', 'vite.config.js', 'package.json'];
 const PORT = 8788;
 export const URL_ = `http://127.0.0.1:${PORT}`;
+const up = () =>
+  fetch(URL_ + '/version').then(
+    () => true,
+    () => false,
+  );
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // Run the server from a copy in `dir`, which also keeps its rooms: started again there, it still has them. edits,
 // [file, from, to], change the copy: shorter waits, and faults that can't be had otherwise
 export async function start(dir, edits = []) {
+  // or the tests would run against that one
+  if (await up()) throw new Error(`port ${PORT} is taken: another server is running`);
   for (const f of FILES) fs.copyFileSync(path.join(SERVER, f), path.join(dir, f));
   for (const [f, from, to] of edits) {
     const code = fs.readFileSync(path.join(dir, f), 'utf8');
@@ -32,11 +39,6 @@ export async function start(dir, edits = []) {
     env: { ...process.env, CF_SEND_TELEMETRY: 'false' },
   });
   fs.closeSync(out);
-  const up = () =>
-    fetch(URL_ + '/version').then(
-      () => true,
-      () => false,
-    );
   // SIGTERM, not SIGKILL, which would leave the server's own child (workerd) running
   const stop = async () => {
     try {
@@ -45,7 +47,7 @@ export async function start(dir, edits = []) {
     for (let i = 0; i < 100 && (await up()); i++) await wait(100);
     if (await up()) throw new Error('the local room server is still running');
   };
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 100 && child.exitCode == null; i++) {
     if (await up()) return { stop };
     await wait(200);
   }
