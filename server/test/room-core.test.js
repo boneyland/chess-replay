@@ -174,3 +174,39 @@ test('a close reported twice, or after a silent cut-off, changes nothing', () =>
   const s = tick(two(0), 75000, [60000, 0]).state;
   assert.deepEqual(shut(s, 1, 75100), s);
 });
+
+test('an unused invite expires after an hour, whoever is connected', () => {
+  const s = join(made(0), K, 1).state;
+  assert.equal(tick(s, HOUR - 1, [HOUR - 2, null]).remove, false);
+  assert.equal(tick(s, HOUR, [HOUR - 2, null]).remove, true);
+  const late = join(made(0), L, HOUR);
+  assert.equal(late.remove, true);
+  assert.equal(late.joined, null);
+  assert.deepEqual(late.close, [{ to: 'conn', code: 4004 }]);
+});
+test('a finished game keeps its room an hour, and a move or rematch keeps it longer', () => {
+  const s = msg(two(0), 0, 1, 'over', 1000).state,
+    on = (t) => [t - 1, t - 1];
+  assert.equal(tick(s, 1000 + HOUR, on(1000 + HOUR)).remove, true);
+  const next = msg(s, 1, 1, 'next', 2000).state;
+  assert.equal(tick(next, 2000 + HOUR, on(2000 + HOUR)).remove, false);
+  // a move stamped just after the over: the hour runs from it, and a rematch can still start
+  const late = msg(s, 1, 1, 'move', 2000).state;
+  assert.equal(tick(late, 1000 + HOUR, on(1000 + HOUR)).remove, false);
+  assert.equal(tick(late, 2000 + HOUR, on(2000 + HOUR)).remove, true);
+  assert.equal(msg(late, 0, 2, 'next', 3000).append.length, 1);
+  assert.equal(msg(two(0), 0, 1, 'next', 5).send[0].msg.why, 'not-over');
+});
+test('a second over does not start the hour again', () => {
+  const a = msg(two(0), 0, 1, 'over', 1000).state,
+    b = msg(a, 1, 1, 'over', 9000);
+  assert.equal(b.append.length, 1);
+  assert.equal(b.state.over, 1000);
+});
+test('a room both players left goes an hour after the later one, unless one returns', () => {
+  let s = tick(shut(shut(two(0), 0, 1000), 1, 5000), 20000).state;
+  assert.equal(deadline(s), 5000 + HOUR);
+  assert.equal(tick(s, 5000 + HOUR).remove, true);
+  s = join(s, K, 30000, 4).state;
+  assert.equal(tick(s, 5000 + HOUR, [HOUR, null]).remove, false);
+});

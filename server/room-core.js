@@ -69,6 +69,8 @@ export function step(state, event, now) {
     for (const i of event.seats) leave(r.state.seats[i], now);
     return r;
   }
+  // the alarm may be late: a room past its time is gone, whatever comes in
+  if (now >= removeAt(r.state)) return remove(r, event);
   nowAway(r, now);
   if (event.type === 'join') join(r, event, now);
   else if (event.type === 'msg') message(r, event, now);
@@ -87,8 +89,22 @@ export function deadline(s) {
   return t;
 }
 
-// when the room is deleted, as things stand: an invite nobody took, an hour after it was made
-const removeAt = (s) => (s.seats[1] ? Infinity : s.created + HOUR);
+// When the room is deleted, as things stand: an hour after an invite was made that nobody took, after the last game
+// ended (or a move that came after its end), or after the second of the players left
+function removeAt(s) {
+  const [a, b] = s.seats;
+  if (!b) return s.created + HOUR;
+  const ended = s.over == null ? Infinity : Math.max(s.over, s.moved ?? 0) + HOUR;
+  const left = a.open || b.open ? Infinity : Math.max(a.closedAt, b.closedAt) + HOUR;
+  return Math.min(ended, left);
+}
+
+function remove(r, event) {
+  r.remove = true;
+  if (event.type === 'join' || event.type === 'msg') r.close.push({ to: 'conn', code: CLOSE.gone });
+  r.state.seats.forEach((seat, i) => seat && seat.open && r.close.push({ to: i, code: CLOSE.gone }));
+  return r;
+}
 
 const leave = (seat, now) => Object.assign(seat, { open: false, closedAt: now });
 
@@ -172,6 +188,7 @@ function message(r, e, now) {
   const cap = e.kind === 'next' ? NEXT_CAP : e.kind === 'move' || e.kind === 'offer' ? CAP : HARD_CAP;
   if (s.n >= cap) return refuse('full');
   if (e.kind === 'next' && s.over == null) return refuse('not-over');
+  if (e.kind === 'move') s.moved = now;
   if (e.kind === 'over') s.over ??= now;
   if (e.kind === 'next') s.over = null;
   seat.lastId = e.id;
