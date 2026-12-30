@@ -3,13 +3,17 @@
 // docs/spec/online-play.md. Nothing here may use setTimeout or setInterval, which would keep a room awake (and use up
 // the free plan's allowance): a room sleeps between messages with its connections open, and one alarm wakes it.
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE, CLOSED as JOIN_BY, create, deadline, step } from './room-core.js';
+import { CLOSE, create, crowded, deadline, late, step } from './room-core.js';
 import { allowed, CODE_RE, MAX, newCode, read } from './http-core.js';
 
-// connections a room holds that have not joined yet
-const UNJOINED = 4;
 // the close code for a message that couldn't be stored (the standard's "internal error")
 const FAILED = 1011;
+// an alarm that fails is left to Cloudflare this many times (after 2, 4 and 8 s), then set again this much later for as
+// long as it takes: Cloudflare gives up after 6
+const RETRIES = 3;
+const AGAIN = 60e3;
+// a player's leaving that couldn't be stored is looked at again after this long
+const SOON = 1000;
 const entryKey = (n) => 'e:' + String(n).padStart(6, '0');
 
 export class Room extends DurableObject {
@@ -19,8 +23,12 @@ export class Room extends DurableObject {
     this.state = this.kv.get('state') ?? null;
     // answered without waking the room; the time of each connection's last ping is kept for the alarm
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    if (!this.state) return;
     // connections that went without a word: the server restarted
+    if (this.state) this.findLost();
+  }
+
+  // Open seats without a connection, told to the rules
+  findLost() {
     const seats = [0, 1].filter((i) => this.state.seats[i]?.open && !this.socketOf(i));
     if (seats.length) this.run({ type: 'lost', seats });
   }
@@ -43,7 +51,7 @@ export class Room extends DurableObject {
       ws.close(CLOSE.gone);
     } else {
       const idle = this.unjoined();
-      if (idle.length >= UNJOINED) hangUp(idle[0], CLOSE.bad);
+      for (const i of crowded(idle.map(openedAt))) hangUp(idle[i], CLOSE.late);
       this.ctx.acceptWebSocket(ws);
       ws.serializeAttachment({ since: Date.now() });
       this.schedule();
@@ -71,18 +79,36 @@ export class Room extends DurableObject {
   webSocketClose(ws) {
     hangUp(ws, 1000);
     const who = ws.deserializeAttachment();
-    if (this.state && who?.seat != null) this.run({ type: 'closed', ...who });
+    if (!this.state || who?.seat == null) return;
+    try {
+      this.run({ type: 'closed', ...who });
+    } catch (e) {
+      // Cloudflare tells of a close once: the alarm finds the seat without its connection
+      return this.ctx.storage.setAlarm(Date.now() + SOON);
+    }
   }
 
   webSocketError(ws) {
-    this.webSocketClose(ws);
+    return this.webSocketClose(ws);
   }
 
-  alarm() {
+  async alarm(info) {
+    try {
+      this.wake();
+    } catch (e) {
+      if (info.retryCount < RETRIES) throw e;
+      // should this fail too, it is thrown, and Cloudflare's last tries come back here
+      await this.ctx.storage.setAlarm(Date.now() + AGAIN);
+    }
+  }
+
+  // Whatever is due
+  wake() {
     this.kv.delete('alarm');
     if (!this.state) return;
-    const now = Date.now();
-    for (const ws of this.unjoined()) if (now >= ws.deserializeAttachment().since + JOIN_BY) hangUp(ws, CLOSE.bad);
+    const idle = this.unjoined();
+    for (const i of late(idle.map(openedAt), Date.now())) hangUp(idle[i], CLOSE.late);
+    this.findLost();
     this.run({ type: 'tick', heard: this.heard() });
   }
 
@@ -103,7 +129,7 @@ export class Room extends DurableObject {
       this.store(r);
     } catch (e) {
       // not counted, so the page has to send it again: cut off, it joins again and sees that it is missing. Without a
-      // sender (an alarm) Cloudflare tries again
+      // sender, the caller sees to it
       if (!from) throw e;
       return hangUp(from, FAILED);
     }
@@ -149,26 +175,24 @@ export class Room extends DurableObject {
   }
 
   unjoined() {
-    return this.ctx
-      .getWebSockets()
-      .filter((ws) => ws.readyState === 1 && ws.deserializeAttachment()?.since != null)
-      .sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === 1 && openedAt(ws) != null);
   }
 
   // The one alarm, for the next thing due. Each time it is set is a stored row, so one set for earlier is left to fire:
   // it finds nothing to do and is set again. Its time is kept beside the state, as getAlarm() can't be read at once
   schedule() {
-    const due = Math.min(
-        deadline(this.state),
-        ...this.unjoined().map((ws) => ws.deserializeAttachment().since + JOIN_BY),
-      ),
+    const due = deadline(this.state, this.unjoined().map(openedAt)),
       set = this.kv.get('alarm');
     // a kept time already past is no alarm: Cloudflare gives one up after it has failed a few times
     if (set != null && set <= due && set > Date.now()) return;
-    this.kv.put('alarm', due);
+    // in this order: a time kept for an alarm that couldn't be set would stop the next one
     this.ctx.storage.setAlarm(due);
+    this.kv.put('alarm', due);
   }
 }
+
+// when a connection that has not joined was opened; undefined once it has
+const openedAt = (ws) => ws.deserializeAttachment()?.since;
 
 // one player's connection failing must not cost the other the message
 function say(ws, msg) {

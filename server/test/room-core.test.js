@@ -1,7 +1,7 @@
 // The room server's rules (room-core.js): seats, the numbered list, who is away, when a room is deleted
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, step, deadline, HOUR, CAP, HARD_CAP, NEXT_CAP } from '../room-core.js';
+import { create, crowded, step, deadline, late, HOUR, CAP, HARD_CAP, NEXT_CAP } from '../room-core.js';
 
 const K = 'a'.repeat(22),
   L = 'b'.repeat(22);
@@ -287,4 +287,14 @@ test('a room that goes tells everyone in it', () => {
   assert.deepEqual(tick(s, 1000 + HOUR, [HOUR, HOUR]).close, all);
   assert.deepEqual(msg(s, 0, 2, 'next', 1000 + HOUR).close, [{ to: 'conn', code: 4004 }, ...all]);
   assert.deepEqual(msg(join(made(0), K, 1).state, 0, 1, 'cancel', 2).close, [{ to: 'conn', code: 4004 }]);
+});
+test('connections that have not joined: ten seconds to join, and room for four', () => {
+  assert.deepEqual(late([1000, 5000, 900], 10999), [2]);
+  assert.deepEqual(late([1000, 5000, 900], 11000), [0, 2]);
+  assert.deepEqual(crowded([]), []);
+  assert.deepEqual(crowded([4, 3, 2]), []);
+  assert.deepEqual(crowded([4, 3, 1, 2]), [2]);
+  const s = made(0);
+  assert.equal(deadline(s, [7000, 5000]), 15000);
+  assert.equal(deadline(s, [HOUR]), deadline(s));
 });

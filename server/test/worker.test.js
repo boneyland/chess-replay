@@ -123,10 +123,12 @@ test('connections that never join are closed: past four at once, or after 10 s',
     idle.push(new Player(code));
     await idle[i].opened;
     // Cloudflare's local runtime (workerd 1.20261217) passes a close on only if the client has sent something before it
-    if (i) idle[i].send('ping');
+    idle[i].send('ping');
   }
+  // 4006, which the page may connect again after: 4009 is for good
+  await idle[0].until((x) => x.code === 4006);
   assert.equal(idle[4].code, null);
-  await idle[4].until((x) => x.code === 4009, 14000);
+  await idle[4].until((x) => x.code === 4006, 14000);
 });
 
 test('a join right behind what got its connection cut off takes no seat', async () => {

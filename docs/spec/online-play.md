@@ -22,12 +22,12 @@ Each page makes its own seat key (22 to 64 of `A-Z a-z 0-9 _ -`) and stores it b
   - `{ t: 'refused', id, why }`: `waiting` (no second player yet), `not-over` (a rematch while a game is on), `full` (the message cap).
 - **An entry** is `{ n, at, seat, id, kind, body }`: `n` from 1 without gaps, `at` in ms and never decreasing. The server writes `create` (`{ setup, name, rules }`), `join` (`{ name, rules }`), `away` (`{ since }`) and `back`, with `id` null; `seat` is the player it is about (in `away`, the one who is away). The pages send `move`, `offer`, `answer`, `claim`, `resign`, `flag`, `proof`, `cancel`, `over` and `next`.
 - The server acts on four kinds: `over` (a game ended) and `move` time the room's deletion, `next` starts another game in the room, and `cancel` before the second player joins deletes the room.
-- **Close codes**: 4001 another tab took the seat, 4002 the room is full, 4003 silent, 4004 no such room (never made, expired or deleted), 4005 an unsupported version, 4008 too many messages, 4009 a malformed message, or no join in time, 1011 the message couldn't be stored (join again, and send again what isn't in the list).
+- **Close codes**: 4001 another tab took the seat, 4002 the room is full, 4003 silent, 4004 no such room (never made, expired or deleted), 4005 an unsupported version, 4006 no join in time (or pushed out by newer connections that haven't joined either), 4008 too many messages, 4009 a malformed message, 1011 the message couldn't be stored (join again, and send again what isn't in the list).
 - `VERSIONS` lists the message versions taken: the current one and the one before it, for pages still open or kept offline.
 
 What the page has to keep to:
 
-- **Connecting again:** after 4003, 4008, 1011 and any ordinary drop (1006), with growing gaps. Never by itself after 4001 (two tabs would take the seat from each other for ever), 4002, 4004, 4005 or 4009. It ignores the close of a connection it has itself replaced, which gets 4001 too.
+- **Connecting again:** after 4003, 4006, 4008, 1011 and any ordinary drop (1006), with growing gaps. Never by itself after 4001 (two tabs would take the seat from each other for ever), 4002, 4004, 4005 or 4009. It ignores the close of a connection it has itself replaced, which gets 4001 too.
 - **What counted:** a message counted if the list holds an entry with its seat and `id`. `lastId` doesn't tell: an earlier message may have been refused, and the answer lost with the connection. One that isn't in the list is sent again, under an `id` above `lastId` (its own, if that still is).
 - **The 5 minutes** before Claim win run from the opponent's `since`, or from the waiting player's own latest `back` if that is later, and end at the opponent's `back`. A claim's `at` is what decides, on both pages. Without the second rule a player back from a long outage would be offered a win at once.
 - **Cancelling** once both have joined is only passed on: the page sends `over` after it, as after every end of a game, or a rematch is refused and the room isn't deleted.
@@ -45,9 +45,11 @@ What the page has to keep to:
 
 An hour after it was made if nobody took the invite; an hour after the last game's `over` (or a move stamped after it) unless `next` came; an hour after the second of the two players left. Everything in it goes, names and moves too. The alarm may run late: a room past its time answers as deleted.
 
+An alarm that fails is tried again until it works: by Cloudflare at first, then set again every minute. The exception is a room that can't start or set an alarm at all for the two minutes or so that Cloudflare tries. Past the free plan's daily limit of stored rows no room can start until 00:00 UTC, so a room whose alarm falls due then loses it: nobody is told who is away, and nothing is deleted, until something other than a ping reaches the room (a message, or a page connecting).
+
 ## Limits
 
-20 messages at once and 2 a second after that, for each player; past it the connection is closed (4008). In one room each player may send 1,000 messages, then only those that aren't a `move` or an `offer` up to 1,100, and a rematch needs both under 500: counted for each, so that one can't use up the other's. At most 4 connections that haven't joined.
+20 messages at once and 2 a second after that, for each player; past it the connection is closed (4008). In one room each player may send 1,000 messages, then only those that aren't a `move` or an `offer` up to 1,100, and a rematch needs both under 500: counted for each, so that one can't use up the other's. At most 4 connections that haven't joined: a fifth closes the oldest (4006).
 
 Pages are told apart by `Origin`: the live server takes `https://chess-replay.onrender.com`, the test server `https://chess-replay-pr-<n>.onrender.com`, a local one port 8765 of this machine. A script can forge it and make rooms, up to the free plan's daily limits; no limit by address is built.
 

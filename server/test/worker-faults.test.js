@@ -1,5 +1,5 @@
 // The room server run locally with shorter waits, and with faults put into its copy for the rooms that ask for one in
-// their setup: a write that fails, an alarm Cloudflare gave up on, a crash
+// their setup: a write that fails, an alarm Cloudflare gave up on or that keeps failing, a crash
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,8 @@ const fault = (name) => `this.kv.get('e:000001')?.body.setup.fault === '${name}'
 let server;
 before(async () => {
   server = await start(dir, [
-    ['room-core.js', 'SILENT = 75e3', 'SILENT = 14e3'],
+    ['room-core.js', 'SILENT = 75e3', 'SILENT = 16e3'],
+    ['worker.js', 'AGAIN = 60e3', 'AGAIN = 1e3'],
     [
       'worker.js',
       'for (const e of r.append) this.kv.put(entryKey(e.n), e);',
@@ -26,9 +27,28 @@ before(async () => {
     ],
     [
       'worker.js',
-      '  alarm() {',
-      `  alarm() {
+      '  async alarm(info) {',
+      `  async alarm(info) {
         if (${fault('alarm')} && !this.kv.get('dropped')) return this.kv.put('dropped', true);`,
+    ],
+    // failing for as long as Cloudflare tries the same alarm again
+    [
+      'worker.js',
+      '      this.wake();',
+      `      if (${fault('alarm fails')} && (info.isRetry || !this.kv.get('failed'))) {
+        this.kv.put('failed', true);
+        throw new Error('no room');
+      }
+      this.wake();`,
+    ],
+    [
+      'worker.js',
+      "      this.kv.put('state', r.state);",
+      `      if (${fault('close')} && r.state.seats[1]?.open === false && !this.failed) {
+        this.failed = true;
+        throw new Error('no room');
+      }
+      this.kv.put('state', r.state);`,
     ],
     [
       'worker.js',
@@ -54,7 +74,7 @@ test('faults', { concurrency: true }, async (t) => {
       const { a, b } = await twoIn(),
         joined = Date.now();
       pinging(t, a);
-      const e = await a.until(away, 20000);
+      const e = await a.until(away, 22000);
       assert.equal(e.seat, 1);
       assert.ok(Math.abs(e.body.since - joined) < 1500);
       await b.until((x) => x.code === 4003);
@@ -80,6 +100,21 @@ test('faults', { concurrency: true }, async (t) => {
       a.msg(1, 'move');
       b.ws.close();
       assert.equal((await a.until(away, 13000)).seat, 1);
+    }),
+    t.test('an alarm that fails for longer than Cloudflare tries is set again', async (t) => {
+      const { a, b } = await twoIn({ fault: 'alarm fails' });
+      pinging(t, a);
+      b.ws.close();
+      assert.equal((await a.until(away, 45000)).seat, 1);
+    }),
+    t.test('a closed connection that could not be stored is still reported in time', async (t) => {
+      const { a, b } = await twoIn({ fault: 'close' });
+      pinging(t, a);
+      b.msg(1, 'move');
+      await a.until((x) => x.list[2]);
+      b.ws.close();
+      // before the 16 s of silence that would show it anyway
+      assert.equal((await a.until(away, 14500)).seat, 1);
     }),
     t.test('after the server crashed nobody is away since before it did', async (t) => {
       const { code, a } = await twoIn();

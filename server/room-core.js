@@ -6,11 +6,23 @@
 export const VERSIONS = [1];
 export const KINDS = ['move', 'offer', 'answer', 'claim', 'resign', 'flag', 'proof', 'cancel', 'over', 'next'];
 // WebSocket close codes
-export const CLOSE = { replaced: 4001, full: 4002, silent: 4003, gone: 4004, version: 4005, rate: 4008, bad: 4009 };
+export const CLOSE = {
+  replaced: 4001,
+  full: 4002,
+  silent: 4003,
+  gone: 4004,
+  version: 4005,
+  late: 4006,
+  rate: 4008,
+  bad: 4009,
+};
 export const HOUR = 3600e3;
 // away after this long without a ping, or this long after the connection closed (a reload is quicker)
 export const SILENT = 75e3;
 export const CLOSED = 10e3;
+// connections that have not joined: how many a room holds, and how long each has to join
+const UNJOINED = 4;
+const JOIN_BY = 10e3;
 // a seat's allowance of messages: this many at once, and one more every REFILL ms
 const TOKENS = 20;
 const REFILL = 500;
@@ -64,11 +76,11 @@ export function create(p, now) {
 // Events: { type: 'join', v, key, name, rules, after, heard }, { type: 'msg', seat, conn, id, kind, body },
 // { type: 'closed', seat, conn }, { type: 'tick', heard } (each open seat's last ping, or null; a
 // join has it too, as the alarm that should have found a silence may be late) and
-// { type: 'lost', seats } (the server restarted, and these open seats have no connection any more)
+// { type: 'lost', seats } (these open seats have no connection any more: the server restarted, or a close wasn't stored)
 export function step(state, event, now) {
   const r = result(structuredClone(state));
   if (event.type === 'lost') {
-    // before anything that is due: `heard` may be old, and nobody is away since before the restart
+    // before anything that is due: `heard` may be old, and nobody is away since before a restart
     for (const i of event.seats) leave(r.state.seats[i], now);
     return r;
   }
@@ -83,15 +95,21 @@ export function step(state, event, now) {
 }
 
 // When the next tick is due. Not a time that a tick has dealt with and leaves standing: the alarm
-// would fire again at once, for ever
-export function deadline(s) {
-  let t = removeAt(s);
+// would fire again at once, for ever. opened: when each connection that has not joined was opened
+export function deadline(s, opened = []) {
+  let t = Math.min(removeAt(s), ...opened.map((at) => at + JOIN_BY));
   for (const seat of s.seats) {
     if (seat && seat.open) t = Math.min(t, seat.heard + SILENT);
     else if (seat && !seat.away && s.seats[1]) t = Math.min(t, seat.closedAt + CLOSED);
   }
   return t;
 }
+
+// Of the connections that have not joined, by when each was opened, the ones to close (their indexes): those out of time,
+// and the oldest, to make room for one more. Closed with `late`, as a slow join is no fault of the page: it may try again
+export const late = (opened, now) => [...opened.keys()].filter((i) => now >= opened[i] + JOIN_BY);
+export const crowded = (opened) =>
+  [...opened.keys()].sort((i, j) => opened[i] - opened[j]).slice(0, Math.max(0, opened.length - UNJOINED + 1));
 
 // When the room is deleted, as things stand: an hour after an invite was made that nobody took, after the last game
 // ended (or a move that came after its end), or after the second of the players left
