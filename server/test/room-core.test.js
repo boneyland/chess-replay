@@ -173,6 +173,20 @@ test('silence is away after 75 s from the last ping, and its connection is close
   assert.deepEqual(r.append[0].body, { since: 0 });
   assert.deepEqual(r.close, [{ to: 1, code: 4003 }]);
 });
+test('a player back before a late alarm is written away and back, as the other is written away', () => {
+  // both went silent at 1000, and one is back ten minutes later: that wait starts then, so it must be in the list
+  const e = { type: 'join', v: 1, key: L, name: 'x', rules: 'r1', after: 2, heard: [1000, 1000] };
+  const r = step(two(0), e, 601000);
+  assert.deepEqual(
+    r.append.map((x) => [x.kind, x.seat, x.body.since, x.at]),
+    [
+      ['away', 0, 1000, 601000],
+      ['away', 1, 1000, 601000],
+      ['back', 1, undefined, 601000],
+    ],
+  );
+  assert.equal(r.state.seats[1].open, true);
+});
 test('coming back is written once, with the time it happened', () => {
   const gone = tick(shut(two(0), 1, 1000), 11000).state,
     r = join(gone, L, 50000, 3);

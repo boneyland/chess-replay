@@ -27,8 +27,9 @@ fi
 version() { git ls-tree --full-tree "$1:server" | grep -vP '\t(test|deploy\.sh)$' | git hash-object --stdin; }
 SERVER_VERSION=$(version HEAD)
 export SERVER_VERSION CF_SEND_TELEMETRY=false
-# on a pull request HEAD is it merged into main, and HEAD^1 is main
-before=$(version HEAD^1)
+# on a pull request HEAD is it merged into main, and HEAD^1 is main; on main HEAD^1 is the commit before (of several pushed
+# at once, only the last is compared). none: this commit adds the server
+before=$(version HEAD^1 2>/dev/null) || before=none
 
 if [ "$1" = live ]; then
   # an old run, or an old one's jobs run again, must not put an old server back
@@ -38,20 +39,30 @@ if [ "$1" = live ]; then
     echo "::notice::main has another room server by now: this one is not deployed"
     exit 0
   fi
-elif [ "$before" = "$SERVER_VERSION" ]; then
-  echo "This pull request doesn't change the room server"
-  exit 0
 fi
 
 # the server's answer to /version: its version, and the HTTP status (000 for none)
+# (tried again here, not by curl, which would put a failed try's page before the answer, and wait as long as it is told to)
 ask() {
+  local try
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 3
+    ask_once
+    case "$status" in 200 | 404) return ;; esac
+  done
+}
+ask_once() {
   local answer
-  answer=$(curl -sS --max-time 10 --retry 3 -w '\n%{http_code}' "https://$name.$ROOMS_SUBDOMAIN.workers.dev/version") || true
+  answer=$(curl -sS --max-time 10 -w '\n%{http_code}' "https://$name.$ROOMS_SUBDOMAIN.workers.dev/version") || true
   status=${answer##*$'\n'} there=${answer%$'\n'*}
 }
 ask
 if [ "$status" = 200 ] && [ "$there" = "$SERVER_VERSION" ]; then
   echo "$name is already at $SERVER_VERSION"
+  exit 0
+fi
+if [ "$1" = test ] && [ "$status" != 404 ] && [ "$before" = "$SERVER_VERSION" ]; then
+  echo "This pull request doesn't change the room server"
   exit 0
 fi
 # 404: never deployed. Anything else is a server that is down or past its daily limit, which must not hold a push of the

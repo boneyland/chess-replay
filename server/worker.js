@@ -60,7 +60,7 @@ export class Room extends DurableObject {
     if (who.seat == null) {
       if (m?.t !== 'join') return hangUp(ws, CLOSE.bad);
       const { v, key, name, rules, after } = m;
-      this.run({ type: 'join', v, key, name, rules, after }, ws);
+      this.run({ type: 'join', v, key, name, rules, after, heard: this.heard() }, ws);
     } else {
       // anything but a message has no id, which the rules refuse as malformed
       const { id, kind, body } = m?.t === 'msg' ? m : {};
@@ -83,11 +83,15 @@ export class Room extends DurableObject {
     if (!this.state) return;
     const now = Date.now();
     for (const ws of this.unjoined()) if (now >= ws.deserializeAttachment().since + JOIN_BY) hangUp(ws, CLOSE.bad);
-    const heard = [0, 1].map((i) => {
+    this.run({ type: 'tick', heard: this.heard() });
+  }
+
+  // each seat's last ping, or null
+  heard() {
+    return [0, 1].map((i) => {
       const ws = this.socketOf(i);
       return (ws && this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime()) ?? null;
     });
-    this.run({ type: 'tick', heard });
   }
 
   // An event put to the rules, and what they answer done. Stored before anything is sent, with no await in between

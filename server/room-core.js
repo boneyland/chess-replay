@@ -61,8 +61,9 @@ export function create(p, now) {
   return r;
 }
 
-// Events: { type: 'join', v, key, name, rules, after }, { type: 'msg', seat, conn, id, kind, body },
-// { type: 'closed', seat, conn }, { type: 'tick', heard } (each open seat's last ping, or null) and
+// Events: { type: 'join', v, key, name, rules, after, heard }, { type: 'msg', seat, conn, id, kind, body },
+// { type: 'closed', seat, conn }, { type: 'tick', heard } (each open seat's last ping, or null; a
+// join has it too, as the alarm that should have found a silence may be late) and
 // { type: 'lost', seats } (the server restarted, and these open seats have no connection any more)
 export function step(state, event, now) {
   const r = result(structuredClone(state));
@@ -73,11 +74,11 @@ export function step(state, event, now) {
   }
   // the alarm may be late: a room past its time is gone, whatever comes in
   if (now >= removeAt(r.state)) return remove(r, event);
-  nowAway(r, now);
+  if (event.heard) silence(r, event, now);
+  else nowAway(r, now);
   if (event.type === 'join') join(r, event, now);
   else if (event.type === 'msg') message(r, event, now);
   else if (event.type === 'closed') closed(r, event, now);
-  else if (event.type === 'tick') silence(r, event, now);
   return r;
 }
 

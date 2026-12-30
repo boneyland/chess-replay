@@ -9,11 +9,19 @@ import path from 'node:path';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'deploy.sh');
 
-// changed: the file the last commit changes. moved: main has a newer server. live: what /version answers before a
-// deploy ('same' this version, or a text, and its HTTP status); after: what it answers once deployed
+// changed: the file the last commit changes; first: the last commit is the one that adds the server. moved: main has a newer server. live: what /version answers before a
+// deploy ('same' this version, or a text, and its HTTP status), flaky: only after one failed try; after: what it answers once deployed
 function run(
   target,
-  { changed = 'server/worker.js', moved = false, live = ['old', 200], after = 'same', env = {} } = {},
+  {
+    changed = 'server/worker.js',
+    first = false,
+    moved = false,
+    live = ['old', 200],
+    flaky = false,
+    after = 'same',
+    env = {},
+  } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-')),
     repo = path.join(dir, 'repo');
@@ -34,9 +42,10 @@ function run(
   };
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'main');
+  commit('app/page.js');
   fs.mkdirSync(path.join(repo, 'server'));
   fs.copyFileSync(SCRIPT, path.join(repo, 'server/deploy.sh'));
-  for (const f of ['server/worker.js', 'server/test/a.test.js', 'app/page.js']) commit(f);
+  if (!first) for (const f of ['server/worker.js', 'server/test/a.test.js']) commit(f);
   if (changed) commit(changed);
   git('remote', 'add', 'origin', repo);
   git('checkout', '-q', '--detach');
@@ -52,6 +61,7 @@ function run(
   bin(
     'curl',
     `echo "$*" >> curl.log
+     if ${flaky} && [ ! -f tried ]; then touch tried; ${answer(['error page', 503])}; exit; fi
      if [ -f deployed ]; then ${answer([after === 'same' ? '$SERVER_VERSION' : after, 200])}
      else ${answer([live[0] === 'same' ? '$SERVER_VERSION' : live[0], live[1]])}; fi`,
   );
@@ -99,9 +109,21 @@ test('a push that leaves the server alone still sends out one that is not there 
   assert.ok(deployed(run('live', { changed: 'app/page.js', live: ['', 404] })), 'nothing was ever deployed');
 });
 
+test('the first deploy of all: the commit that adds the server', () => {
+  for (const target of ['live', 'test']) {
+    const r = run(target, { first: true, live: ['', 404] });
+    assert.deepEqual([r.status, deployed(r)], [0, true], r.text);
+  }
+});
+
+test('a PR that leaves the server alone still gets a test server if there is none', () => {
+  assert.ok(deployed(run('test', { changed: 'app/page.js', live: ['', 404] })));
+});
+
 test('nothing is deployed when there is nothing to deploy', () => {
   const cases = {
     'this version is already there': run('live', { live: ['same', 200] }),
+    'this version is there, after a failed try': run('live', { live: ['same', 200], flaky: true }),
     'an old run, main has moved on': run('live', { moved: true }),
     'a PR that leaves the server alone': run('test', { changed: 'app/page.js' }),
     'a PR that changes only its tests': run('test', { changed: 'server/test/a.test.js' }),
