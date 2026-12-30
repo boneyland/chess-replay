@@ -22,3 +22,6 @@ tools/chasolver-wasm/target/
 
 # lint and format tools (npm install --no-save, see CLAUDE.md)
 node_modules/
+
+# the room server's local builds and rooms (cf dev, cf build)
+server/.cloudflare/

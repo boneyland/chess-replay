@@ -1,0 +1,86 @@
+// A room's rules, apart from Cloudflare (worker.js runs them): who has the two seats, the numbered list of messages, who
+// is away, and when the room is deleted. Pure: a state and an event in, a new state and what to do out; times are in ms.
+// The server knows no chess: a message's body is stored and passed on unread. The format is in docs/spec/online-play.md.
+
+// the message versions taken: the current one and the one before it
+export const VERSIONS = [1];
+export const KINDS = ['move', 'offer', 'answer', 'claim', 'resign', 'flag', 'proof', 'cancel', 'over', 'next'];
+// WebSocket close codes
+export const CLOSE = { replaced: 4001, full: 4002, silent: 4003, gone: 4004, version: 4005, rate: 4008, bad: 4009 };
+export const HOUR = 3600e3;
+// away after this long without a ping, or this long after the connection closed (a reload is quicker)
+export const SILENT = 75e3;
+export const CLOSED = 10e3;
+// a seat's allowance of messages: this many at once, and one more every REFILL ms
+const TOKENS = 20;
+
+const text = (s, max) => typeof s === 'string' && s.length <= max;
+const key = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(s);
+const player = (p) => key(p.key) && text(p.name, 160) && text(p.rules, 32);
+
+// conn counts the seat's connections, so an event from a replaced one can be told apart; heard is when the player last
+// sent anything; closedAt is null while open
+const newSeat = (k, now) => ({
+  key: k,
+  lastId: 0,
+  conn: 0,
+  open: false,
+  heard: now,
+  closedAt: now,
+  away: false,
+  tokens: TOKENS,
+  tokensAt: now,
+});
+
+// append: entries to store and pass on; send and close: `to` a seat, or 'conn', the connection the event came from. On a
+// join, close's seat means the connection that seat had before it
+const result = (state) => ({ state, append: [], send: [], close: [], joined: null, remove: false });
+
+// the next entry of the list; the list's times never run backwards
+function add(r, now, seat, id, kind, body) {
+  const s = r.state;
+  s.at = Math.max(s.at, now);
+  s.n++;
+  r.append.push({ n: s.n, at: s.at, seat, id, kind, body });
+}
+
+// A new room with its first entry, or null for bad input. The creator's seat starts closed: the page joins with its key
+export function create(p, now) {
+  const setup = p.setup;
+  if (!VERSIONS.includes(p.v) || !player(p) || !setup || typeof setup !== 'object' || Array.isArray(setup)) return null;
+  const r = result({ v: 1, created: now, n: 0, at: now, over: null, moved: null, seats: [newSeat(p.key, now), null] });
+  add(r, now, 0, null, 'create', { setup, name: p.name, rules: p.rules });
+  return r;
+}
+
+export function step(state, event, now) {
+  const r = result(structuredClone(state));
+  if (event.type === 'join') join(r, event, now);
+  else if (event.type === 'closed') closed(r, event, now);
+  return r;
+}
+
+function join(r, e, now) {
+  const s = r.state,
+    refuse = (code) => r.close.push({ to: 'conn', code });
+  if (!VERSIONS.includes(e.v)) return refuse(CLOSE.version);
+  if (!player(e) || !Number.isInteger(e.after) || e.after < 0) return refuse(CLOSE.bad);
+  let i = s.seats.findIndex((x) => x && x.key === e.key);
+  if (i < 0) {
+    if (s.seats[1]) return refuse(CLOSE.full);
+    i = 1;
+    s.seats[1] = newSeat(e.key, now);
+    add(r, now, 1, null, 'join', { name: e.name, rules: e.rules });
+  }
+  const seat = s.seats[i];
+  if (seat.open) r.close.push({ to: i, code: CLOSE.replaced });
+  Object.assign(seat, { conn: seat.conn + 1, open: true, closedAt: null, heard: now });
+  r.joined = { seat: i, conn: seat.conn, after: e.after };
+  r.send.push({ to: 'conn', msg: { t: 'joined', seat: i, lastId: seat.lastId, now } });
+}
+
+// a close from a connection since replaced, or told twice, changes nothing
+function closed(r, e, now) {
+  const seat = r.state.seats[e.seat];
+  if (seat && seat.open && seat.conn === e.conn) Object.assign(seat, { open: false, closedAt: now });
+}

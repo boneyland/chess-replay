@@ -110,6 +110,7 @@ export default [
       'tools/**',
       '.claude/skills/**',
       'node_modules/**',
+      'server/.cloudflare/**',
       'app/sample-analysis.js',
       'src/pieces.js',
       'src/sample-game.js',
@@ -168,6 +169,22 @@ export default [
       ecmaVersion: 2024,
       sourceType: 'commonjs',
       globals: { ...globals.node, ...globals.browser, ...shared, html2canvas: 'readonly' },
+    },
+    rules: correctness,
+  },
+  {
+    // the room server (a Cloudflare Worker) and its tests, all ES modules
+    files: ['server/**/*.js'],
+    plugins: { 'react-hooks': reactHooks, local },
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
+        ...globals.node,
+        ...globals.worker,
+        WebSocketPair: 'readonly',
+        WebSocketRequestResponsePair: 'readonly',
+      },
     },
     rules: correctness,
   },
