@@ -59,12 +59,61 @@ export function create(p, now) {
   return r;
 }
 
+// Events: { type: 'join', v, key, name, rules, after }, { type: 'msg', seat, conn, id, kind, body },
+// { type: 'closed', seat, conn }, { type: 'tick', heard } (each open seat's last ping, or null) and
+// { type: 'lost', seats } (the server restarted, and these open seats have no connection any more)
 export function step(state, event, now) {
   const r = result(structuredClone(state));
+  if (event.type === 'lost') {
+    // before anything that is due: `heard` may be old, and nobody is away since before the restart
+    for (const i of event.seats) leave(r.state.seats[i], now);
+    return r;
+  }
+  nowAway(r, now);
   if (event.type === 'join') join(r, event, now);
   else if (event.type === 'msg') message(r, event, now);
   else if (event.type === 'closed') closed(r, event, now);
+  else if (event.type === 'tick') silence(r, event, now);
   return r;
+}
+
+// When the next tick is due. Never a time a tick has already dealt with: the alarm would fire again at once, for ever
+export function deadline(s) {
+  let t = removeAt(s);
+  for (const seat of s.seats) {
+    if (seat && seat.open) t = Math.min(t, seat.heard + SILENT);
+    else if (seat && !seat.away && s.seats[1]) t = Math.min(t, seat.closedAt + CLOSED);
+  }
+  return t;
+}
+
+// when the room is deleted, as things stand: an invite nobody took, an hour after it was made
+const removeAt = (s) => (s.seats[1] ? Infinity : s.created + HOUR);
+
+const leave = (seat, now) => Object.assign(seat, { open: false, closedAt: now });
+
+// a player whose connection closed CLOSED ago is away; there is nobody to tell before the second player joins
+function nowAway(r, now) {
+  const { seats } = r.state;
+  if (!seats[1]) return;
+  seats.forEach((seat, i) => {
+    if (seat.open || seat.away || now < seat.closedAt + CLOSED) return;
+    seat.away = true;
+    add(r, now, i, null, 'away', { since: seat.closedAt });
+  });
+}
+
+// A player silent for SILENT is away since they were last heard from. Their connection is closed, so that a page still
+// there connects again, which is how the room hears of it (a ping alone doesn't wake the room)
+function silence(r, e, now) {
+  r.state.seats.forEach((seat, i) => {
+    if (!seat || !seat.open) return;
+    seat.heard = Math.max(seat.heard, e.heard[i] ?? 0);
+    if (now < seat.heard + SILENT) return;
+    r.close.push({ to: i, code: CLOSE.silent });
+    leave(seat, seat.heard);
+  });
+  nowAway(r, now);
 }
 
 function join(r, e, now) {
@@ -81,6 +130,10 @@ function join(r, e, now) {
   }
   const seat = s.seats[i];
   if (seat.open) r.close.push({ to: i, code: CLOSE.replaced });
+  if (seat.away) {
+    seat.away = false;
+    add(r, now, i, null, 'back', {});
+  }
   Object.assign(seat, { conn: seat.conn + 1, open: true, closedAt: null, heard: now });
   r.joined = { seat: i, conn: seat.conn, after: e.after };
   r.send.push({ to: 'conn', msg: { t: 'joined', seat: i, lastId: seat.lastId, now } });
@@ -89,7 +142,7 @@ function join(r, e, now) {
 // a close from a connection since replaced, or told twice, changes nothing
 function closed(r, e, now) {
   const seat = r.state.seats[e.seat];
-  if (seat && seat.open && seat.conn === e.conn) Object.assign(seat, { open: false, closedAt: now });
+  if (seat && seat.open && seat.conn === e.conn) leave(seat, now);
 }
 
 // A player's message. One from a connection since replaced or cut off is ignored (what was in flight still arrives): the
@@ -100,7 +153,7 @@ function message(r, e, now) {
   if (!seat || !seat.open || seat.conn !== e.conn) return;
   const cut = (code) => {
     r.close.push({ to: 'conn', code });
-    Object.assign(seat, { open: false, closedAt: now });
+    leave(seat, now);
   };
   const refuse = (why) => r.send.push({ to: 'conn', msg: { t: 'refused', id: e.id, why } });
   if (!Number.isInteger(e.id) || e.id < 1 || !KINDS.includes(e.kind)) return cut(CLOSE.bad);

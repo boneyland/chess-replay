@@ -1,7 +1,7 @@
 // The room server's rules (room-core.js): seats, the numbered list, who is away, when a room is deleted
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, step, CAP, HARD_CAP, NEXT_CAP } from '../room-core.js';
+import { create, step, deadline, HOUR, CAP, HARD_CAP, NEXT_CAP } from '../room-core.js';
 
 const K = 'a'.repeat(22),
   L = 'b'.repeat(22);
@@ -12,6 +12,9 @@ const join = (state, key, now, after = 0) =>
 const two = (now) => join(join(made(now), K, now).state, L, now).state;
 const msg = (state, seat, id, kind, now, body = {}, conn = state.seats[seat].conn) =>
   step(state, { type: 'msg', seat, conn, id, kind, body }, now);
+const tick = (state, now, heard = [null, null]) => step(state, { type: 'tick', heard }, now);
+// the state after a seat's connection closed
+const shut = (state, seat, now) => step(state, { type: 'closed', seat, conn: state.seats[seat].conn }, now).state;
 
 test('create writes entry 1 and keeps the key out of it', () => {
   const r = create({ v: 1, key: K, name: 'Ann', rules: 'r1', setup: { tc: '10+0' } }, 1000);
@@ -121,4 +124,53 @@ test('a full list still takes the end of the game', () => {
   assert.equal(msg(s, 0, 1, 'offer', 5).send[0].msg.why, 'full');
   assert.equal(msg(s, 0, 1, 'resign', 5).append.length, 1);
   assert.equal(msg({ ...s, n: HARD_CAP }, 0, 1, 'resign', 5).send[0].msg.why, 'full');
+});
+
+test('a closed connection is away after 10 s, and a reload within that shows nothing', () => {
+  const s = shut(two(0), 1, 1000);
+  assert.equal(deadline(s), 11000);
+  assert.deepEqual(tick(s, 10999).append, []);
+  const [e] = tick(s, 11000).append;
+  assert.deepEqual([e.kind, e.seat, e.body], ['away', 1, { since: 1000 }]);
+  assert.deepEqual(join(s, L, 5000, 2).append, []);
+});
+test('silence is away after 75 s from the last ping, and its connection is closed', () => {
+  const s = two(0);
+  assert.equal(deadline(s), 75000);
+  const kept = tick(s, 75000, [60000, 70000]);
+  assert.deepEqual(kept.append, []);
+  assert.equal(deadline(kept.state), 135000);
+  const r = tick(s, 75000, [60000, 0]);
+  assert.deepEqual(r.append[0].body, { since: 0 });
+  assert.deepEqual(r.close, [{ to: 1, code: 4003 }]);
+});
+test('coming back is written once, with the time it happened', () => {
+  const gone = tick(shut(two(0), 1, 1000), 11000).state,
+    r = join(gone, L, 50000, 3);
+  assert.deepEqual(
+    r.append.map((e) => [e.kind, e.seat, e.at]),
+    [['back', 1, 50000]],
+  );
+  assert.deepEqual(join(r.state, L, 51000, 4).append, []);
+});
+test('after a restart nobody is away since before it', () => {
+  const s = step(two(0), { type: 'lost', seats: [0, 1] }, 400000).state,
+    r = tick(s, 410000);
+  assert.deepEqual(
+    r.append.map((e) => e.body.since),
+    [400000, 400000],
+  );
+  const one = step(two(0), { type: 'lost', seats: [1] }, 1000).state;
+  assert.deepEqual([one.seats[0].closedAt, one.seats[1].closedAt], [null, 1000]);
+});
+test('an unused invite never says its creator is away', () => {
+  const s = shut(join(made(0), K, 1).state, 0, 1000),
+    r = tick(s, 20000);
+  assert.deepEqual(r.append, []);
+  // never a time already past, which would fire the alarm over and over
+  assert.deepEqual([deadline(s), deadline(r.state)], [HOUR, HOUR]);
+});
+test('a close reported twice, or after a silent cut-off, changes nothing', () => {
+  const s = tick(two(0), 75000, [60000, 0]).state;
+  assert.deepEqual(shut(s, 1, 75100), s);
 });
