@@ -1,0 +1,219 @@
+// The room server for online play: a Cloudflare Worker that checks who asks and makes rooms, and one Durable Object per
+// room, which holds the players' WebSockets and stores the list. The rules are room-core.js's; the message format is in
+// docs/spec/online-play.md. Nothing here may use setTimeout or setInterval, which would keep a room awake (and use up
+// the free plan's allowance): a room sleeps between messages with its connections open, and one alarm wakes it.
+import { DurableObject } from 'cloudflare:workers';
+import { CLOSE, CLOSED as JOIN_BY, create, deadline, step } from './room-core.js';
+import { allowed, CODE_RE, MAX, newCode, read } from './http-core.js';
+
+// connections a room holds that have not joined yet
+const UNJOINED = 4;
+const entryKey = (n) => 'e:' + String(n).padStart(6, '0');
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.kv = ctx.storage.kv;
+    this.state = this.kv.get('state') ?? null;
+    // answered without waking the room; the time of each connection's last ping is kept for the alarm
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    if (!this.state) return;
+    // connections that went without a word: the server restarted
+    const seats = [0, 1].filter((i) => this.state.seats[i]?.open && !this.socketOf(i));
+    if (seats.length) this.run({ type: 'lost', seats });
+  }
+
+  // Make this room: 'made', 'taken' (the code is in use) or 'bad' input
+  make(input) {
+    if (this.state) return 'taken';
+    const r = create(input, Date.now());
+    if (!r) return 'bad';
+    this.store(r);
+    this.schedule();
+    return 'made';
+  }
+
+  async fetch() {
+    const [client, ws] = Object.values(new WebSocketPair());
+    if (!this.state) {
+      // accepted, then closed: a browser tells the page a close code, but not why a connection was refused
+      ws.accept();
+      ws.close(CLOSE.gone);
+    } else {
+      const idle = this.unjoined();
+      if (idle.length >= UNJOINED) hangUp(idle[0], CLOSE.bad);
+      this.ctx.acceptWebSocket(ws);
+      ws.serializeAttachment({ since: Date.now() });
+      this.schedule();
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage(ws, data) {
+    if (!this.state) return hangUp(ws, CLOSE.gone);
+    // cut off, and this was on its way: a join taken now would put the player on a connection that can't be sent to
+    if (ws.readyState !== 1) return;
+    const who = ws.deserializeAttachment(),
+      m = read(data).value;
+    if (who.seat == null) {
+      if (m?.t !== 'join') return hangUp(ws, CLOSE.bad);
+      const { v, key, name, rules, after } = m;
+      this.run({ type: 'join', v, key, name, rules, after }, ws);
+    } else {
+      // anything but a message has no id, which the rules refuse as malformed
+      const { id, kind, body } = m?.t === 'msg' ? m : {};
+      this.run({ type: 'msg', ...who, id, kind, body }, ws);
+    }
+  }
+
+  webSocketClose(ws) {
+    hangUp(ws, 1000);
+    const who = ws.deserializeAttachment();
+    if (this.state && who?.seat != null) this.run({ type: 'closed', ...who });
+  }
+
+  webSocketError(ws) {
+    this.webSocketClose(ws);
+  }
+
+  alarm() {
+    this.kv.delete('alarm');
+    if (!this.state) return;
+    const now = Date.now();
+    for (const ws of this.unjoined()) if (now >= ws.deserializeAttachment().since + JOIN_BY) hangUp(ws, CLOSE.bad);
+    const heard = [0, 1].map((i) => {
+      const ws = this.socketOf(i);
+      return (ws && this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime()) ?? null;
+    });
+    this.run({ type: 'tick', heard });
+  }
+
+  // An event put to the rules, and what they answer done. Stored before anything is sent, with no await in between
+  run(event, from) {
+    const before = [0, 1].map((i) => this.socketOf(i)),
+      r = step(this.state, event, Date.now());
+    if (r.remove) return this.remove(r, before, from);
+    this.store(r);
+    for (const { to, code } of r.close) hangUp(to === 'conn' ? from : before[to], code);
+    if (r.joined) from.serializeAttachment({ seat: r.joined.seat, conn: r.joined.conn });
+    for (const { msg } of r.send) say(from, msg);
+    // the joiner gets all it hasn't seen, this event's entries included, in one list
+    if (r.joined) this.catchUp(from, r.joined.after);
+    if (r.append.length)
+      for (const i of [0, 1]) if (i !== r.joined?.seat) say(this.socketOf(i), { t: 'list', entries: r.append });
+    this.schedule();
+  }
+
+  store(r) {
+    this.state = r.state;
+    this.kv.put('state', r.state);
+    for (const e of r.append) this.kv.put(entryKey(e.n), e);
+  }
+
+  catchUp(ws, after) {
+    const entries = Array.from(this.kv.list({ prefix: 'e:', start: entryKey(after + 1) }), ([, e]) => e);
+    if (entries.length) say(ws, { t: 'list', entries });
+  }
+
+  remove(r, before, from) {
+    for (const { to, code } of r.close) hangUp(to === 'conn' ? from : before[to], code);
+    for (const ws of this.ctx.getWebSockets()) hangUp(ws, CLOSE.gone);
+    this.state = null;
+    this.ctx.storage.deleteAlarm();
+    this.ctx.storage.deleteAll();
+  }
+
+  // The seat's own connection, if it is open: not one since replaced, nor one closing, which can't be sent to
+  socketOf(i) {
+    const conn = this.state.seats[i]?.conn;
+    return this.ctx.getWebSockets().find((ws) => {
+      const who = ws.deserializeAttachment();
+      return ws.readyState === 1 && who?.seat === i && who.conn === conn;
+    });
+  }
+
+  unjoined() {
+    return this.ctx
+      .getWebSockets()
+      .filter((ws) => ws.readyState === 1 && ws.deserializeAttachment()?.since != null)
+      .sort((a, b) => a.deserializeAttachment().since - b.deserializeAttachment().since);
+  }
+
+  // The one alarm, for the next thing due. Each time it is set is a stored row, so one set for earlier is left to fire:
+  // it finds nothing to do and is set again. Its time is kept beside the state, as getAlarm() can't be read at once
+  schedule() {
+    const due = Math.min(
+        deadline(this.state),
+        ...this.unjoined().map((ws) => ws.deserializeAttachment().since + JOIN_BY),
+      ),
+      set = this.kv.get('alarm');
+    if (set != null && set <= due) return;
+    this.kv.put('alarm', due);
+    this.ctx.storage.setAlarm(due);
+  }
+}
+
+// one player's connection failing must not cost the other the message
+function say(ws, msg) {
+  try {
+    ws?.send(JSON.stringify(msg));
+  } catch (e) {}
+}
+function hangUp(ws, code) {
+  try {
+    ws?.close(code);
+  } catch (e) {}
+}
+
+// a request's body as text, or null when it is longer than any message may be (without reading the rest)
+async function bodyOf(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX) return null;
+    chunks.push(chunk);
+  }
+  return new Blob(chunks).text();
+}
+
+async function makeRoom(request, rooms) {
+  const text = await bodyOf(request);
+  if (text == null) return new Response(null, { status: 413 });
+  const { value } = read(text);
+  if (!value) return new Response(null, { status: 400 });
+  for (let i = 0; i < 3; i++) {
+    const code = newCode(crypto.getRandomValues(new Uint8Array(10))),
+      made = await rooms.getByName(code).make(value);
+    if (made === 'made') return Response.json({ code }, { status: 201 });
+    if (made === 'bad') return new Response(null, { status: 400 });
+  }
+  return new Response(null, { status: 503 });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url),
+      { method, headers } = request,
+      rooms = ctx.exports.Room;
+    if (method === 'GET' && pathname === '/version') return new Response(env.VERSION);
+    const [, code] = pathname.match(/^\/rooms\/([^/]+)\/ws$/) || [];
+    const make = pathname === '/rooms' && (method === 'POST' || method === 'OPTIONS');
+    if (!make && !(method === 'GET' && CODE_RE.test(code))) return new Response(null, { status: 404 });
+    const origin = headers.get('origin');
+    if (!allowed(origin, env.ORIGINS)) return new Response(null, { status: 403 });
+    if (!make) {
+      if (headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
+      return rooms.getByName(code).fetch(request);
+    }
+    const answer = method === 'POST' ? await makeRoom(request, rooms) : new Response(null, { status: 204 });
+    // what lets the page's own origin read the answer, errors too
+    answer.headers.set('Access-Control-Allow-Origin', origin);
+    answer.headers.set('Vary', 'Origin');
+    if (method === 'OPTIONS') {
+      answer.headers.set('Access-Control-Allow-Methods', 'POST');
+      answer.headers.set('Access-Control-Allow-Headers', 'content-type');
+    }
+    return answer;
+  },
+};
