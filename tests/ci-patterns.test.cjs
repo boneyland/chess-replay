@@ -118,3 +118,18 @@ test('test.yml ignores no pushed script', () => {
     assert.ok(ignored(list, 'docs/spec.md') && ignored(list, 'media/demo.mp4') && !ignored(list, 'LAYOUT.md'));
   }
 });
+
+// the room server (server/) goes out only once its tests pass, and its token is read by the one step that needs it, not
+// by npm's install or another job
+test('test.yml deploys the room server after its tests, with the token in the deploy step only', () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  const jobs = yml.slice(yml.indexOf('\njobs:\n')).split(/\n(?=  [\w-]+:\n)/);
+  const deploy = jobs.find((j) => j.startsWith('  rooms-deploy:'));
+  assert.ok(deploy, 'the job is there');
+  assert.match(deploy, /^    needs: \[test, lint, rooms\]$/m);
+  assert.ok(jobs.some((j) => j.startsWith('  rooms:') && /test\/\*\.test\.js/.test(j)));
+  const steps = deploy.split(/\n(?=      - )/).filter((s) => s.includes('secrets.'));
+  assert.equal(steps.length, 1);
+  assert.match(steps[0], /server\/deploy\.sh/);
+  assert.equal(yml.split('secrets.').length, steps[0].split('secrets.').length, 'no secret anywhere else');
+});

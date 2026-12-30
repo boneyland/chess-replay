@@ -18,6 +18,7 @@ The one spec for the app: what it does now, what is planned, and the decisions b
   - [Share and export](spec/export.md): the dialog, video and WebP export
   - [Responsive layout](spec/layout.md)
   - [Background music](spec/music.md): bundled tracks, the viewer's own files, the playlist
+  - [Online play](spec/online-play.md): the room server only; the page doesn't use it yet
 - [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; online play; app walk-through
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
