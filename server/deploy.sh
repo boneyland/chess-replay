@@ -24,7 +24,7 @@ fi
 
 # a commit's version of the server: what is deployed, without its tests and this script (a deploy cuts every live
 # connection, so it isn't done for those)
-version() { git ls-tree --full-tree "$1:server" | grep -vP '\t(test|deploy\.sh)$' | git hash-object --stdin; }
+version() { git ls-tree --full-tree "$1:server" | grep -vE $'\t(test|deploy\\.sh)$' | git hash-object --stdin; }
 SERVER_VERSION=$(version HEAD)
 export SERVER_VERSION CF_SEND_TELEMETRY=false
 # on a pull request HEAD is it merged into main, and HEAD^1 is main; on main HEAD^1 is the commit before (of several pushed
