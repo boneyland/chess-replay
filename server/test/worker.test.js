@@ -5,10 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { start, URL_ } from './local.js';
+import { K, kinds, L, newRoom, ORIGIN, Player, post, twoIn } from './player.js';
 
-const ORIGIN = 'http://127.0.0.1:8765';
-const K = 'a'.repeat(22),
-  L = 'b'.repeat(22);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rooms-'));
 let server;
 before(async () => {
@@ -18,72 +16,6 @@ after(async () => {
   await server?.stop();
   fs.rmSync(dir, { recursive: true, force: true });
 });
-
-const post = (body, headers = {}) =>
-  fetch(URL_ + '/rooms', {
-    method: 'POST',
-    headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  });
-async function newRoom() {
-  const r = await post({ v: 1, key: K, name: 'Ann', rules: 'r1', setup: { tc: '10+0' } });
-  assert.equal(r.status, 201);
-  return (await r.json()).code;
-}
-
-// a player's connection: what it was sent, every entry of the list, and how it closed
-class Player {
-  constructor(code, origin = ORIGIN) {
-    this.got = [];
-    this.list = [];
-    this.raw = [];
-    this.code = null;
-    this.ws = new WebSocket(`${URL_.replace('http', 'ws')}/rooms/${code}/ws`, { headers: { origin } });
-    this.opened = new Promise((done, fail) => {
-      this.ws.onopen = done;
-      this.ws.onerror = () => fail(new Error('no connection'));
-    });
-    this.opened.catch(() => {});
-    this.ws.onmessage = (e) => {
-      this.raw.push(e.data);
-      if (e.data === 'pong') return;
-      const m = JSON.parse(e.data);
-      this.got.push(m);
-      if (m.t === 'list') this.list.push(...m.entries);
-    };
-    this.ws.onclose = (e) => (this.code = e.code);
-  }
-  send(m) {
-    this.ws.send(typeof m === 'string' || m instanceof Uint8Array ? m : JSON.stringify(m));
-  }
-  msg(id, kind, body = {}) {
-    this.send({ t: 'msg', id, kind, body });
-  }
-  async until(what, ms = 5000) {
-    for (const end = Date.now() + ms; ; ) {
-      const x = what(this);
-      if (x) return x;
-      if (Date.now() > end) assert.fail(`waited ${ms} ms for ${what}; got ${this.raw.join('\n')}; closed ${this.code}`);
-      await new Promise((done) => setTimeout(done, 20));
-    }
-  }
-  static async join(code, key, from = 0) {
-    const p = new Player(code);
-    await p.opened;
-    p.send({ t: 'join', v: 1, key, name: key === K ? 'Ann' : 'Bob', rules: 'r1', after: from });
-    await p.until((x) => x.got.some((m) => m.t === 'joined'));
-    return p;
-  }
-}
-async function twoIn() {
-  const code = await newRoom(),
-    a = await Player.join(code, K),
-    b = await Player.join(code, L);
-  await a.until((x) => x.list.length === 2);
-  await b.until((x) => x.list.length === 2);
-  return { code, a, b };
-}
-const kinds = (list) => list.map((e) => e.kind);
 
 test('two players join, and both get each entry in the same order, once', async () => {
   const { a, b } = await twoIn();
@@ -246,8 +178,16 @@ test('a restart keeps the room', async () => {
   const { code, a, b } = await twoIn();
   a.msg(1, 'move', { i: 1 });
   await b.until((x) => x.list.length === 3);
+  const cancelled = await newRoom(),
+    c = await Player.join(cancelled, K);
+  c.msg(1, 'cancel');
+  await c.until((x) => x.code === 4004);
   await server.stop();
   server = await start(dir);
+  // a deleted room is gone from storage too
+  const late = new Player(cancelled);
+  await late.opened;
+  await late.until((x) => x.code === 4004);
   const a2 = await Player.join(code, K),
     b2 = await Player.join(code, L);
   await a2.until((x) => x.list.length >= 3);

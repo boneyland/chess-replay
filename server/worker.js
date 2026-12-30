@@ -8,6 +8,8 @@ import { allowed, CODE_RE, MAX, newCode, read } from './http-core.js';
 
 // connections a room holds that have not joined yet
 const UNJOINED = 4;
+// the close code for a message that couldn't be stored (the standard's "internal error")
+const FAILED = 1011;
 const entryKey = (n) => 'e:' + String(n).padStart(6, '0');
 
 export class Room extends DurableObject {
@@ -93,7 +95,14 @@ export class Room extends DurableObject {
     const before = [0, 1].map((i) => this.socketOf(i)),
       r = step(this.state, event, Date.now());
     if (r.remove) return this.remove(r, before, from);
-    this.store(r);
+    try {
+      this.store(r);
+    } catch (e) {
+      // not counted, so the page has to send it again: cut off, it joins again and sees that it is missing. Without a
+      // sender (an alarm) Cloudflare tries again
+      if (!from) throw e;
+      return hangUp(from, FAILED);
+    }
     for (const { to, code } of r.close) hangUp(to === 'conn' ? from : before[to], code);
     if (r.joined) from.serializeAttachment({ seat: r.joined.seat, conn: r.joined.conn });
     for (const { msg } of r.send) say(from, msg);
@@ -104,10 +113,13 @@ export class Room extends DurableObject {
     this.schedule();
   }
 
+  // All of it or nothing: a state ahead of the list would lose a message without a word
   store(r) {
+    this.ctx.storage.transactionSync(() => {
+      this.kv.put('state', r.state);
+      for (const e of r.append) this.kv.put(entryKey(e.n), e);
+    });
     this.state = r.state;
-    this.kv.put('state', r.state);
-    for (const e of r.append) this.kv.put(entryKey(e.n), e);
   }
 
   catchUp(ws, after) {
@@ -147,7 +159,8 @@ export class Room extends DurableObject {
         ...this.unjoined().map((ws) => ws.deserializeAttachment().since + JOIN_BY),
       ),
       set = this.kv.get('alarm');
-    if (set != null && set <= due) return;
+    // a kept time already past is no alarm: Cloudflare gives one up after it has failed a few times
+    if (set != null && set <= due && set > Date.now()) return;
     this.kv.put('alarm', due);
     this.ctx.storage.setAlarm(due);
   }
@@ -206,7 +219,10 @@ export default {
       if (headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
       return rooms.getByName(code).fetch(request);
     }
-    const answer = method === 'POST' ? await makeRoom(request, rooms) : new Response(null, { status: 204 });
+    const answer =
+      method === 'POST'
+        ? await makeRoom(request, rooms).catch(() => new Response(null, { status: 503 }))
+        : new Response(null, { status: 204 });
     // what lets the page's own origin read the answer, errors too
     answer.headers.set('Access-Control-Allow-Origin', origin);
     answer.headers.set('Vary', 'Origin');

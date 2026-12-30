@@ -22,7 +22,7 @@ Each page makes its own seat key (22 to 64 of `A-Z a-z 0-9 _ -`) and stores it b
   - `{ t: 'refused', id, why }`: `waiting` (no second player yet), `not-over` (a rematch while a game is on), `full` (the message cap).
 - **An entry** is `{ n, at, seat, id, kind, body }`: `n` from 1 without gaps, `at` in ms and never decreasing. The server writes `create` (`{ setup, name, rules }`), `join` (`{ name, rules }`), `away` (`{ since }`) and `back`, with `id` null. The pages send `move`, `offer`, `answer`, `claim`, `resign`, `flag`, `proof`, `cancel`, `over` and `next`.
 - The server acts on four kinds: `over` (a game ended) and `move` time the room's deletion, `next` starts another game in the room, and `cancel` before the second player joins deletes the room.
-- **Close codes**: 4001 another tab took the seat, 4002 the room is full, 4003 silent, 4004 no such room (never made, expired or deleted), 4005 an unsupported version, 4008 too many messages, 4009 a malformed message, or no join in time.
+- **Close codes**: 4001 another tab took the seat, 4002 the room is full, 4003 silent, 4004 no such room (never made, expired or deleted), 4005 an unsupported version, 4008 too many messages, 4009 a malformed message, or no join in time, 1011 the message couldn't be stored (join again: `lastId` says what was taken, and the rest is sent again).
 - `VERSIONS` lists the message versions taken: the current one and the one before it, for pages still open or kept offline.
 
 What the page has to keep to:
@@ -52,6 +52,8 @@ Pages are told apart by `Origin`: the live server takes `https://chess-replay.on
 
 Cloudflare Workers, free plan, on the user's account: `chess-replay-rooms` for the site and `chess-replay-rooms-test`, shared by the PR previews (`server/cloudflare.config.ts`, modes `production` and `preview`). A room sleeps between messages with its connections open, so the code uses no `setTimeout` or `setInterval`, which would keep it awake; one alarm wakes it for whatever is due next.
 
-CI's `rooms` job runs the tests in `server/test/`, the whole server included, run locally by `cf dev`. Then `rooms-deploy` runs `server/deploy.sh`: the live server from `main`, the test server from a PR that changes `server/`. It deploys only when `GET /version` (the git tree of `server/`) differs from its own, and the live one only from what `main` holds now, so an old run started again can't put an old server back. Render waits for the job, so the server is up before the page. Without a token (a fork's PR, or no account yet) it says so and passes; on `main`, once `ROOMS_SUBDOMAIN` is set, a missing token fails it.
+Cloudflare's request logs are off, as an address holds its room's code.
+
+CI's `rooms` job runs the tests in `server/test/`, the whole server included, run locally by `cf dev` (once as it is, once with shorter waits and injected faults). Then `rooms-deploy` runs `server/deploy.sh`: the live server from `main`, the test server from a PR that changes `server/`. It deploys only when `GET /version` (a hash of `server/` without its tests and the script) isn't its own, as a deploy cuts every live connection, and the live one only from what `main` holds now, so an old run started again can't put an old server back. A server that is down or past its daily limit doesn't hold a push that leaves it alone. Render waits for the job, so the server is up before the page. Without a token (a fork's PR, or no account yet) it says so and passes; on `main`, once `ROOMS_SUBDOMAIN` is set, a missing token fails it.
 
 It needs the secrets `CLOUDFLARE_API_TOKEN` (limited to editing Workers) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `ROOMS_SUBDOMAIN`, the account's `workers.dev` subdomain. **Not set up yet**, so nothing is deployed.

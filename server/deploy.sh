@@ -1,7 +1,6 @@
 #!/bin/bash
 # Deploys the room server from CI (.github/workflows/test.yml, the rooms-deploy job): `deploy.sh live` for the site's,
-# `deploy.sh test` for the one the PR previews share. Does nothing when that version (server/'s git tree) is already
-# there. Compared with what is deployed, not with the last push, so a change whose own run failed goes out with the next.
+# `deploy.sh test` for the one the PR previews share. Does nothing when that version is already there. Compared with what is deployed, not with the last push, so a change whose own run failed goes out with the next.
 # Reads CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and ROOMS_SUBDOMAIN (the account's workers.dev subdomain).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,31 +22,50 @@ if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
 fi
 [ -n "${ROOMS_SUBDOMAIN:-}" ] || { echo "::error::ROOMS_SUBDOMAIN is not set"; exit 1; }
 
-SERVER_VERSION=$(git rev-parse HEAD:server)
+# a commit's version of the server: what is deployed, without its tests and this script (a deploy cuts every live
+# connection, so it isn't done for those)
+version() { git ls-tree --full-tree "$1:server" | grep -vP '\t(test|deploy\.sh)$' | git hash-object --stdin; }
+SERVER_VERSION=$(version HEAD)
 export SERVER_VERSION CF_SEND_TELEMETRY=false
+# on a pull request HEAD is it merged into main, and HEAD^1 is main
+before=$(version HEAD^1)
+
 if [ "$1" = live ]; then
   # an old run, or an old one's jobs run again, must not put an old server back
   git fetch --quiet --depth=1 origin main
-  if [ "$(git rev-parse FETCH_HEAD:server)" != "$SERVER_VERSION" ]; then
-    echo "::notice::main has a newer room server: this one is not deployed"
+  newest=$(version FETCH_HEAD)
+  if [ "$newest" != "$SERVER_VERSION" ]; then
+    echo "::notice::main has another room server by now: this one is not deployed"
     exit 0
   fi
-elif git diff --quiet HEAD^1 HEAD -- .; then
-  # HEAD is the PR merged into main, HEAD^1 is main
+elif [ "$before" = "$SERVER_VERSION" ]; then
   echo "This pull request doesn't change the room server"
   exit 0
 fi
 
-deployed() { curl -fsS --max-time 10 "https://$name.$ROOMS_SUBDOMAIN.workers.dev/version" 2>/dev/null || true; }
-if [ "$(deployed)" = "$SERVER_VERSION" ]; then
+# the server's answer to /version: its version, and the HTTP status (000 for none)
+ask() {
+  local answer
+  answer=$(curl -sS --max-time 10 --retry 3 -w '\n%{http_code}' "https://$name.$ROOMS_SUBDOMAIN.workers.dev/version") || true
+  status=${answer##*$'\n'} there=${answer%$'\n'*}
+}
+ask
+if [ "$status" = 200 ] && [ "$there" = "$SERVER_VERSION" ]; then
   echo "$name is already at $SERVER_VERSION"
+  exit 0
+fi
+# 404: never deployed. Anything else is a server that is down or past its daily limit, which must not hold a push of the
+# page that has nothing to do with it
+if [ "$status" != 200 ] && [ "$status" != 404 ] && [ "$before" = "$SERVER_VERSION" ]; then
+  echo "::warning::$name doesn't answer (HTTP $status), and this push doesn't change it: left as it is"
   exit 0
 fi
 
 env -u CLOUDFLARE_API_TOKEN npx cf build --mode "$mode"
 npx cf deploy --prebuilt --mode "$mode"
 for _ in $(seq 20); do
-  if [ "$(deployed)" = "$SERVER_VERSION" ]; then
+  ask
+  if [ "$status" = 200 ] && [ "$there" = "$SERVER_VERSION" ]; then
     echo "$name is at $SERVER_VERSION"
     exit 0
   fi

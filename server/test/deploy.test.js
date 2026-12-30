@@ -1,31 +1,70 @@
-// When deploy.sh deploys and when it leaves the server as it is, with git, curl and cf played by scripts
+// When deploy.sh deploys and when it leaves the server as it is: in a real git repository, with curl and cf played by
+// scripts
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'deploy.sh');
 
-// head, main: server/'s version here and on main; live: what the server answers, and after: once deployed
-function run(target, { head = 'v2', main = 'v2', live = 'v1', after = 'v2', changed = true, env = {} } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-'));
-  const bin = (name, body) => fs.writeFileSync(path.join(dir, name), '#!/bin/bash\n' + body, { mode: 0o755 });
+// changed: the file the last commit changes. moved: main has a newer server. live: what /version answers before a
+// deploy ('same' this version, or a text, and its HTTP status); after: what it answers once deployed
+function run(
+  target,
+  { changed = 'server/worker.js', moved = false, live = ['old', 200], after = 'same', env = {} } = {},
+) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-')),
+    repo = path.join(dir, 'repo');
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  const write = (f, text) => {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), text);
+  };
+  const commit = (f) => {
+    write(f, String(Math.random()));
+    git('add', '.');
+    git('commit', '-qm', f);
+  };
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  fs.mkdirSync(path.join(repo, 'server'));
+  fs.copyFileSync(SCRIPT, path.join(repo, 'server/deploy.sh'));
+  for (const f of ['server/worker.js', 'server/test/a.test.js', 'app/page.js']) commit(f);
+  if (changed) commit(changed);
+  git('remote', 'add', 'origin', repo);
+  git('checkout', '-q', '--detach');
+  if (moved) {
+    git('checkout', '-q', 'main');
+    commit('server/worker.js');
+    git('checkout', '-q', '--detach', 'HEAD^');
+  }
+  const bin = (name, body) =>
+    fs.writeFileSync(path.join(dir, name), `#!/bin/bash\ncd ${dir}\n${body}\n`, { mode: 0o755 });
+  // the answer, then its status on a line of its own, as curl -w writes it
+  const answer = ([text, status]) => `printf '%s\\n%s' "${text}" ${status}`;
   bin(
-    'git',
-    `case "$*" in *diff*) exit ${changed ? 1 : 0};; *FETCH_HEAD:server) echo ${main};; *HEAD:server) echo ${head};; esac`,
+    'curl',
+    `echo "$*" >> curl.log
+     if [ -f deployed ]; then ${answer([after === 'same' ? '$SERVER_VERSION' : after, 200])}
+     else ${answer([live[0] === 'same' ? '$SERVER_VERSION' : live[0], live[1]])}; fi`,
   );
-  bin('curl', `echo "$*" >> ${dir}/curl.log; if [ -f ${dir}/deployed ]; then echo ${after}; else echo ${live}; fi`);
   bin(
     'npx',
-    `echo "$* version=$SERVER_VERSION token=\${CLOUDFLARE_API_TOKEN:-none}" >> ${dir}/npx.log; case "$*" in *deploy*) touch ${dir}/deployed;; esac`,
+    `echo "$* version=\${#SERVER_VERSION} token=\${CLOUDFLARE_API_TOKEN:-none}" >> npx.log
+     case "$*" in *deploy*) touch deployed;; esac`,
   );
   bin('sleep', '');
-  const r = spawnSync('bash', [SCRIPT, target], {
+  const r = spawnSync('bash', [path.join(repo, 'server/deploy.sh'), target], {
     encoding: 'utf8',
     env: {
-      PATH: dir + ':/usr/bin:/bin',
+      PATH: dir + ':' + process.env.PATH,
       CLOUDFLARE_API_TOKEN: 'secret',
       CLOUDFLARE_ACCOUNT_ID: 'acc',
       ROOMS_SUBDOMAIN: 'me',
@@ -37,6 +76,7 @@ function run(target, { head = 'v2', main = 'v2', live = 'v1', after = 'v2', chan
   fs.rmSync(dir, { recursive: true });
   return out;
 }
+const deployed = (r) => r.npx.includes('cf deploy');
 
 test('a new version is built without the token, deployed, and seen to answer', () => {
   for (const [target, mode, host] of [
@@ -46,19 +86,27 @@ test('a new version is built without the token, deployed, and seen to answer', (
     const r = run(target);
     assert.equal(r.status, 0, r.text);
     assert.deepEqual(r.npx.trim().split('\n'), [
-      `cf build --mode ${mode} version=v2 token=none`,
-      `cf deploy --prebuilt --mode ${mode} version=v2 token=secret`,
+      `cf build --mode ${mode} version=40 token=none`,
+      `cf deploy --prebuilt --mode ${mode} version=40 token=secret`,
     ]);
     assert.ok(r.curl.includes(`https://${host}/version`));
     assert.ok(!r.text.includes('secret'));
   }
 });
 
+test('a push that leaves the server alone still sends out one that is not there yet', () => {
+  assert.ok(deployed(run('live', { changed: 'app/page.js' })), 'an old version answers');
+  assert.ok(deployed(run('live', { changed: 'app/page.js', live: ['', 404] })), 'nothing was ever deployed');
+});
+
 test('nothing is deployed when there is nothing to deploy', () => {
   const cases = {
-    'this version is already there': run('live', { live: 'v2' }),
-    'an old run, main has moved on': run('live', { main: 'v3' }),
-    'a PR that leaves the server alone': run('test', { changed: false }),
+    'this version is already there': run('live', { live: ['same', 200] }),
+    'an old run, main has moved on': run('live', { moved: true }),
+    'a PR that leaves the server alone': run('test', { changed: 'app/page.js' }),
+    'a PR that changes only its tests': run('test', { changed: 'server/test/a.test.js' }),
+    'the server is down, and the push is not about it': run('live', { changed: 'app/page.js', live: ['', '000'] }),
+    'past its daily limit, likewise': run('live', { changed: 'app/page.js', live: ['', 429] }),
     'no token (a fork)': run('test', { env: { CLOUDFLARE_API_TOKEN: '' } }),
     'no account yet': run('live', { env: { CLOUDFLARE_API_TOKEN: '', ROOMS_SUBDOMAIN: '' } }),
   };
@@ -69,6 +117,6 @@ test('what goes wrong fails the job', () => {
   const lost = run('live', { env: { CLOUDFLARE_API_TOKEN: '' } });
   assert.deepEqual([lost.status, lost.npx], [1, ''], 'the token is gone, the account is not');
   assert.equal(run('test', { env: { ROOMS_SUBDOMAIN: '' } }).status, 1);
-  assert.equal(run('live', { after: 'v1' }).status, 1, 'the new version never answers');
+  assert.equal(run('live', { after: 'old' }).status, 1, 'the new version never answers');
   assert.equal(run('nonsense').status, 1);
 });

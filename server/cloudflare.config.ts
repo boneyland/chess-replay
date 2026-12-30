@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: '2026-12-01',
       entrypoint,
       env: { ORIGINS: bindings.text(rule), VERSION: bindings.text(process.env.SERVER_VERSION || 'dev') },
+      // no logs: a request's address holds its room's code
+      observability: { enabled: false },
       exports: { Room: exports.durableObject({ storage: 'sqlite' }) },
     },
   };
