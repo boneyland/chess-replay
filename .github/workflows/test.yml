@@ -53,6 +53,53 @@ jobs:
       - run: npm install --no-save --no-package-lock --no-audit --no-fund prettier@3.6.2 eslint@9.39.1 @eslint/js@9.39.1 eslint-plugin-react-hooks@7.0.1 globals@16.5.0 espree@10.4.0
       - run: npx prettier --check '**/*.{js,jsx,cjs,mjs}'
       - run: npx eslint .
+  # The room server for online play (server/): its rules, and the whole of it run locally (cf dev needs no Cloudflare
+  # account). Its packages are locked in server/package-lock.json, and their install scripts don't run
+  rooms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      CF_SEND_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test --test-concurrency=1 test/*.test.js
+  # Deploys the room server if this version isn't there yet (server/deploy.sh): the site's from main, and the one the PR
+  # previews share from a pull request that changes server/. Render waits for every check, so on main the server is up
+  # before the page. It doesn't wait for the browser jobs: they don't test it, and were it the last to start, Render could
+  # find every check passed before this one existed
+  rooms-deploy:
+    needs: [test, lint, rooms]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'rooms-live' || 'rooms-test' }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # a pull request's merge commit and main's, which deploy.sh compares
+          fetch-depth: 2
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: server
+      - run: server/deploy.sh ${{ github.event_name == 'push' && 'live' || 'test' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ROOMS_SUBDOMAIN: ${{ vars.ROOMS_SUBDOMAIN }}
   # The smoke tests (tests/live/site.test.cjs) against this commit's build, served the way render.yaml has Render
   # serve it: in the runner's own Google Chrome and Firefox (Firefox over WebDriver BiDi; no browser download), and in
   # Playwright's WebKit, the engine of iPhone Safari (its phone tests get the iPhone 13 profile). One job per browser and
