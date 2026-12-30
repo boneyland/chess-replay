@@ -74,13 +74,16 @@ fi
 
 env -u CLOUDFLARE_API_TOKEN npx cf build --mode "$mode"
 npx cf deploy --prebuilt --mode "$mode"
-# one try each, or a server that never answers would outlast the job's 10 minutes, and the error below never be seen
-for _ in $(seq 20); do
+# by the clock, not a number of tries: a new address can refuse at once until its certificate is there (half a minute, the
+# first time), while a server that hangs takes 10 s a try, and must not outlast the job's 10 minutes unexplained
+end=$(($(date +%s) + 240))
+while :; do
   ask_once
   if [ "$status" = 200 ] && [ "$there" = "$SERVER_VERSION" ]; then
     echo "$name is at $SERVER_VERSION"
     exit 0
   fi
+  [ "$(date +%s)" -lt "$end" ] || break
   sleep 3
 done
 echo "::error::$name was deployed but doesn't answer with version $SERVER_VERSION"

@@ -10,7 +10,8 @@ import path from 'node:path';
 const SCRIPT = path.join(import.meta.dirname, '..', 'deploy.sh');
 
 // changed: the file the last commit changes; first: the last commit is the one that adds the server. moved: main has a newer server. live: what /version answers before a
-// deploy ('same' this version, or a text, and its HTTP status), flaky: only after one failed try; after: what it answers once deployed
+// deploy ('same' this version, or a text, and its HTTP status), flaky: only after one failed try; after: what it answers once deployed,
+// and ready: from how many seconds later (nothing until then). took: the seconds each try takes, on a clock of its own
 function run(
   target,
   {
@@ -20,6 +21,8 @@ function run(
     live = ['old', 200],
     flaky = false,
     after = ['same', 200],
+    ready = 0,
+    took = 0,
     env = {},
   } = {},
 ) {
@@ -61,6 +64,8 @@ function run(
   bin(
     'curl',
     `echo "$*" >> curl.log
+     now=$(($(cat clock) + ${took})); echo $now > clock
+     if [ -f deployed ] && [ $((now - $(cat deployed))) -lt ${ready} ]; then ${answer(['', '000'])}; exit; fi
      if ${flaky} && [ ! -f tried ]; then touch tried; ${answer(['error page', 503])}; exit; fi
      if [ -f deployed ]; then ${answer([after[0] === 'same' ? '$SERVER_VERSION' : after[0], after[1]])}
      else ${answer([live[0] === 'same' ? '$SERVER_VERSION' : live[0], live[1]])}; fi`,
@@ -68,9 +73,11 @@ function run(
   bin(
     'npx',
     `echo "$* version=\${#SERVER_VERSION} token=\${CLOUDFLARE_API_TOKEN:-none}" >> npx.log
-     case "$*" in *deploy*) touch deployed;; esac`,
+     case "$*" in *deploy*) cat clock > deployed;; esac`,
   );
-  bin('sleep', '');
+  fs.writeFileSync(path.join(dir, 'clock'), '1000');
+  bin('sleep', 'echo $(($(cat clock) + $1)) > clock');
+  bin('date', 'cat clock');
   const r = spawnSync('bash', [path.join(repo, 'server/deploy.sh'), target], {
     encoding: 'utf8',
     env: {
@@ -82,7 +89,13 @@ function run(
     },
   });
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
-  const out = { status: r.status, text: r.stdout + r.stderr, npx: read('npx.log'), curl: read('curl.log') };
+  const out = {
+    status: r.status,
+    text: r.stdout + r.stderr,
+    npx: read('npx.log'),
+    curl: read('curl.log'),
+    seconds: read('clock') - 1000,
+  };
   fs.rmSync(dir, { recursive: true });
   return out;
 }
@@ -144,9 +157,13 @@ test('what goes wrong fails the job', () => {
 });
 
 test("a deployed server that never answers is given up on well within the job's 10 minutes", () => {
-  const r = run('live', { after: ['', '000'] });
+  const r = run('live', { after: ['', '000'], took: 10 });
   assert.equal(r.status, 1);
   assert.match(r.text, /::error::.*doesn't answer/);
-  // each try can take curl's 10 s and a pause of 3
-  assert.ok(r.curl.trim().split('\n').length * 13 < 360, r.curl);
+  assert.ok(r.seconds > 200 && r.seconds < 360, `after ${r.seconds} s`);
+});
+
+test('a new address that refuses at once for a few minutes is waited for', () => {
+  const r = run('live', { first: true, live: ['', '000'], ready: 200 });
+  assert.equal(r.status, 0, r.text);
 });
