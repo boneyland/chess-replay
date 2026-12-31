@@ -382,6 +382,7 @@ test('a list with a gap is asked for again', () => {
   p.entry(1, null, 'away', {});
   p.push(p.entry(1, null, 'back', {}));
   p.clock.go(500);
+  assert.equal(p.socks.length, 2);
   p.sock.open();
   p.joined();
   assert.equal(p.room.get().state.n, 4);
@@ -426,6 +427,8 @@ test('the server’s clock is at least as late as its last entry', () => {
   const p = page().start();
   p.push(p.entry(1, null, 'away', {}, p.serverNow() + 700));
   assert.equal(p.room.get().serverNow(), p.clock.t + 700);
+  p.push(p.entry(1, null, 'back', {}, p.serverNow() + 100));
+  assert.equal(p.room.get().serverNow(), p.clock.t + 700, 'one that was late in coming says nothing');
 });
 test('a report the server has no room for isn’t repeated', () => {
   const p = page().start();
@@ -512,6 +515,9 @@ test('a room is made, or says why not', async () => {
 test('an address with no room in it isn’t asked for', () => {
   for (const [url, code, why] of [
     [URL_, '../../x', 'gone'],
+    // no code has an i, l, o, 0 or 1: mistyped
+    [URL_, 'abcdefghi2', 'gone'],
+    [URL_, 'abcdefghj0', 'gone'],
     ['', CODE, 'unavailable'],
   ]) {
     const p = page({ url });
@@ -541,4 +547,122 @@ test('nonsense from the server changes nothing', () => {
     p.sock.say(x);
   assert.equal(p.room.get().state, before);
   assert.equal(p.room.get().status, 'live');
+});
+
+test('a flag on its way is waited for, not looked at again and again', () => {
+  const flagged = (refuse) => {
+    const p = page({ tc: '5+3' }).start();
+    p.move('e2e4');
+    p.count();
+    for (let i = 0; i < 300; i++) {
+      p.clock.go(1000);
+      p.sock.say('pong');
+    }
+    const flags = () => p.msgs().filter((m) => m.kind === 'flag');
+    assert.equal(flags().length, 1);
+    if (refuse) p.sock.say({ t: 'refused', id: flags()[0].id, why: 'full' });
+    const from = p.shown;
+    p.clock.go(9000);
+    assert.equal(flags().length, 1);
+    assert.ok(p.shown - from < 3, `${p.shown - from} changes shown`);
+  };
+  flagged(false);
+  flagged(true);
+});
+test('a page clock put forward during a game sends one early flag, not one a second', () => {
+  const p = page({ tc: '5+3', ahead: 0 }).start();
+  p.move('e2e4');
+  p.count();
+  // this computer's clock jumps ten minutes: the server's is behind it now
+  const jump = 10 * 60e3,
+    { serverNow } = p;
+  p.clock.t += jump;
+  p.serverNow = () => serverNow() - jump;
+  p.push(p.entry(1, null, 'away', {}));
+  const flags = () => p.msgs().filter((m) => m.kind === 'flag');
+  assert.equal(flags().length, 1);
+  p.count();
+  assert.equal(p.room.get().serverNow(), p.serverNow());
+  for (let i = 0; i < 250; i++) {
+    p.clock.go(1000);
+    p.sock.say('pong');
+  }
+  assert.equal(flags().length, 1);
+});
+test('a prover that couldn’t say is asked again later, one that said no isn’t', async () => {
+  const says = { w: 'undecided', b: 'winnable' },
+    asked = [];
+  const p = page({ prove: async (pos, side) => (asked.push(side), says[side]) }).start();
+  const wait30 = async () => {
+    for (let i = 0; i < 30; i++) {
+      p.clock.go(1000);
+      p.sock.say('pong');
+      await settled();
+    }
+  };
+  await settled();
+  assert.deepEqual(asked, ['w', 'b']);
+  await wait30();
+  assert.deepEqual(asked, ['w', 'b', 'w']);
+  says.w = 'unwinnable';
+  await wait30();
+  assert.deepEqual(asked, ['w', 'b', 'w', 'w']);
+  assert.deepEqual(
+    p.msgs().map((m) => [m.kind, m.body.side]),
+    [['proof', 'w']],
+  );
+  await wait30();
+  assert.equal(asked.length, 4);
+});
+test('its own late join doesn’t shut the page out', () => {
+  const p = page().start();
+  p.sock.end(1006);
+  p.clock.go(500);
+  // this join is held up, and given up
+  p.sock.open();
+  p.clock.go(11000);
+  p.sock.open();
+  p.joined();
+  assert.equal(p.room.get().status, 'live');
+  // now it reaches the server, which takes it for another tab
+  p.sock.end(4001);
+  assert.equal(p.room.get().status, 'reconnecting');
+  p.clock.go(10000);
+  p.sock.open();
+  p.joined();
+  // allowed once: this one is another tab
+  p.sock.end(4001);
+  assert.deepEqual([p.room.get().status, p.room.get().why], ['closed', 'replaced']);
+});
+test('only the player’s own message is told as refused', () => {
+  const p = page().start();
+  p.other('resign');
+  p.sock.say({ t: 'refused', id: p.msgs().at(-1).id, why: 'full' });
+  assert.equal(p.room.get().refused, null);
+});
+test('a report on its way isn’t sent twice', () => {
+  const p = page().start();
+  p.other('resign');
+  p.push(p.entry(1, null, 'away', {}));
+  p.push(p.entry(1, null, 'back', {}));
+  assert.deepEqual(
+    p.msgs().map((m) => m.kind),
+    ['over'],
+  );
+});
+test('a room opened after another starts afresh', () => {
+  const p = page({ ahead: 5000 }).start();
+  p.sock.end(1006);
+  p.move('e2e4');
+  p.room.open('mnpqrstuvw', { name: 'Ann' });
+  assert.deepEqual(
+    [p.room.get().unsent, p.room.get().state.n, p.room.get().seat, p.room.get().serverNow() - p.clock.t],
+    [[], 0, null, 0],
+  );
+  const n = p.socks.length;
+  p.clock.go(9000);
+  assert.equal(p.socks.length, n, 'the first room’s wait is over');
+  p.sock.end(1006);
+  p.clock.go(500);
+  assert.equal(p.socks.length, n + 1);
 });

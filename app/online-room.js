@@ -14,10 +14,15 @@
     // the waits before the tries to connect again; the last one stays
     GAPS_MS = [500, 1000, 2000, 4000, 8000, 10000],
     // a flag reported too early (the page's clock a little ahead) is reported again after this
-    FLAG_AGAIN_MS = 1000;
+    FLAG_AGAIN_MS = 1000,
+    // a prover that couldn't say (its worker didn't load, or gave up) is asked again after this
+    PROVE_AGAIN_MS = 30e3,
+    // a join given up may still reach the server this long after
+    LATE_JOIN_MS = 30e3;
   // the server's close codes after which the page doesn't come back by itself
   const FINAL = { 4001: 'replaced', 4002: 'full', 4004: 'gone', 4005: 'version', 4009: 'error' };
-  const CODE_RE = /^[a-z0-9]{10}$/;
+  // the server's codes (server/http-core.js): no letter easily taken for another, so a mistyped one shows
+  const CODE_RE = /^[2-9a-hjkmnp-z]{10}$/;
 
   // The secret keys that give this browser its seats back, by room: the newest SEATS of them, kept for as long as the
   // page is open where they can't be stored
@@ -74,13 +79,14 @@
       state = null,
       offset = 0, // the server's clock less this one's
       conn = null, // the connection: { sock, joined, lastId, ready (the list has all this seat's messages) }
-      unsent = [], // messages the list doesn't have yet: { id (null until sent), kind, body }
+      lateJoin = -Infinity, // until when a join given up may still take the seat from this page's own next connection
+      unsent = [], // messages the list doesn't have yet: { id (null until sent), kind, body, own (the player's), at (sent) }
       topId = 0, // the last id used
       refused = null,
       tries = 0,
       flagAt = -Infinity,
       full = new Set(), // kinds of report the server has no more room for
-      verdicts = new Map(); // what the prover said, by position and side: 'asked', 'proven' or 'no'
+      verdicts = new Map(); // what the prover said, by position and side: 'asked', 'proven', 'no' or when to ask again
     const timers = {};
     function wait(what, ms, fn) {
       stop(what);
@@ -99,7 +105,7 @@
     // ---------- the connection ----------
     function connect() {
       stop('retry');
-      const me = { sock: null, joined: false, lastId: 0, ready: false };
+      const me = { sock: null, asked: false, joined: false, lastId: 0, ready: false };
       conn = me;
       try {
         me.sock = makeSocket(`${url.replace(/^http/, 'ws')}/rooms/${code}/ws`);
@@ -112,11 +118,18 @@
         (...a) => {
           if (conn === me) fn(...a);
         };
-      me.sock.onopen = mine(() =>
-        me.sock.send(JSON.stringify({ t: 'join', v: V, key, name, rules: O().RULES, after: state.n })),
-      );
+      me.sock.onopen = mine(() => {
+        me.asked = true;
+        send(JSON.stringify({ t: 'join', v: V, key, name, rules: O().RULES, after: state.n }));
+      });
       me.sock.onmessage = mine((e) => heard(me, e.data));
-      me.sock.onclose = mine((e) => (FINAL[e.code] ? finish(FINAL[e.code]) : lost(me)));
+      me.sock.onclose = mine((e) => {
+        // the seat was taken by this page's own late join, not by another tab (let go once, so two tabs can't fight)
+        const own = e.code === 4001 && now() < lateJoin;
+        if (own) lateJoin = -Infinity;
+        if (FINAL[e.code] && !own) finish(FINAL[e.code]);
+        else lost(me);
+      });
       wait('answer', ANSWER_MS, () => lost(me));
     }
     function hangUp() {
@@ -128,6 +141,7 @@
     }
     function lost(me) {
       if (conn !== me) return;
+      if (me.asked && !me.joined) lateJoin = now() + LATE_JOIN_MS;
       hangUp();
       stopAll();
       if (status === 'live') status = 'reconnecting';
@@ -183,11 +197,16 @@
         // one was missed: joining again brings it
         if (state.n < last.n) return lost(me);
         offset = Math.max(offset, last.at - now());
+        // and no later than an entry of ours was when we sent it: this page's clock may have been put forward since
+        for (const e of entries) {
+          const u = e.seat === seat && e.id != null && unsent.find((x) => x.id === e.id);
+          if (u) offset = Math.min(offset, e.at - u.at);
+        }
       } else if (m.t === 'refused') {
         const x = unsent.find((u) => u.id === m.id);
         if (!x) return;
         unsent = unsent.filter((u) => u !== x);
-        refused = { kind: x.kind, body: x.body, why: m.why };
+        if (x.own) refused = { kind: x.kind, body: x.body, why: m.why };
         if (m.why === 'full') full.add(x.kind);
       } else return;
       changed();
@@ -215,10 +234,11 @@
     function post(u) {
       if (u.id == null || u.id <= topId) u.id = topId + 1;
       topId = u.id;
+      u.at = now();
       send(JSON.stringify({ t: 'msg', id: u.id, kind: u.kind, body: u.body }));
     }
-    function add(kind, body) {
-      const u = { id: null, kind, body };
+    function add(kind, body, own = false) {
+      const u = { id: null, kind, body, own, at: null };
       unsent = [...unsent, u];
       if (conn && conn.ready) post(u);
     }
@@ -234,27 +254,31 @@
         add(kind, body);
       }
       const ms = O().flagIn(state, serverNow());
-      if (ms == null) stop('flag');
+      if (ms == null || waiting('flag') || full.has('flag')) stop('flag');
       else wait('flag', Math.max(ms, flagAt + FLAG_AGAIN_MS - now(), 1), changed);
     }
 
     function lookForProofs() {
+      stop('prove');
       if (full.has('proof')) return;
+      let again = Infinity;
       for (const { g, j, key: at, side, pos } of O().toProve(state, seat)) {
         const k = at + ' ' + side,
           v = verdicts.get(k);
         if (v === 'proven') {
           const sent = (u) => u.kind === 'proof' && u.body.g === g && u.body.j === j && u.body.side === side;
           if (!unsent.some(sent)) add('proof', { g, j, key: at, side });
-        } else if (!v) {
+        } else if (v > now()) again = Math.min(again, v);
+        else if (v !== 'asked' && v !== 'no') {
           verdicts.set(k, 'asked');
           const answer = (x) => {
-            verdicts.set(k, x === 'unwinnable' ? 'proven' : 'no');
-            if (x === 'unwinnable' && conn && conn.ready) changed();
+            verdicts.set(k, x === 'unwinnable' ? 'proven' : x === 'winnable' ? 'no' : now() + PROVE_AGAIN_MS);
+            if (x !== 'winnable' && conn && conn.ready) changed();
           };
           prove(pos, side).then(answer, answer);
         }
       }
+      if (again < Infinity) wait('prove', again - now(), changed);
     }
 
     // ---------- the page's side ----------
@@ -295,7 +319,7 @@
       state = O().empty(room);
       unsent = [];
       topId = tries = offset = 0;
-      flagAt = -Infinity;
+      flagAt = lateJoin = -Infinity;
       full = new Set();
       verdicts = new Map();
       if (!url || !CODE_RE.test(room)) {
@@ -314,7 +338,7 @@
       if (!body || seat == null || status === 'closed') return false;
       if (waiting(kind) || O().stale(state, seat, { kind, body })) return false;
       refused = null;
-      add(kind, body);
+      add(kind, body, true);
       onChange();
       return true;
     }

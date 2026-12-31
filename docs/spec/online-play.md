@@ -69,7 +69,9 @@ What the page has to keep to:
 
 - No answer to a join, a ping or a request for a room in 10 s, and the page gives it up. It tries again after 0.5, 1, 2, 4, 8, then every 10 s, at once when woken (back online, the tab shown); the gaps start over once a ping has been answered.
 - What isn't in the list yet is kept and sent again after a join, unless it can't count any more (`OnlineCore.stale`). A report refused as `full` isn't sent again.
-- The server's time is this page's clock plus what `joined` said the difference was, and never earlier than its last entry.
+- The server's time is this page's clock plus what `joined` said the difference was, never earlier than its last entry, nor later than an entry of ours says it was when we sent it (so a computer's clock changed during a game puts itself right).
+- A 4001 within 30 s of giving up a join that wasn't answered is taken, once, for that join arriving late, not for another tab: the page connects again.
+- A prover that couldn't say (not loaded, or it gave up) is asked again after 30 s while the position still matters.
 
 ## Who is away
 
