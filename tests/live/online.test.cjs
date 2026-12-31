@@ -328,6 +328,38 @@ for (const name of BROWSERS)
       await stays();
     });
 
+    // left open, Start game there would leave the rematch without a question
+    await sub('a rematch that starts closes the dialog open over it', async () => {
+      const { a, b } = await pair();
+      await play(a, b, ['e2e4', 'e7e5']);
+      await btn(panel(b), 'Resign').click();
+      await btn(panel(b), 'Resign').click();
+      await btn(panel(a), 'Rematch').click();
+      await says(panel(b), /Ann wants a rematch/);
+      await menu(a, 'Play vs computer');
+      await a.locator('.part-play-dialog').waitFor();
+      await btn(panel(b), 'Play again').click();
+      await gone(a.locator('.part-play-dialog'));
+      await says(panel(a), /Ben to move/);
+    });
+
+    await sub('a position set up for an invite is on the board after it is cancelled', async () => {
+      const a = (await page()).page;
+      await menu(a, 'Play online');
+      const d = a.locator('.part-play-dialog');
+      await d.getByRole('radio', { name: 'Set-up position', exact: true }).click();
+      await btn(d, 'Set up position…').click();
+      const fen = a.getByRole('textbox', { name: 'FEN' });
+      await fen.press('ControlOrMeta+a');
+      await fen.pressSequentially('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1');
+      await btn(a, 'Create invite link').click();
+      await linkOf(a);
+      await btn(dialog(a), 'Cancel invite').click();
+      await btn(dialog(a), 'Cancel invite').click();
+      await gone(dialog(a));
+      assert.equal(await a.evaluate(() => document.querySelectorAll('.part-board img').length), 3);
+    });
+
     await sub('a second tab takes the game, and Play here takes it back', async () => {
       const { a, b, all } = await pair();
       await play(a, b, ['e2e4', 'e7e5']);

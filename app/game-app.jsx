@@ -578,7 +578,8 @@ function GameApp() {
     const from = here && window.BoardCore.restore({ fen: here.fen, moves: here.moves, chess960: label });
     const start = from || window.BoardCore.fromFen(fen, { chess960: label });
     if (mode === 'online') {
-      if (inGame) commitBoard(start);
+      // (a position from the editor too: kept if the friend never comes)
+      if (inGame || editing) commitBoard(start);
       setEditing(null);
       online.make(window.OnlineCore.setupOf(start, tc, side), cleanName(names.you));
       return;
@@ -644,6 +645,24 @@ function GameApp() {
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
   }, []);
+  const closeDialogs = React.useCallback(() => {
+    setImportOpen(false);
+    setPlayOpen(null);
+    setOpen960(false);
+    setGamesOpen(null);
+    setKeysOpen(false);
+    setShareOpen(null);
+    setAnalyseOpen(false);
+    setResetOpen(false);
+    setVision(null);
+  }, [setVision]);
+  // an online game that starts by itself (a rematch the friend agreed to) isn't left under a dialog opened meanwhile,
+  // whose Start game or Import would leave it without a question
+  const onlineNow =
+    board && board.game && board.game.online && window.PlayCore.inProgress(board) ? board.game.id : null;
+  React.useEffect(() => {
+    if (onlineNow) closeDialogs();
+  }, [onlineNow, closeDialogs]);
   // a link opened: the question about a game left comes first, then a seat this browser has is taken at once, and a new
   // one after the player's name
   const openLink = (code) => {
@@ -651,15 +670,7 @@ function GameApp() {
       guardRef.current(
         () => {
           closeOverlays();
-          setImportOpen(false);
-          setPlayOpen(null);
-          setOpen960(false);
-          setGamesOpen(null);
-          setKeysOpen(false);
-          setShareOpen(null);
-          setAnalyseOpen(false);
-          setResetOpen(false);
-          setVision(null);
+          closeDialogs();
           const b = store.get().board;
           if (b && window.PlayCore.inProgress(b) && !editing) commitBoard(window.BoardCore.fromFen());
           online.open(code, { asks: !online.hasSeat(code) });

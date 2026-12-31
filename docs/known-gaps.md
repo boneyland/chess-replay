@@ -35,7 +35,6 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - With a move not yet sent, a click on the last listed move in Moves shows the position one move earlier.
 - A new invite made within 2 s of cancelling one, with the server not answering, loses the note that the first link may still work.
 - A finished game deleted from My games is listed again if its link is opened while the room still exists (an hour).
-- A position set up for an invite is lost when the invite fails or is cancelled, unless a game was in progress.
 - "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
 - A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.
 - Checked only between browsers on one computer; not yet between two devices over the deployed server.
