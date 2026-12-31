@@ -94,6 +94,8 @@ const units = [
         '\n' +
         read(path.join(app, 'free-board.jsx')) +
         '\n' +
+        read(path.join(app, 'online.jsx')) +
+        '\n' +
         read(path.join(app, 'dialogs.jsx')) +
         '\n' +
         read(path.join(app, 'dock.jsx')) +

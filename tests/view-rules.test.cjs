@@ -331,3 +331,35 @@ test('the Keyboard shortcuts dialog lists the keys the handlers read, group by g
   assert.deepEqual(plain(groups.map((g) => g.title)).sort(), Object.keys(code).sort());
   for (const [title, codes] of Object.entries(code)) assert.deepEqual(plain(listed(title)), handled(...codes), title);
 });
+
+// Online play: nothing on the page may help a player while the game goes on, and its clock is the room's
+test('an online game shows no proof marks while it goes on', () => {
+  for (const f of ['board-core.js', 'play-core.js']) loadUnit(f);
+  const P = window.PlayCore,
+    shows = rule('showsProofs', [line('free-board.jsx', 'const showsProofs =')]);
+  const online = { code: 'abcdefghjk', g: 0, you: 'w', proven: { w: false, b: false } },
+    free = window.BoardCore.fromFen(),
+    game = P.start(free, null, null, { online });
+  assert.equal(shows(free), true);
+  assert.equal(shows(P.start(free, null)), true, 'a game here ends at once when the position is dead');
+  assert.equal(shows(game), false);
+  assert.equal(shows(P.resign(game, 0, 'w')), true);
+  assert.equal(shows(P.endOnline(game, 'gone')), true);
+  // and FreeBoard asks it before it marks a move
+  assert.match(source('free-board.jsx', 'function FreeBoard('), /useFirstDead\(showsProofs\(/);
+});
+test('the editor leaves an online game’s clock alone', () => {
+  const P = window.PlayCore,
+    B = window.BoardCore,
+    left = rule('leftForEditor', [source('edit-board.jsx', 'const leftForEditor =')], { Date: { now: () => 9e15 } });
+  const start = (more) => {
+    const b = P.start(B.fromFen(), '5+3', null, more);
+    return P.move(b, CC.stepFromUci(b.start.pos, 'e2e4'), 1000);
+  };
+  const online = start({ online: { code: 'abcdefghjk', g: 0, you: 'w', proven: { w: false, b: false } } });
+  assert.equal(left(online), online, 'neither charged nor flagged by this page’s clock');
+  assert.equal(left(start({})).game.result.reason, 'time');
+  assert.equal(left(B.fromFen()), null);
+  assert.equal(left(null), null);
+  assert.match(source('edit-board.jsx', 'function useEditorFlow('), /leftForEditor\(b\)/);
+});

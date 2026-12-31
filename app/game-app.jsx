@@ -315,6 +315,14 @@ function GameApp() {
     },
     startGame: (mode, choice) => startGame(mode, choice),
   });
+  // the room of an online game or an invite (useOnlineGame, online.jsx)
+  const online = useOnlineGame({
+    store,
+    board,
+    editing,
+    commitBoard,
+    name: window.PlayCore.cleanName(t.playName),
+  });
   const [fenNote, setFenNote] = React.useState(null); // { what, fen }: a copy that failed, its text to select; { what, err }: a text that couldn't be made
 
   // the Play dialog's mode while it is open: 'human' or 'stockfish'
@@ -1180,6 +1188,7 @@ function GameApp() {
               nav={nav}
               orient={t.flip ? 'b' : 'w'}
               book={book && !board.game ? window.Openings.book() : null}
+              online={online}
             />
           ) : (
             <GameVideo
