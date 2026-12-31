@@ -4,7 +4,7 @@
 // entry's `at`, and every proof is one that both pages have sent. A message that no longer fits (made for another
 // position, an offer that is gone, nonsense) is ignored. Pure: states are never mutated.
 // A state is { code, n: the last entry read, entries, players: [{ name, rules }, null until the friend joins], setup:
-// { tc, side: the creator's, board }, games: [{ board, white: White's seat, rev, both, ended, proofs }], offers: each
+// { tc, side: the creator's, board }, games: [{ board, white: White's seat, at: its start, rev, both, ended, proofs }], offers: each
 // seat's open offer ({ n, what }) or null, away: since when each is away, or null, back: when each last came back, over:
 // the server was told that the game ended, told: and that the pages disagree, broken }. A game's rev is the n of the last
 // entry that changed its board, which a move names, so one made for another position is known; both: both sides have
@@ -30,6 +30,8 @@
 
   // the current game, or null (before the friend joins, or when none could start)
   const game = (s) => last(s.games) || null;
+  // the game a message names, whatever it names it by; undefined for none
+  const gameAt = (s, i) => (Number.isInteger(i) ? s.games[i] : undefined);
   // a seat's side in the current game
   const sideOf = (s, seat) => (game(s) && game(s).white === seat ? 'w' : 'b');
   const goesOn = (s) => !!game(s) && !game(s).ended && !s.broken;
@@ -97,7 +99,7 @@
     return p.game.result ? { ...b, game: { ...b.game, clock: { ...b.game.clock, since: null } } } : p;
   }
   const breakOff = (s, at) => ({
-    ...withGame(s, { board: stopped(game(s).board, at), ended: game(s).ended || 'cancelled' }),
+    ...(game(s).ended ? s : withGame(s, { board: stopped(game(s).board, at), ended: 'cancelled' })),
     offers: [null, null],
     broken: 'mismatch',
   });
@@ -117,15 +119,24 @@
         id: `${s.code}-${g}`,
         online: { code: s.code, g, proven: { w: false, b: false } },
       });
-    const next = { board, white, rev: e.n, both: false, ended: board.game.result ? 'result' : null, proofs: [] };
+    const next = {
+      board,
+      white,
+      at: e.at,
+      rev: e.n,
+      both: false,
+      ended: board.game.result ? 'result' : null,
+      proofs: [],
+    };
     return { ...s, games: [...s.games, next], offers: [null, null] };
   }
 
-  // when the seat left behind may claim (the opponent away for AWAY_CLAIM_MS, counted from its own last return if that
-  // was later, so an outage that cut both off gives nobody a claim at once), or null while the opponent is there
+  // when the seat left behind may claim (the opponent away for AWAY_CLAIM_MS, counted from its own last return or the
+  // game's start if later, so an outage that cut both off, or a rematch agreed to with a player who has gone, gives
+  // nobody a claim at once), or null while the opponent is there
   function claimFrom(s, seat) {
     const since = s.away[1 - seat];
-    return since == null ? null : Math.max(since, s.back[seat] || 0) + AWAY_CLAIM_MS;
+    return since == null ? null : Math.max(since, s.back[seat] || 0, game(s).at) + AWAY_CLAIM_MS;
   }
   const canWin = (s, seat) => {
     const { board } = game(s),
@@ -190,7 +201,9 @@
         body.what === 'rematch'
           ? g.ended
           : !g.ended &&
-            (body.what === 'draw' || (body.what === 'takeback' && P().canTakeback(g.board, e.at, sideOf(s, seat))));
+            // a takeback is asked for with the opponent's reply on the board, or without
+            (body.what === 'draw' ||
+              (body.what === 'takeback' && body.rev === g.rev && P().canTakeback(g.board, e.at, sideOf(s, seat))));
       return fits ? { ...s, offers: put(s.offers, seat, { n: e.n, what: body.what }) } : s;
     },
     answer(s, e, body, seat, g) {
@@ -211,7 +224,7 @@
       );
     },
     proof(s, e, { g: i, j, key, side }, seat) {
-      const g = s.games[i];
+      const g = gameAt(s, i);
       if (!g || (side !== 'w' && side !== 'b') || !stands(g.board, { j, key }) || provenBy(g, seat, side)) return s;
       const proofs = [...g.proofs, { seat, j, key, side }];
       return settle({ ...s, games: s.games.map((x) => (x === g ? { ...g, proofs } : x)) }, i, e.at);
@@ -313,7 +326,7 @@
       const step = game(s) && stepOf(game(s).board, x);
       return step ? { rev: game(s).rev, uci: step.uci, key: P().positionKey(step.pos) } : null;
     }
-    if (kind === 'offer') return { g, what: x };
+    if (kind === 'offer') return { g, what: x, ...(x === 'takeback' && game(s) ? { rev: game(s).rev } : {}) };
     if (kind === 'claim') return x === 'draw' ? { rev: game(s) && game(s).rev, what: x } : { g, what: x };
     if (kind === 'answer') return offer && { to: offer.n, yes: x };
     if (kind === 'next') return offer && { to: offer.n };
@@ -362,7 +375,7 @@
     const g = game(s),
       i = s.games.length - 1,
       offer = s.offers[1 - seat];
-    if (kind === 'proof') return !s.games[x.g] || !stands(s.games[x.g].board, x);
+    if (kind === 'proof') return !gameAt(s, x.g) || !stands(gameAt(s, x.g).board, x);
     if (kind === 'over') return s.over || x.g !== Math.max(0, i);
     if (kind === 'cancel' && x.why) return s.told;
     if (kind === 'cancel' && !s.players[1]) return !!s.broken;
@@ -371,6 +384,7 @@
     if (!goesOn(s)) return true;
     if (kind === 'move' || (kind === 'claim' && x.what === 'draw')) return x.rev !== g.rev || !onTurn(s, seat);
     if (kind === 'claim') return x.g !== i || s.away[1 - seat] == null;
+    if (kind === 'offer' && x.what === 'takeback' && x.rev !== g.rev) return true;
     return x.g !== i || (kind === 'cancel' && g.both);
   }
 

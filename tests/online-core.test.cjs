@@ -76,9 +76,17 @@ test('both pages get the same game', () => {
   r.moves(['d2d4']).say(0, 'offer', 'draw').moves(['d7d5']).say(1, 'resign');
   r.msg(0, 'over', { g: 0 }).say(0, 'offer', 'rematch').say(1, 'next');
   r.moves(['e2e4', 'e7e5']).say(0, 'flag', null, r.at + 6 * MIN);
+  r.say(1, 'over').say(1, 'offer', 'rematch').say(0, 'next').moves(['e2e4', 'e7e5']);
+  prove(prove(prove(r, 0, 'b'), 1, 'b'), 0, 'w');
+  r.sys('away', 0, { since: T0 + r.at })
+    .sys('back', 0, {})
+    .moves(['g1f3'])
+    .sys('away', 1, { since: T0 + r.at });
+  r.say(0, 'claim', 'left-win', r.at + 4 * MIN).say(0, 'claim', 'left-win', r.at + 60500);
+  r.say(0, 'over').say(0, 'offer', 'rematch').sys('back', 1, {}).say(1, 'next').say(1, 'cancel');
   const whole = r.state,
     s = whole;
-  assert.equal(s.games.length, 2);
+  assert.equal(s.games.length, 4);
   assert.equal(sans(s.games[0].board), 'd4 d5');
   assert.deepEqual(s.games[0].board.game.result, { result: '1-0', reason: 'resign', side: 'b' });
   assert.deepEqual(s.games[0].board.game.clock, {
@@ -90,6 +98,9 @@ test('both pages get the same game', () => {
   assert.equal(sans(s.games[1].board), 'e4 e5');
   assert.deepEqual(s.games[1].board.game.result, { result: '0-1', reason: 'time', side: 'w' });
   assert.equal(s.games[1].ended, 'result');
+  assert.deepEqual(s.games[2].board.game.result, { result: '1-0', reason: 'left', side: 'b' });
+  assert.deepEqual(s.games[2].board.game.online.proven, { w: false, b: true });
+  assert.deepEqual([s.games[3].ended, s.games[3].white, s.games[3].board.game.result], ['cancelled', 1, null]);
   assert.equal(s.broken, null);
   let one = O.empty(CODE),
     again = O.empty(CODE);
@@ -472,7 +483,7 @@ test('an unsent message that can’t count any more is dropped', () => {
     ['resign', g],
     ['flag', g],
     ['offer', { g: 0, what: 'draw' }],
-    ['offer', { g: 0, what: 'takeback' }],
+    ['offer', O.body(r.state, 'offer', 'takeback', 0)],
   ]) {
     assert.equal(stale(r, 0, kind, body), false, kind);
     assert.equal(stale(r, 0, kind, { ...body, g: 1 }), true, kind);
@@ -520,4 +531,105 @@ test('the player’s unsent move is on the board, their clock runs on', () => {
   r.msg(0, 'move', body);
   assert.deepEqual(O.preview(r.state, 0, [{ kind: 'move', body }]), { board: r.board, unsent: false });
   assert.equal(O.preview(new Room().state, 0, []), null);
+});
+test('a proof naming no game of the room breaks nothing', () => {
+  const r = joined(setup({ fen: ROOKS })),
+    good = { g: 0, j: -1, key: P.positionKey(r.board.start.pos), side: 'w' };
+  prove(r, 0, 'w');
+  for (const g of ['__proto__', 'length', 'constructor', 'at', '0', [0], 0.5, -1]) r.msg(1, 'proof', { ...good, g });
+  assert.equal(r.board.game.online.proven.w, false);
+  assert.deepEqual(
+    O.toProve(r.state, 1).map((x) => x.side),
+    ['w', 'b'],
+  );
+  assert.equal(O.stale(r.state, 1, { kind: 'proof', body: { ...good, g: '__proto__' } }), true);
+});
+test('a claim waits five minutes from the start of a rematch too', () => {
+  const r = joined().moves(['e2e4', 'e7e5']).say(0, 'resign').say(0, 'over').say(1, 'offer', 'rematch');
+  r.sys('away', 1, { since: T0 + r.at }).say(0, 'next', null, r.at + 10 * MIN);
+  const from = r.at;
+  assert.equal(O.can(r.state, 0, T0 + from).leftWin, false);
+  assert.equal(O.can(r.state, 0, T0 + from).leftAt, T0 + from + 5 * MIN);
+  assert.equal(r.say(0, 'claim', 'left-win', from + 5 * MIN - 1).result, null);
+  assert.equal(r.say(0, 'claim', 'left-win', from + 5 * MIN).result.reason, 'left');
+});
+test('the browsers disagreeing after the end changes no clock', () => {
+  for (const tc of [null, '5+3']) {
+    const r = joined(setup({ tc })).moves(['e2e4']).say(0, 'resign'),
+      { clock, result } = r.board.game;
+    r.msg(1, 'cancel', { g: 0, why: 'mismatch' });
+    assert.deepEqual(r.board.game.clock, clock);
+    assert.deepEqual(r.result, result);
+    assert.equal(O.game(r.state).ended, 'result');
+  }
+});
+test('a message about an earlier offer or game counts for nothing in a later one', () => {
+  // a "yes" to the first draw offer, not to the takeback offered since
+  const r = joined().moves(['e2e4']).say(0, 'offer', 'draw'),
+    yes = O.body(r.state, 'answer', true, 1);
+  r.say(1, 'answer', false).say(0, 'offer', 'takeback').msg(1, 'answer', yes);
+  assert.equal(r.board.steps.length, 1);
+  assert.equal(r.state.offers[0].what, 'takeback');
+  const two = joined().say(0, 'resign').say(0, 'over').say(1, 'offer', 'rematch'),
+    old = O.body(two.state, 'next', null, 0);
+  two.say(0, 'answer', false);
+  assert.deepEqual(two.state.offers, [null, null], 'a rematch declined');
+  two.say(1, 'offer', 'rematch').msg(0, 'next', old);
+  assert.equal(two.state.games.length, 1);
+  two.say(0, 'over').say(0, 'next').moves(['e2e4']);
+  two.sys('away', 0, { since: T0 }, 7 * MIN);
+  const before = two.board;
+  for (const kind of ['resign', 'flag', 'cancel']) two.msg(1, kind, { g: 0 }, 13 * MIN);
+  two.msg(1, 'claim', { g: 0, what: 'left-win' }, 13 * MIN).msg(1, 'offer', { g: 0, what: 'draw' });
+  assert.deepEqual(two.board, before);
+  assert.deepEqual(two.state.offers, [null, null]);
+  const c = joined().moves([...SHUFFLE, ...SHUFFLE]),
+    claim = O.body(c.state, 'claim', 'draw', 0);
+  c.moves(SHUFFLE).msg(0, 'claim', claim);
+  assert.equal(c.result, null);
+});
+test('a takeback asked for before the opponent’s reply came takes nothing more back', () => {
+  const r = joined().moves(['e2e4', 'e7e5', 'g1f3']),
+    ask = O.body(r.state, 'offer', 'takeback', 0);
+  assert.equal(O.stale(r.state, 0, { kind: 'offer', body: ask }), false);
+  r.moves(['b8c6']);
+  assert.equal(O.stale(r.state, 0, { kind: 'offer', body: ask }), true);
+  assert.deepEqual(r.msg(0, 'offer', ask).state.offers, [null, null]);
+});
+test('a side proven unable to mate can claim only a draw', () => {
+  const r = joined(setup({ fen: ROOKS }));
+  prove(prove(r, 0, 'w'), 1, 'w');
+  r.sys('away', 1, { since: T0 + r.at });
+  const at = r.at + 6 * MIN,
+    can = O.can(r.state, 0, T0 + at);
+  assert.deepEqual([can.leftWin, can.leftDraw], [false, true]);
+  assert.equal(r.say(0, 'claim', 'left-win', at).result, null);
+  assert.equal(r.say(0, 'claim', 'left-draw', at).result.result, '1/2-1/2');
+});
+test('an accepted takeback ends the other offer too, and a cancel comes after a flag that fell', () => {
+  const r = joined().moves(['e2e4', 'e7e5']).say(0, 'offer', 'takeback').say(1, 'offer', 'draw');
+  assert.ok(r.state.offers[1]);
+  assert.deepEqual(r.say(1, 'answer', true).state.offers, [null, null]);
+  const c = joined(setup({ tc: '5+3' })).moves(['e2e4']);
+  assert.equal(c.say(1, 'cancel', null, 6 * MIN).result.reason, 'time');
+});
+test('nobody joins a room twice, and there are only two seats', () => {
+  const r = joined().moves(['e2e4']),
+    s = r.state;
+  r.sys('join', 1, { name: 'Eve', rules: O.RULES });
+  assert.equal(r.state.players[1].name, 'Ben');
+  assert.equal(r.state.games.length, 1);
+  for (const seat of [2, -1, null, '0']) r.put('resign', seat, 9, { g: 0 });
+  assert.equal(r.result, null);
+  assert.deepEqual(r.state.games, s.games);
+});
+test('an online list never asks the local prover', () => {
+  P.setProver(() => true);
+  try {
+    const r = joined(setup({ tc: '5+3', fen: ROOKS })).moves(['a1a2']);
+    assert.equal(r.result, null);
+    assert.equal(r.say(0, 'flag', null, 6 * MIN).result.result, '1-0');
+  } finally {
+    P.setProver(null);
+  }
 });

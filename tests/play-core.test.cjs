@@ -1381,3 +1381,12 @@ test('a game somebody left reads back from its PGN', () => {
     assert.deepEqual(P.ending({ pgn: { result: r.result, termination } }), { score, why });
   }
 });
+test('a dead position found after the time ran out leaves no time below zero', () => {
+  const g = moves(onlineGame({}, '5+3'), ['e2e4'], () => 0),
+    dead = { ...g, game: { ...g.game, online: { ...g.game.online, proven: { w: true, b: true } } } };
+  assert.deepEqual(P.recheck(dead, 400000).game.clock.left, { w: 303000, b: 0 });
+  // a stored game that isn't an online one has nobody who left it
+  const { online, ...local } = P.leave(g, 0, 'b', true).game;
+  assert.ok(online);
+  assert.equal(B.restore({ ...B.save(g), game: local }).game.result, null);
+});

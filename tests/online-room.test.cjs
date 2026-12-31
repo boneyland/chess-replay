@@ -452,7 +452,7 @@ test('a proof is sent only when proven, and not for a position taken back', asyn
   p.move('e2e4');
   p.count();
   assert.equal(asked.length, 4);
-  p.push(p.entry(0, 60, 'offer', { g: 0, what: 'takeback' }));
+  p.other('offer', 'takeback', 0);
   p.other('answer', true);
   asked[2].done('unwinnable');
   await settled();

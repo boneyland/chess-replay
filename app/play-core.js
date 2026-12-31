@@ -326,7 +326,10 @@
     if (!inProgress(b)) return b;
     const result = outcome(b, claims(b));
     if (!result) return b;
-    return withGame(b, { clock: b.game.clock ? charged(b, now) : b.game.clock, result });
+    let clock = b.game.clock && charged(b, now);
+    // the time may have run out with no flag reported (an online game's)
+    if (clock) clock = { ...clock, left: { w: Math.max(0, clock.left.w), b: Math.max(0, clock.left.b) } };
+    return withGame(b, { clock, result });
   }
 
   // Whether a takeback can go at `now`: in a game in progress, with a move to take back (against Stockfish, one of the
