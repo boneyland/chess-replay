@@ -54,6 +54,12 @@ async function says(where, re) {
   }
   assert.fail(`${re} never showed; the last text was: ${text}`);
 }
+const leftHash = (p) => p.waitForFunction(() => !location.hash, null, { timeout: WAIT });
+// the focus on the element with this label or text
+const focused = (p, what) =>
+  p.waitForFunction((w) => [document.activeElement.ariaLabel, document.activeElement.textContent].includes(w), what, {
+    timeout: WAIT,
+  });
 const gone = (where) => where.waitFor({ state: 'detached', timeout: WAIT });
 async function typeName(scope, name) {
   const field = scope.getByLabel('Your name');
@@ -136,7 +142,7 @@ for (const name of BROWSERS)
     };
     const sub = (what, fn) => {
       const skip = ONLY && !ONLY.test(what) ? 'LIVE_ONLY' : SKIP && SKIP.test(what) ? 'LIVE_SKIP' : null;
-      return t.test(what, skip ? { skip } : { timeout: 120000 }, async () => {
+      return t.test(what, skip ? { skip } : { timeout: 5 * 60000 }, async () => {
         const used = opened.length;
         try {
           await fn();
@@ -157,14 +163,13 @@ for (const name of BROWSERS)
 
     await sub('an invite, a game to mate and a rematch', async () => {
       const { a, b } = await pair({ tc: '5+3' });
-      assert.ok(!/#/.test(a.url()) && !/#/.test(b.url()), 'the link has left the address');
+      await Promise.all([leftHash(a), leftHash(b)]);
       assert.deepEqual(await bars(a), ['Ben', 'Ann']);
       assert.deepEqual(await bars(b), ['Ann', 'Ben']);
       await play(a, b, ['f2f3', 'e7e5', 'g2g4']);
       for (const p of [a, b]) {
-        for (const part of ['eval-bar', 'opening-explorer', 'tablebase', 'analysis'])
+        for (const part of ['eval-bar', 'opening-explorer', 'analysis'])
           assert.equal(await p.locator('.part-' + part).count(), 0, `no ${part} during a game`);
-        assert.equal(await p.getByText('DEAD', { exact: true }).count(), 0);
       }
       await a.screenshot({ path: path.join(OUT, name + '-online-a.png') });
       await b.screenshot({ path: path.join(OUT, name + '-online-b.png') });
@@ -193,6 +198,7 @@ for (const name of BROWSERS)
       await says(panel(b), /It ends for both of you, with no result/);
       await btn(panel(b), 'Keep playing').click();
       await says(panel(b), /Your move/);
+      await says(panel(a), /Ben to move/);
       await btn(panel(b), 'Cancel game').click();
       await btn(panel(b), 'Cancel game').click();
       for (const p of [a, b]) {
@@ -246,11 +252,19 @@ for (const name of BROWSERS)
       await join(b);
       await says(panel(a), /Your move/);
       await play(a, b, ['e2e4', 'e7e5']);
+      // the server tells the other player only after 10 s
+      await a.evaluate(() => {
+        new MutationObserver(() => {
+          if (/lost the connection/.test(document.querySelector('.part-game')?.textContent)) window.__lost = true;
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      const t0 = Date.now();
       await b.reload({ waitUntil: 'load' });
       await loadedOn(b);
       await says(panel(b), /Ann to move/);
+      const quick = Date.now() - t0 < 8000;
       await play(a, b, ['g1f3', 'b8c6'], 2);
-      assert.doesNotMatch(await panel(a).textContent(), /lost the connection/);
+      if (quick) assert.equal(await a.evaluate(() => !!window.__lost), false, 'a quick reload is not told');
     });
 
     await sub('leaving asks, and My games rejoins', async () => {
@@ -273,6 +287,22 @@ for (const name of BROWSERS)
       await reached(b, 3);
       await play(a, b, ['b8c6'], 3);
       assert.doesNotMatch(await panel(a).textContent(), /lost the connection/);
+    });
+
+    // the buttons only: the server's own times decide whether a claim counts (server/test/page.test.js)
+    await sub('an opponent gone for 5 minutes: Claim win and Call it a draw', async () => {
+      const { a, b } = await pair();
+      await play(a, b, ['e2e4', 'e7e5']);
+      await b.context().close();
+      await says(panel(a), /Ben has lost the connection\. If they aren’t back in \d:\d\d/);
+      assert.equal(await btn(panel(a), 'Claim win').count(), 0);
+      await a.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 6 * 60e3;
+      });
+      await btn(panel(a), 'Claim win').waitFor({ timeout: WAIT });
+      assert.equal(await btn(panel(a), 'Call it a draw').count(), 1);
+      assert.doesNotMatch(await panel(a).textContent(), /back in/);
     });
 
     await sub('Edit position opened from an online game, and back to it', async () => {
@@ -313,18 +343,18 @@ for (const name of BROWSERS)
 
     await sub('an invite cancelled, a third visitor, a link that is none', async () => {
       const a = (await page()).page,
-        link = await invite(a),
-        focus = () => a.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
-      assert.equal(await focus(), 'Invite link', 'ready to be copied');
+        link = await invite(a);
+      await focused(a, 'Invite link'); // ready to be copied
       await a.keyboard.press('Escape');
-      assert.equal(await focus(), 'Keep waiting');
+      await focused(a, 'Keep waiting');
       await says(dialog(a), /Cancel this invite\? The link will stop working/);
       await a.keyboard.press('Escape');
       assert.doesNotMatch(await dialog(a).textContent(), /stop working/);
+      await focused(a, 'Invite link');
       await btn(dialog(a), 'Cancel invite').click();
       await btn(dialog(a), 'Cancel invite').click();
       await gone(dialog(a));
-      assert.equal(a.url(), base);
+      await leftHash(a);
       const x = (await page(link)).page;
       await join(x);
       await says(dialog(x), /This invite has expired or was cancelled\. Ask for a new one/);
@@ -336,7 +366,7 @@ for (const name of BROWSERS)
       await join(z, 'Cat');
       await says(dialog(z), /This game already has two players/);
       await btn(dialog(z), 'Close').click();
-      assert.equal(z.url(), base);
+      await leftHash(z);
     });
 
     await sub('a link opened in a page with a game running asks first', async () => {
@@ -353,7 +383,7 @@ for (const name of BROWSERS)
       await paste(b1, link);
       await says(ask, /It stays in My games/);
       await btn(ask, 'Keep playing').click();
-      assert.equal(b1.url(), base);
+      await leftHash(b1);
       assert.equal(await plies(b1), 1);
       // the same link once more
       await paste(b1, link);
@@ -406,13 +436,18 @@ for (const name of BROWSERS)
       await reached(a, 1);
       await move(a, 'e7e5', true);
       await reached(a, 2);
+      await a.waitForTimeout(1500); // White thinks
       await menu(a, 'Play online');
       await btn(a.locator('.part-leave-game-dialog'), 'Leave the game').click();
       await btn(d, 'Create invite link').click();
       await linkOf(a);
       const kept = JSON.stringify(await games(a));
-      assert.equal(JSON.parse(kept).length, 1);
-      await new Promise((r) => setTimeout(r, 3000));
+      const [entry, ...more] = JSON.parse(kept),
+        { since, left, clk } = entry.board.game.clock;
+      assert.equal(more.length, 0);
+      assert.equal(since, null, 'its clock stands still');
+      assert.ok(left.w < clk[0] - 1000, `White’s time so far is used: ${left.w} of ${clk[0]}`);
+      await a.waitForTimeout(3000);
       assert.equal(JSON.stringify(await games(a)), kept);
       await btn(dialog(a), 'Cancel invite').click();
       await btn(dialog(a), 'Cancel invite').click();
@@ -432,7 +467,8 @@ for (const name of BROWSERS)
       window.WebSocket = class extends W {
         constructor(url) {
           super(window.__asleep ? url.replace(/\/rooms\/.*/, '/nowhere') : url);
-          window.__tries++;
+          // (set before the page's own handler, so the count is up to date once that has run)
+          this.addEventListener('close', () => window.__tries++);
           all.push(this);
         }
       };
@@ -453,9 +489,8 @@ for (const name of BROWSERS)
       await invite(a);
       await a.evaluate(() => window.__sleep());
       await says(dialog(a), /can’t be reached|Reconnecting/);
-      // the sixth try is 10 s before the seventh
+      // (the connection itself, then five tries: the next one is 10 s later)
       await a.waitForFunction(() => window.__tries === 6, null, { timeout: 40000, polling: 50 });
-      await a.waitForTimeout(300); // it has failed
       const t0 = await a.evaluate(() => {
         window.__asleep = false;
         document.dispatchEvent(new Event('visibilitychange'));

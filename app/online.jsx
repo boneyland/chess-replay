@@ -350,14 +350,13 @@ function OnlineStatus({ board, online, onMove, idle }) {
         </div>
         {notice && notice.actions.length > 0 && row(notice.actions.map(button))}
       </div>
-      {view.note && (
-        <span
-          role="status"
-          style={{ display: 'block', marginTop: tx(14), font: `500 ${tx(16)}px/1.4 ${SANS}`, color: C.blunder }}
-        >
-          {view.note}
-        </span>
-      )}
+      <span role="status">
+        {view.note && (
+          <span style={{ display: 'block', marginTop: tx(14), font: `500 ${tx(16)}px/1.4 ${SANS}`, color: C.blunder }}>
+            {view.note}
+          </span>
+        )}
+      </span>
       {behind && <BehindNote board={board} />}
     </React.Fragment>
   );
@@ -405,10 +404,10 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
   const [who, setWho] = React.useState(name),
     field = React.useRef(null);
   const { link, waiting, warn } = view || {};
-  // the link comes once the dialog is open: ready to be copied, as if it had been there
+  // the link comes once the dialog is open: ready to be copied, as if it had been there; and again after Keep waiting
   React.useEffect(() => {
-    if (link && field.current) field.current.focus();
-  }, [link]);
+    if (link && !asking && field.current) field.current.focus();
+  }, [link, asking]);
   // Esc on the question is Keep waiting
   const close = asking ? () => onAsk(false) : waiting ? () => onAsk(true) : onClose;
   const canShare = !!link && !!navigator.share && window.matchMedia('(pointer: coarse)').matches;
@@ -484,11 +483,9 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
           <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
         </div>
       )}
-      {warn && (
-        <div className="dlg-msg" role="status">
-          {warn}
-        </div>
-      )}
+      <div className="invite-warn dlg-msg" role="status">
+        {warn}
+      </div>
       {asking && (
         <div className="invite-ask" role="alert">
           Cancel this invite? The link will stop working.

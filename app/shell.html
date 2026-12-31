@@ -449,6 +449,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .play-names .twk-btn { flex: none; min-height: 38px; padding: 4px 14px; }
 @media (max-width: 480px) { .play-names { flex-wrap: wrap; } .play-name { flex-basis: 100%; } .play-names .twk-btn { margin-left: auto; } }
 .invite-form { display: contents; }
+.invite-warn:empty { position: absolute; } /* (no gap for it) */
 .invite-ask { font: 600 0.875rem/1.45 var(--sans); color: var(--ink); }
 .part-play-dialog { max-height: var(--dlg-room); overflow-y: auto; }
 /* Chess960's Random box and Position number field, in one row (wrapping on a narrow dialog) */
