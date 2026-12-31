@@ -37,7 +37,18 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A finished game deleted from My games is listed again if its link is opened while the room still exists (an hour).
 - "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
 - A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.
+- A link cut short (`#join=` without a whole code) says nothing about an invite: the friend just sees the sample game.
+- The Leave dialog says "Your clock keeps running" before the first move too, when no clock runs yet.
+- A link joined while Edit position is open drops the position being set up, without a word, when the game starts.
+- The question about a link pasted over a waiting invite can come back after another tab took that invite and gave it back.
+- A player who reloads their own expired invite reads "Ask for a new one", as a friend would.
+- Rematch shows again for a moment while Play again is on its way, and a late "no" to a takeback that a move already ended is still announced.
+- If storage was full from the start of a game, so that it was never kept, it isn't added to My games once its room is gone.
+- A finished game deleted in one tab can be listed again by another tab that still shows it.
+- No test covers the guards on re-sending next, claim, cancel and resign, the proven check in `canWin`, or an invite's maker being offline.
 - Checked only between browsers on one computer; not yet between two devices over the deployed server.
+
+**Live tests** (2027-01-01): in Firefox "one column: a scroll settles full or pinned" failed once on this laptop (a 6 px step back in a drag's glide), then passed 6 times out of 6, as it did on the code before online play's interface. Not looked into.
 
 **My games** (2026-10-20)
 - A replayed game's Stockfish analysis, Queen answers and commentary stay with the loaded game: opening it from My games again starts without them.
