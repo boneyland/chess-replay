@@ -110,7 +110,7 @@
       } else if (talk && theirs)
         notice = say('{} wants a rematch.', [act('playAgain', 'Play again', { primary: true }), DECLINE]);
       else if (talk && mine) notice = say('Rematch offered. Waiting for {}.');
-      else if (talk) notice = declined(s, r.seat, say);
+      else if (talk) notice = declined(s, r.seat, say, true);
       const actions = [
         ...(rematch ? [act('rematch', 'Rematch', { primary: true })] : []),
         ...(r.status === 'closed' && r.why === 'replaced' ? [HERE] : []),
@@ -177,7 +177,7 @@
     } else if (full) notice = say('The room takes no more messages for this game.');
     else if (mine)
       notice = say(mine.what === 'draw' ? 'Draw offered. Waiting for {}.' : 'Takeback asked for. Waiting for {}.');
-    else notice = declined(s, r.seat, say);
+    else notice = declined(s, r.seat, say, false);
     return view(turn, sub, {
       warn: r.status === 'reconnecting',
       notice,
@@ -192,15 +192,16 @@
   const canWin = (b, you) => P().canMate(lastPos(b), you) && !b.game.online.proven[you];
 
   // The last thing that happened, when it was the opponent declining an offer of this seat's; what says nothing to the
-  // players (a connection, a proof) is passed over
+  // players (a connection, a proof) is passed over. Once the game is over, only a rematch's: a draw declined before the
+  // flag fell is no news under the result
   const QUIET = ['away', 'back', 'proof', 'over', 'flag'];
   const WHAT = { draw: 'the draw', takeback: 'the takeback', rematch: 'the rematch' };
-  function declined(s, seat, say) {
+  function declined(s, seat, say, over) {
     const e = s.entries.findLast((x) => !QUIET.includes(x.kind)),
       no = e && e.kind === 'answer' && e.seat === 1 - seat && e.body && e.body.yes === false,
       offer = no && s.entries.find((x) => x.n === e.body.to && x.kind === 'offer' && x.seat === seat),
       what = offer && offer.body && Object.hasOwn(WHAT, offer.body.what) && WHAT[offer.body.what];
-    return what ? say(`{} declined ${what}.`) : null;
+    return what && over === (offer.body.what === 'rematch') ? say(`{} declined ${what}.`) : null;
   }
 
   // ---------- the invite dialog ----------

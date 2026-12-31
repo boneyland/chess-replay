@@ -163,9 +163,12 @@
     }
 
     const isOver = (b) => !!b.game.online && !window.PlayCore.inProgress(b);
-    // whether My games has the end of an online game that this page only knows can't be rejoined (another tab saw it)
+    // An online game that this page only knows can't be rejoined. My games may know more, from another tab: it was
+    // cancelled (or deleted), and has no entry now, or how it ended, and that stays
+    const gone = (b) => !!b.game.online && b.game.online.ended === 'gone';
     const finished = (list, b) =>
-      !!b.game.online && b.game.online.ended === 'gone' && list.some((e) => e.id === b.game.id && e.board.game.result);
+      gone(b) &&
+      list.some(({ id, board: { game: g } }) => id === b.game.id && (g.result || (g.online && g.online.ended)));
     // An online game's entry in My games brought up to date, if it is still there (an earlier game of the room, whose
     // result a proof changed): the list, or null when it couldn't be stored
     const keepGame = (b) => changeGames((list) => (finished(list, b) ? list : window.GamesCore.update(list, b)));
@@ -173,15 +176,14 @@
     // A board shown and stored, its game kept in My games as it goes (a full storage doesn't stop the board). Only a game
     // that changed (a move, a takeback, its clocks or result) is kept again: stepping through it isn't, so a finished game
     // deleted while on the board stays deleted, nor is a board brought back as it was left (back: Back to the free board).
-    // An online game that was over and still is (its room's list read again, a late proof) only changes its entry
+    // An online game that was over and still is (its room's list read again, a late proof) only changes its entry,
+    // as does one whose room has gone
     function commitBoard(b, { back = false, at = 0 } = {}) {
       const prev = held.board,
         r = put({ board: window.BoardCore.save(b) }, at, b);
       if (!b.game || back || (prev && prev.game === b.game && prev.steps === b.steps)) return r;
       const known = prev && prev.game && prev.game.id === b.game.id && isOver(prev) && isOver(b),
-        kept = known
-          ? keepGame(b)
-          : changeGames((list) => (finished(list, b) ? list : window.GamesCore.keep(list, b, now())));
+        kept = known || gone(b) ? keepGame(b) : changeGames((list) => window.GamesCore.keep(list, b, now()));
       // a board that couldn't be stored has said so already; the game on it matters more than the loaded one behind it
       return kept || (r.err && r.err !== BEHIND)
         ? r

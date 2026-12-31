@@ -451,6 +451,20 @@ test('a room that has gone does not replace a result in My games', () => {
   p.s.commitBoard(P.endOnline(g, 'gone'));
   assert.equal(p.s.games()[0].board.game.online.ended, 'gone');
 });
+test('a room that has gone only changes a game still in My games, and not one whose end is known', () => {
+  const o = fresh(),
+    g = play(onlineStart(), ['e2e4', 'e7e5'], o.t.now);
+  o.s.commitBoard(g);
+  // cancelled in another tab, or deleted from the list
+  o.s.removeGame(g.game.id);
+  o.s.commitBoard(P.endOnline(g, 'gone'));
+  assert.deepEqual(o.s.games(), []);
+  const p = fresh();
+  p.s.commitBoard(g);
+  p.make().commitBoard(P.endOnline(g, 'mismatch'));
+  p.s.commitBoard(P.endOnline(g, 'gone'));
+  assert.equal(p.s.games()[0].board.game.online.ended, 'mismatch');
+});
 test('leaving or closing the page does not charge an online clock', () => {
   const o = fresh();
   o.s.commitBoard(play(onlineStart(), ['e2e4'], o.t.now));

@@ -385,6 +385,20 @@ test('a declined offer is said until something else happens', () => {
   assert.equal(said(room(no(), { seat: 1 })).notice, null, 'the one who declined knows');
 });
 
+test('a draw or takeback declined during a game is not said under its result', () => {
+  for (const what of ['draw', 'takeback']) {
+    const l = joined(setup({ tc: '5+3' }))
+      .moves(['e2e4', 'e7e5'])
+      .say(0, 'offer', what)
+      .say(1, 'answer', false);
+    assert.match(said(room(l)).notice, /^Ben declined/);
+    l.say(1, 'flag', null, l.at + 6 * MIN).say(1, 'over');
+    const v = said(room(l));
+    assert.equal(v.head, '0–1', 'White’s flag fell');
+    assert.equal(v.notice, null, what);
+  }
+});
+
 test('no Offer a draw where a draw can be claimed', () => {
   const has = (l) => said(room(l)).actions.includes('draw');
   assert.equal(has(joined().moves([...SHUFFLE, ...SHUFFLE])), false);
