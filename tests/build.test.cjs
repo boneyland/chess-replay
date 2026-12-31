@@ -135,6 +135,39 @@ test('the policy lets the page reach every service its code talks to', () => {
   }
 });
 
+// Online play's room server: the site's, the one the PR previews share, or one run on this machine (server/test/local.js)
+test('each build talks to its own room server only', () => {
+  const LIVE = 'chess-replay-rooms.boneyland.workers.dev',
+    TEST = 'chess-replay-rooms-test.boneyland.workers.dev';
+  const built = (RENDER_EXTERNAL_URL) => {
+    const env = { ...process.env, RENDER_EXTERNAL_URL };
+    if (!RENDER_EXTERNAL_URL) delete env.RENDER_EXTERNAL_URL;
+    execFileSync(process.execPath, [path.join(ROOT, 'build.cjs')], { cwd: ROOT, env });
+    const page = fs.readFileSync(path.join(ROOT, 'out', 'site', 'chess-game-video.html'), 'utf8');
+    return [
+      page.match(/^window\.ROOMS_URL = '([^']*)';$/m)[1],
+      page
+        .match(/connect-src ([^;"]+)/)[1]
+        .split(' ')
+        .filter((h) => /workers\.dev|127\.0\.0\.1|^wss?:/.test(h)),
+    ];
+  };
+  try {
+    assert.deepEqual(built('https://chess-replay.onrender.com'), [
+      `https://${LIVE}`,
+      [`https://${LIVE}`, `wss://${LIVE}`],
+    ]);
+    assert.deepEqual(built('https://chess-replay-pr-324.onrender.com'), [
+      `https://${TEST}`,
+      [`https://${TEST}`, `wss://${TEST}`],
+    ]);
+    for (const other of ['https://example.com', 'https://chess-replay-pr-1.onrender.com.example.com'])
+      assert.deepEqual(built(other), ['', []]);
+  } finally {
+    assert.deepEqual(built(), ['http://127.0.0.1:8788', ['http://127.0.0.1:8788', 'ws://127.0.0.1:8788']]);
+  }
+});
+
 test('render.yaml lets no other site frame the page', () => {
   const yaml = fs.readFileSync(path.join(ROOT, 'render.yaml'), 'utf8');
   const h = Object.fromEntries(
