@@ -38,7 +38,7 @@ What the page has to keep to:
 ## The page's side
 
 - `app/online-core.js` (`OnlineCore`): the list read as the room's games. Pure, and the same on both pages (but for the game's date, which is in the browser's time zone): every time is an entry's `at`, and every proof is one both pages have sent, never this browser's prover alone. An online game is a vs-human game of `PlayCore`'s with `game.online` (`{ code, g, you, proven }`).
-- `app/online-room.js` (`OnlineRoom`): making a room, joining, sending, coming back, and this browser's seat keys (`chess-video.rooms.v1`, the newest ten; Clear saved data forgets them).
+- `app/online-room.js` (`OnlineRoom`): making a room, joining, sending, coming back, and this browser's seat keys (`chess-video.rooms.v1`, the newest ten; Clear saved data forgets them). Where a key can't be stored (storage full or blocked) the game goes on, but a reload loses the seat: `get().seatKept` says so.
 - `window.ROOMS_URL`, written by `build.cjs` from the page's own address, says which server a build talks to, and its CSP allows only that one: the site's, the PR previews', or, for a build on this machine, one on port 8788.
 - `OnlineCore.RULES` is the rules version. Any change that makes the same list give another game raises it (`tests/online-core.test.cjs` has a fixture that fails then), and two pages with different ones don't start.
 
@@ -70,7 +70,7 @@ What the page has to keep to:
 - No answer to a join, a ping or a request for a room in 10 s, and the page gives it up. It tries again after 0.5, 1, 2, 4, 8, then every 10 s, at once when woken (back online, the tab shown); the gaps start over once a ping has been answered.
 - What isn't in the list yet is kept and sent again after a join, unless it can't count any more (`OnlineCore.stale`). A report refused as `full` isn't sent again.
 - The server's time is this page's clock plus what `joined` said the difference was, never earlier than its last entry, nor later than an entry of ours says it was when we sent it (so a computer's clock changed during a game puts itself right).
-- After a join that wasn't answered, a 4001 within 30 s of getting back in is taken, once, for that join arriving late, not for another tab: the page connects again.
+- After a join that wasn't answered, a 4001 within 30 s of getting back in is taken, once, for that join arriving late, not for another tab: the page connects again. So a second tab opened just then may be the one that is turned away; opening it again works.
 - A prover that couldn't say (not loaded, or it gave up) is asked again after 30 s while the position still matters.
 
 ## Who is away

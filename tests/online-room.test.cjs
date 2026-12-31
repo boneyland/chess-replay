@@ -736,3 +736,27 @@ test('the page can tell how many tries have failed', () => {
   p.sock.end(1006);
   assert.deepEqual([p.room.get().status, p.room.get().tries], ['joining', 2]);
 });
+
+test('the page can tell whether a reload would find the seat again', async () => {
+  const kept = (storage) => {
+    const p = page({ storage });
+    p.room.open(CODE, { name: 'Ann' });
+    return p.room.get().seatKept;
+  };
+  const full = () => ({
+    ...fakeStorage(),
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+  });
+  assert.equal(page().room.get().seatKept, null, 'no room yet');
+  assert.equal(kept(fakeStorage()), true);
+  assert.equal(kept(full()), false);
+  // a room made here, whose key only this page has, and which had no better luck since
+  const made = page({ storage: full(), fetch: async () => ({ status: 201, json: async () => ({ code: CODE }) }) });
+  await made.room.make({ name: 'Ann', setup: {} });
+  made.room.open(CODE, { name: 'Ann' });
+  made.sock.open();
+  assert.equal(made.room.get().seatKept, false);
+  assert.equal(JSON.parse(made.sock.sent[0]).key, KEY, 'the seat is still its own');
+});

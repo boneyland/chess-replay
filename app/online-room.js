@@ -76,6 +76,7 @@
       status = 'idle',
       why = null,
       seat = null,
+      seatKept = null, // whether the key could be stored (false: a reload loses the seat)
       state = null,
       offset = 0, // the server's clock less this one's
       conn = null, // the connection: { sock, joined, lastId, ready (the list has all this seat's messages) }
@@ -318,7 +319,7 @@
       code = room;
       name = n;
       status = 'joining';
-      why = seat = refused = null;
+      why = seat = seatKept = refused = null;
       state = O().empty(room);
       unsent = [];
       topId = tries = offset = 0;
@@ -330,8 +331,9 @@
         why = url ? 'gone' : 'unavailable';
         return onChange();
       }
-      key = seats.get(room);
-      if (!key) seats.put(room, (key = newKey()));
+      key = seats.get(room) || newKey();
+      // stored again even if it was before: the room in use is the last to be dropped for newer ones
+      seatKept = seats.put(room, key);
       connect();
       onChange();
     }
@@ -357,7 +359,7 @@
     }
 
     // tries: how many connections in a row have failed (while 'joining': the server may not be there)
-    const get = () => ({ code, status, why, tries, seat, state, unsent, refused, serverNow });
+    const get = () => ({ code, status, why, tries, seat, seatKept, state, unsent, refused, serverNow });
     return { make, open, send: say, wake, leave, get };
   }
 
