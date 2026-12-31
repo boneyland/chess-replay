@@ -104,7 +104,8 @@ jobs:
   # serve it: in the runner's own Google Chrome and Firefox (Firefox over WebDriver BiDi; no browser download), and in
   # Playwright's WebKit, the engine of iPhone Safari (its phone tests get the iPhone 13 profile). One job per browser and
   # part, side by side: the engine part is the tests about Stockfish, its analysis and the cloud's (threads failing
-  # and falling back, the full engine's 99 MB download, Play vs computer), heavy the slowest others, main the rest. Failures are also reported as
+  # and falling back, the full engine's 99 MB download, Play vs computer), heavy the slowest others, main the rest.
+  # The online part is tests/live/online.test.cjs: two players through a room server started here. Failures are also reported as
   # annotations (@reporters/github), which a token that can't read the job's log can still read. WebKit's main part
   # takes about 15 minutes and its heavy part about 15 (2026-11-09), so the limit leaves room for a page that keeps a test waiting out its 30 s load timeout.
   # WebKit's parts grew to about 20 minutes each, and a slow runner makes every test about 1.5 times as long: main went
@@ -117,10 +118,11 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        part: [main, engine, heavy]
+        part: [main, engine, heavy, online]
     env:
       LIVE_URLS: local
       LIVE_BROWSERS: ${{ matrix.browser }}
+      CF_SEND_TELEMETRY: 'false'
       # by what the name mentions, so a new engine test lands here by itself. Only tests that open their own page: the
       # shared page's tests build on each other in main
       ENGINE_TESTS: '^desktop: .*(threaded engine|the full engine|engine file check|engine arrows|engine lines|the engine can.t|Stockfish|Go deeper|cloud|Threads|run threads|Play vs computer|game analysis|analysing|[Bb]est line)'
@@ -183,7 +185,11 @@ jobs:
         run: echo "LIVE_ONLY=$HEAVY_TESTS" >> "$GITHUB_ENV"
       - if: matrix.part == 'main'
         run: echo "LIVE_SKIP=$ENGINE_TESTS|$HEAVY_TESTS" >> "$GITHUB_ENV"
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=@reporters/github --test-reporter-destination=stdout tests/live/site.test.cjs
+      # its packages are locked in server/package-lock.json, and their install scripts don't run
+      - if: matrix.part == 'online'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: server
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=@reporters/github --test-reporter-destination=stdout tests/live/${{ matrix.part == 'online' && 'online' || 'site' }}.test.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
