@@ -1271,3 +1271,113 @@ test('rules messages keep the colours', () => {
   const g = P.resign(P.start(B.fromFen(), null, null, { names: { w: 'Anna', b: 'Ben' } }), 0, 'w');
   assert.equal(P.resultText(g.game.result).why, 'White resigned');
 });
+
+// Online games (OnlineCore): the rules are the same, but what the prover says comes from the room's list
+const onlineGame = (proven, tc = null, fen) =>
+  P.start(B.fromFen(fen), tc, '2026.12.30', {
+    id: 'abcdefghjk-0',
+    online: { code: 'abcdefghjk', g: 0, you: 'w', proven: { w: false, b: false, ...proven } },
+  });
+const moves = (g, ucis, now = () => 0) =>
+  ucis.reduce((x, u, i) => P.move(x, CC.stepFromUci(B.pos(B.go(x, x.steps.length - 1)), u), now(i)), g);
+test('an online game never asks the local prover', () => {
+  P.setProver(() => true);
+  try {
+    const g = onlineGame();
+    assert.equal(g.game.result, null);
+    assert.equal(g.game.id, 'abcdefghjk-0');
+    const m = moves(g, ['e2e4']);
+    assert.equal(m.game.result, null);
+    assert.equal(P.recheck(m, 5), m);
+    assert.equal(B.restore(B.save(m)).game.result, null);
+    const both = { ...m, game: { ...m.game, online: { ...m.game.online, proven: { w: true, b: true } } } };
+    assert.deepEqual(P.recheck(both, 5).game.result, { result: '1/2-1/2', reason: 'dead' });
+    // a game here, begun from an online one's board, asks it again
+    assert.equal(P.start(both, null, null).game.result.reason, 'dead');
+    P.setProver(null);
+    assert.equal(P.start(both, null, null).game.result, null);
+  } finally {
+    P.setProver(null);
+  }
+});
+test('a takeback by a side goes back to before its own last move', () => {
+  const g = onlineGame(),
+    left = (ucis, side) => P.takeback(moves(g, ucis), 0, side).steps.length;
+  assert.equal(left(['e2e4', 'e7e5'], 'w'), 0);
+  assert.equal(left(['e2e4', 'e7e5', 'g1f3'], 'w'), 2);
+  assert.equal(left(['e2e4', 'e7e5', 'g1f3'], 'b'), 1);
+  const one = moves(g, ['e2e4']);
+  assert.equal(P.takeback(one, 0, 'b'), one);
+  assert.equal(P.takeback(one, 0).steps.length, 0, 'without a side, the last move');
+});
+test('a takeback of two moves takes both increments off', () => {
+  const g = moves(onlineGame({}, '5+3'), ['e2e4', 'e7e5'], (i) => 1000 + i * 2000);
+  assert.deepEqual(g.game.clock.left, { w: 303000, b: 301000 });
+  const t = P.takeback(g, 4000, 'w');
+  assert.deepEqual(t.game.clock.left, { w: 299000, b: 298000 });
+  assert.equal(t.game.clock.since, 4000);
+  assert.deepEqual(t.game.clock.clk, []);
+});
+test('a player who left loses, or draws', () => {
+  const g = moves(onlineGame({}, '5+3'), ['e2e4'], () => 0);
+  assert.deepEqual(P.leave(g, 1000, 'b', true).game.result, { result: '1-0', reason: 'left', side: 'b' });
+  assert.deepEqual(P.leave(g, 1000, 'b', false).game.result, { result: '1/2-1/2', reason: 'left', side: 'b' });
+  assert.equal(P.leave(g, 1000, 'b', true).game.clock.since, null);
+  assert.equal(P.leave(g, 300000, 'b', true).game.result.reason, 'time', 'the flag fell first');
+  const over = P.resign(g, 1000, 'w');
+  assert.equal(P.leave(over, 2000, 'b', true), over);
+});
+test('a loss on time becomes a draw once the winner is proven unable to mate', () => {
+  const g = P.flag(
+      moves(onlineGame({}, '5+3'), ['e2e4'], () => 0),
+      300000,
+    ),
+    prove = (b, proven) => ({ ...b, game: { ...b.game, online: { ...b.game.online, proven } } });
+  assert.equal(g.game.result.result, '1-0');
+  assert.equal(P.lateDraw(g), g);
+  const loser = prove(g, { w: false, b: true });
+  assert.equal(P.lateDraw(loser), loser, 'the proof is of the loser');
+  assert.deepEqual(P.lateDraw(prove(g, { w: true, b: false })).game.result, {
+    result: '1/2-1/2',
+    reason: 'time',
+    side: 'b',
+  });
+  const resigned = prove(P.resign(moves(onlineGame(), ['e2e4']), 0, 'b'), { w: true, b: true });
+  assert.equal(P.lateDraw(resigned), resigned);
+});
+test('an online game comes back from storage', () => {
+  const g = moves(onlineGame({ b: true }, '5+3'), ['e2e4'], () => 1000),
+    back = B.restore(B.save(g), 5000);
+  assert.deepEqual(back.game.online, g.game.online);
+  assert.equal(back.game.id, g.game.id);
+  assert.equal(back.game.clock.since, null, 'its clocks are the room’s to run');
+  for (const win of [true, false]) {
+    const left = P.leave(g, 2000, 'b', win);
+    assert.deepEqual(B.restore(B.save(left), 5000).game.result, left.game.result);
+  }
+  const bad = [
+    'x',
+    null,
+    {},
+    { code: 'abc', g: -1, you: 'w', proven: {} },
+    { code: 'abcdefghjk', g: 0, you: 'z', proven: {} },
+    { code: 'abcdefghjk', g: 0, you: 'w' },
+  ];
+  for (const online of bad)
+    assert.equal('online' in B.restore({ ...B.save(g), game: { ...g.game, online } }).game, false);
+});
+test('a game somebody left reads back from its PGN', () => {
+  const g = moves(onlineGame(), ['e2e4']);
+  for (const [win, score, why, long] of [
+    [true, '1–0', 'Black left', 'Black left the game'],
+    [false, '½–½', 'Draw: Black left', 'Draw: Black left the game'],
+  ]) {
+    const x = P.leave(g, 0, 'b', win),
+      r = x.game.result;
+    assert.deepEqual(P.ending({ r }), { score, why });
+    assert.equal(P.resultText(r).why, long);
+    const termination = /\[Termination "([^"]*)"\]/.exec(P.pgn(x))[1];
+    assert.equal(termination, why);
+    assert.deepEqual(P.ending({ pgn: { result: r.result, termination } }), { score, why });
+  }
+});
