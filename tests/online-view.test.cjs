@@ -431,11 +431,13 @@ test('what a link does to a page that is busy with something else', () => {
   const free = B.fromFen(),
     playing = boardOf(begun()),
     other = '23456789ab',
-    step = (x) => V.linkStep({ code: CODE, invite: null, waiting: false, board: free, hasSeat: false, ...x });
+    step = (x) =>
+      V.linkStep({ code: CODE, invite: null, waiting: false, board: free, editing: false, hasSeat: false, ...x });
   assert.equal(step(), 'join');
   assert.equal(step({ board: null }), 'join', 'over a loaded game');
   assert.equal(step({ board: playing }), 'stay', 'the game on the board');
   assert.equal(step({ board: playing, code: other }), 'join');
+  assert.equal(step({ board: playing, editing: true }), 'join', 'the game under the editor');
   assert.equal(step({ board: P.endOnline(playing, 'gone') }), 'join', 'it says so again');
   assert.equal(step({ invite: { code: CODE }, waiting: true }), 'stay', 'the invite waiting here');
   assert.equal(step({ invite: { code: other }, waiting: true }), 'cancel first');

@@ -80,6 +80,8 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
     setR(now);
     if (code === was.code && games === was.games && now.why === was.why && (!s || s.broken === was.broken)) return;
     seen.current = { code, games, why: now.why, broken: s && s.broken };
+    // a room the page has left (for the editor, say) has no more say on its board
+    if (now.why === 'left') return;
     const inv = inviteRef.current,
       held = store.get().board,
       id = held && held.game && held.game.id,
@@ -349,7 +351,10 @@ function OnlineStatus({ board, online, onMove, idle }) {
         {notice && notice.actions.length > 0 && row(notice.actions.map(button))}
       </div>
       {view.note && (
-        <span style={{ display: 'block', marginTop: tx(14), font: `500 ${tx(16)}px/1.4 ${SANS}`, color: C.blunder }}>
+        <span
+          role="status"
+          style={{ display: 'block', marginTop: tx(14), font: `500 ${tx(16)}px/1.4 ${SANS}`, color: C.blunder }}
+        >
           {view.note}
         </span>
       )}
@@ -400,12 +405,16 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
   const [who, setWho] = React.useState(name),
     field = React.useRef(null);
   const { link, waiting, warn } = view || {};
+  // the link comes once the dialog is open: ready to be copied, as if it had been there
+  React.useEffect(() => {
+    if (link && field.current) field.current.focus();
+  }, [link]);
   // Esc on the question is Keep waiting
   const close = asking ? () => onAsk(false) : waiting ? () => onAsk(true) : onClose;
   const canShare = !!link && !!navigator.share && window.matchMedia('(pointer: coarse)').matches;
   const buttons = asking ? (
     <React.Fragment>
-      <button type="button" className="twk-btn secondary" autoFocus onClick={() => onAsk(false)}>
+      <button key="keep" type="button" className="twk-btn secondary" autoFocus onClick={() => onAsk(false)}>
         Keep waiting
       </button>
       <button type="button" className="twk-btn danger" onClick={onCancel}>
@@ -467,7 +476,6 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
             ref={field}
             className="xfer-field"
             readOnly
-            data-autofocus
             aria-label="Invite link"
             translate="no"
             value={link}
@@ -476,7 +484,11 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
           <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
         </div>
       )}
-      {warn && <div className="dlg-msg">{warn}</div>}
+      {warn && (
+        <div className="dlg-msg" role="status">
+          {warn}
+        </div>
+      )}
       {asking && (
         <div className="invite-ask" role="alert">
           Cancel this invite? The link will stop working.

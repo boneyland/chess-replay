@@ -277,8 +277,8 @@
 
   // What the page does with an invite's link (code): 'stay' when it is in that room already, 'cancel first' when an invite
   // of its own waits (waiting), whose dialog asks; else 'join'
-  function linkStep({ code, invite: open, waiting, board, hasSeat }) {
-    const here = open ? open.code : wanted({ invite: null, board, editing: false, hasSeat });
+  function linkStep({ code, invite: open, waiting, board, editing, hasSeat }) {
+    const here = open ? open.code : wanted({ invite: null, board, editing, hasSeat });
     if (here === code) return 'stay';
     return open && waiting ? 'cancel first' : 'join';
   }

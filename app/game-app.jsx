@@ -671,6 +671,7 @@ function GameApp() {
       invite,
       waiting: !!inviteView && inviteView.waiting,
       board,
+      editing: !!editing,
       hasSeat: online.hasSeat(code),
     });
     if (step === 'join') join();
