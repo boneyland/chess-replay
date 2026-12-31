@@ -306,8 +306,9 @@ function DialogChoice({ label, value, options, onChange }) {
 }
 
 // A player's name in the Play dialogs; none: what shows when it is left empty. Cut to the longest name kept, not by
-// maxLength, which counts an emoji as two; text still being composed is left alone until it is done
-function NameField({ label, none, value, onChange }) {
+// maxLength, which counts an emoji as two; text still being composed is left alone until it is done. focus: it takes the
+// dialog's first focus
+function NameField({ label, none, value, onChange, focus }) {
   const { clipName } = window.PlayCore;
   return (
     <label className="play-name">
@@ -319,6 +320,7 @@ function NameField({ label, none, value, onChange }) {
         spellCheck={false}
         autoComplete="off"
         dir="auto"
+        data-autofocus={focus ? '' : undefined}
         value={value}
         onChange={(e) => onChange(e.nativeEvent.isComposing ? e.target.value : clipName(e.target.value))}
         onCompositionEnd={(e) => onChange(clipName(e.target.value))}
@@ -420,8 +422,12 @@ function Chess960Dialog({ pick, onOpen, onClose }) {
   );
 }
 
-// Play vs human or vs computer (mode): where the game starts (the starting position, or the open board's set-up position
-// when it has one), the clock, and against Stockfish the side the player takes (side: 'w', 'b' or 'random', resolved when
+const PLAY_MODES = { human: 'Play vs human', online: 'Play online', stockfish: 'Play vs computer' };
+// what the Play dialog's button does, and the editor's that sets up its position
+const startLabel = (mode) => (mode === 'online' ? 'Create invite link' : 'Start game');
+
+// Play vs human, online or vs computer (mode): where the game starts (the starting position, or the open board's set-up position
+// when it has one), the clock, and online or against Stockfish the side the player takes (side: 'w', 'b' or 'random', resolved when
 // the game starts). onStart({ fen, tc, you })
 // Start from: the starting position, or a set-up one: the board's, or with none set up, one set up in the editor first
 // (onSetUp, with the dialog's choices). initial: the choices to open with (back from the editor), else the defaults
@@ -432,8 +438,8 @@ function Chess960Dialog({ pick, onOpen, onClose }) {
 // position) plays on from it with those moves: onStart({ here, tc, you })
 // pick960: Start from › Chess960's Random / number choice to open with (Settings'); that start is
 // onStart({ fen, chess960, pick960, tc, you }), the number drawn or typed, and pick960 the choice to remember
-// names { w, b, you }: the names last given; every choice above has names too, as typed: { w, b }, or { you } against
-// the computer
+// names { w, b, you }: the names last given; every choice above has names too, as typed: { w, b }, or { you } where the
+// player has a side. Online, onStart makes the invite rather than a game
 function PlayDialog({
   mode = 'human',
   setUpFen,
@@ -448,7 +454,9 @@ function PlayDialog({
   onFromImage,
   onClose,
 }) {
-  const sfGame = mode === 'stockfish';
+  const sfGame = mode === 'stockfish',
+    online = mode === 'online',
+    one = sfGame || online; // one player here, who has a side
   const at =
     here && (here.moves.length || (here.fen !== window.ChessCore.START_FEN && here.fen !== setUpFen)) ? here : null;
   const [from, setFrom] = React.useState(initial ? initial.from : at ? 'here' : setUpFen ? 'setup' : 'start');
@@ -463,7 +471,7 @@ function PlayDialog({
     is960 = from === '960';
   const bad960 = is960 && !c960.random && no960(c960.no) == null;
   const [focusNo] = React.useState(bad960);
-  const choices = { tc, you: sfGame ? you : null, names: sfGame ? { you: who.you } : { w: who.w, b: who.b } };
+  const choices = { tc, you: one ? you : null, names: one ? { you: who.you } : { w: who.w, b: who.b } };
   const start = () => {
     if (image) return onFromImage(choices);
     if (editFirst) return onSetUp(choices);
@@ -485,10 +493,15 @@ function PlayDialog({
   );
   const n = at ? at.moves.length : 0;
   return (
-    <DialogBox label={sfGame ? 'Play vs computer' : 'Play vs human'} part="play" onClose={onClose}>
+    <DialogBox label={PLAY_MODES[mode]} part="play" onClose={onClose}>
       <div className="play-row play-names">
-        {sfGame ? (
-          <NameField label="Your name" none="You" value={who.you} onChange={(you) => setWho({ ...who, you })} />
+        {one ? (
+          <NameField
+            label="Your name"
+            none={online ? 'White or Black' : 'You'}
+            value={who.you}
+            onChange={(you) => setWho({ ...who, you })}
+          />
         ) : (
           <React.Fragment>
             <NameField label="White" none="White" value={who.w} onChange={(w) => setWho({ ...who, w })} />
@@ -507,7 +520,7 @@ function PlayDialog({
       </div>
       <DialogChoice label="Start from" value={from} options={froms} onChange={setFrom} />
       {is960 && <Chess960Pick random={c960.random} no={c960.no} onChange={setC960} focus={focusNo} />}
-      {sfGame && (
+      {one && (
         <DialogChoice
           label="You play"
           value={you}
@@ -530,14 +543,16 @@ function PlayDialog({
       {from === 'here' && at && (
         <div className="dlg-note play-here-note">
           {n
-            ? `The game goes on from the position on the board, keeping the ${n} move${n === 1 ? '' : 's'} before it; Take back stops there.`
+            ? `The game goes on from the position on the board, keeping the ${n} move${n === 1 ? '' : 's'} before it; ${online ? 'a takeback' : 'Take back'} stops there.`
             : 'The game starts from the position on the board.'}
         </div>
       )}
       <div className="dlg-note">
         {sfGame
           ? `The computer, Stockfish 19 (a chess engine), plays at full strength and replies after a short pause; the board stays on your side. It says when one of your moves is an inaccuracy, a mistake or a blunder, and Hint shows its best move, ${window.PlayCore.HINTS} times a game. Take back is a button by Resign.`
-          : 'Two players at this screen. The board turns after each move, so the side to move plays from the bottom; Take back is a button by Resign. Stockfish stays off until the game ends.'}
+          : online
+            ? 'You get a link to send to a friend, and the game starts when they open it. The board stays on your side. Stockfish, the explorer and the tablebase stay off until the game ends.'
+            : 'Two players at this screen. The board turns after each move, so the side to move plays from the bottom; Take back is a button by Resign. Stockfish stays off until the game ends.'}
       </div>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" onClick={onClose}>
@@ -550,18 +565,23 @@ function PlayDialog({
           disabled={bad960}
           onClick={start}
         >
-          {image ? 'Choose image…' : editFirst ? 'Set up position…' : 'Start game'}
+          {image ? 'Choose image…' : editFirst ? 'Set up position…' : startLabel(mode)}
         </button>
       </div>
     </DialogBox>
   );
 }
 
-// Asks before something leaves a game in progress (it stays in My games)
-function LeaveDialog({ onLeave, onStay }) {
+// Asks before something leaves a game in progress (it stays in My games). online: it goes on without the player; clock:
+// it has one
+function LeaveDialog({ online, clock, onLeave, onStay }) {
   return (
     <DialogBox label="Leave this game?" part="leave-game" onClose={onStay}>
-      <div className="dlg-note">It stays in My games, its clocks stopped until you resume it there.</div>
+      <div className="dlg-note">
+        {online
+          ? `${clock ? 'Your clock keeps running, and after' : 'After'} 5 minutes your opponent may claim the win. You can rejoin from My games until then.`
+          : 'It stays in My games, its clocks stopped until you resume it there.'}
+      </div>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" data-autofocus onClick={onStay}>
           Keep playing
@@ -575,7 +595,7 @@ function LeaveDialog({ onLeave, onStay }) {
 }
 
 // My games: the kept games (GamesCore), newest first. A finished game replays as a loaded game, one in progress resumes
-// on the board (the one on the board now can't be resumed or deleted); Delete asks in its row
+// on the board, or is rejoined, online (the one on the board now can't be resumed or deleted); Delete asks in its row
 function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }) {
   const P = window.PlayCore,
     G = window.GamesCore;
@@ -603,12 +623,14 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
           {rows.map(({ e, b, why }) => {
             const g = b ? b.game : e.board.game,
               own = b ? P.played(b) : 0,
-              r = b && g.result && P.resultText(g.result),
+              ended = b && g.online && g.online.ended,
+              r = b && (g.result ? P.resultText(g.result) : ended && P.endedText(ended)),
               turn = b && gameTurn(b) === 'w' ? 'White' : 'Black';
             const head = !b ? 'Can’t be opened' : r ? `${r.score} · ${r.why}` : `In progress · ${turn} to move`;
             const meta = (
               b
                 ? [
+                    g.online && `online · you played ${sideName(g.online.you)}`,
                     g.mode === 'stockfish' && `vs computer · you played ${sideName(g.you)}`,
                     window.ChessCore.fmtDate(g.date),
                     g.tc || 'no clock',
@@ -669,7 +691,7 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
                   <div className="games-btns">
                     {b && (
                       <button type="button" className="twk-btn" onClick={() => (r ? onReplay(e) : onResume(e))}>
-                        {r ? 'Replay' : 'Resume'}
+                        {r ? 'Replay' : g.online ? 'Rejoin' : 'Resume'}
                       </button>
                     )}
                     <button
@@ -690,7 +712,8 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
         </ul>
       ) : (
         <div className="dlg-note">
-          No games yet. A game of Play vs human or Play vs computer is kept here from its first move.
+          No games yet. A game of Play vs human or Play vs computer is kept here from its first move, one of Play online
+          from its start.
         </div>
       )}
       <div className="dlg-note">

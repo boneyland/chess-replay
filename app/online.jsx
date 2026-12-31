@@ -30,7 +30,7 @@ const NOT_TOLD = 'The game server couldn’t be told, so the link works until it
 //   opponent is }, when the game on the board is this room's; else null (joining, or before the list)
 // - play(step), act(id: a panel's action)
 // - invite: { code, made, err, asks } while the invite dialog has something to show, or null (asks: a link's room, not
-//   joined until open(code) without asks); make(setup) and retry() ask the server for a room; open(code, { asks }) joins
+//   joined until open(code) without asks); make(setup, name) and retry() ask the server for a room; open(code, { asks }) joins
 //   one, leave() lets it go; cancel(then) tells the server that an invite is off, then calls then
 // - hasSeat(code): this browser has a seat there; note, clearNote: what a cancelled invite left to say
 function useOnlineGame({ store, board, editing, commitBoard, name }) {
@@ -130,10 +130,11 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
     };
   }, [room]);
 
-  const make = async (setup) => {
+  const make = async (setup, as = latest.current.name) => {
     const n = ++makes.current;
+    clearTimeout(cancelling.current);
     setInvite({ made: null, code: null, setup });
-    const got = window.ROOMS_URL ? await room.make({ name: latest.current.name, setup }) : { err: 'none' };
+    const got = window.ROOMS_URL ? await room.make({ name: as, setup }) : { err: 'none' };
     if (n !== makes.current) {
       // cancelled meanwhile
       if (got.code) seats.remove(got.code);
@@ -380,5 +381,116 @@ function OnlineInfo({ board }) {
         )}
       </div>
     </Panel>
+  );
+}
+
+// The invite's dialog. view: OnlineView.invite's words and actions, or null for a link's room not joined yet, which asks
+// for the player's name (name: the last one given) first: onJoin(name). The maker's shows the link; closing it while the
+// invite waits asks (asking; onAsk(true or false)), since it takes the invite with it: onCancel
+function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, onAct }) {
+  const [who, setWho] = React.useState(name),
+    field = React.useRef(null);
+  const { link, waiting, warn } = view || {};
+  // Esc on the question is Keep waiting
+  const close = asking ? () => onAsk(false) : waiting ? () => onAsk(true) : onClose;
+  const canShare = !!link && !!navigator.share && window.matchMedia('(pointer: coarse)').matches;
+  const buttons = asking ? (
+    <React.Fragment>
+      <button type="button" className="twk-btn secondary" autoFocus onClick={() => onAsk(false)}>
+        Keep waiting
+      </button>
+      <button type="button" className="twk-btn danger" onClick={onCancel}>
+        Cancel invite
+      </button>
+    </React.Fragment>
+  ) : (
+    <React.Fragment>
+      <button
+        type="button"
+        className="twk-btn secondary"
+        data-autofocus={view && !link ? '' : undefined}
+        onClick={close}
+      >
+        {waiting ? 'Cancel invite' : view && view.bad ? 'Close' : 'Cancel'}
+      </button>
+      {!view && (
+        <button type="submit" className="twk-btn">
+          Join game
+        </button>
+      )}
+      {canShare && (
+        // (closing the phone's share sheet without a choice is an error to share())
+        <button type="button" className="twk-btn" onClick={() => navigator.share({ url: link }).catch(() => {})}>
+          Share link
+        </button>
+      )}
+      {view &&
+        view.actions.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={a.primary ? 'twk-btn' : 'twk-btn secondary'}
+            onClick={() => onAct(a.id)}
+          >
+            {a.label}
+          </button>
+        ))}
+    </React.Fragment>
+  );
+  const body = (
+    <React.Fragment>
+      {view ? (
+        <div className={view.bad ? 'dlg-msg' : 'dlg-note'} role={view.bad ? 'alert' : 'status'}>
+          {view.text}
+        </div>
+      ) : (
+        <React.Fragment>
+          <div className="dlg-note">A friend has invited you to a game of chess. It starts when you join.</div>
+          <div className="play-row play-names">
+            <NameField label="Your name" none="White or Black" value={who} onChange={setWho} focus />
+          </div>
+          <div className="dlg-note">Either of you can cancel the game until both have moved.</div>
+        </React.Fragment>
+      )}
+      {link && (
+        <div className="xfer-row">
+          <input
+            ref={field}
+            className="xfer-field"
+            readOnly
+            data-autofocus
+            aria-label="Invite link"
+            translate="no"
+            value={link}
+            onFocus={(e) => e.target.select()}
+          />
+          <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
+        </div>
+      )}
+      {warn && <div className="dlg-msg">{warn}</div>}
+      {asking && (
+        <div className="invite-ask" role="alert">
+          Cancel this invite? The link will stop working.
+        </div>
+      )}
+      <div className="dlg-btns">{buttons}</div>
+    </React.Fragment>
+  );
+  return (
+    <DialogBox label="Play online" part="invite" onClose={close}>
+      {view ? (
+        body
+      ) : (
+        <form
+          className="invite-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onJoin(who);
+          }}
+        >
+          {body}
+        </form>
+      )}
+    </DialogBox>
   );
 }

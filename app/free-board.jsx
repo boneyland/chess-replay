@@ -606,7 +606,7 @@ function FreeBoard({ board: kept, onChange, tw, setTweak, onLichess, sf, nav, or
   const frame = useFrame();
   // a Chess960 board (its start, whatever the rights are now) has no opening names or explorer content (standard chess
   // only); its Commentary box stays, with the tablebase where it applies
-  const std = !window.ChessCore.is960(board.start.pos);
+  const std = !window.ChessCore.is960(kept.start.pos);
   // an online game, its room's list once there (playing); and the player's move that the list doesn't have yet, shown after
   // its last one while the viewer is there
   const net = kept.game && kept.game.online ? online : null,

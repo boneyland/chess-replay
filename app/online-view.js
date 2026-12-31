@@ -275,6 +275,14 @@
     return isOver(board) && !hasSeat ? null : o.code;
   }
 
+  // What the page does with an invite's link (code): 'stay' when it is in that room already, 'cancel first' when an invite
+  // of its own waits (waiting), whose dialog asks; else 'join'
+  function linkStep({ code, invite: open, waiting, board, hasSeat }) {
+    const here = open ? open.code : wanted({ invite: null, board, editing: false, hasSeat });
+    if (here === code) return 'stay';
+    return open && waiting ? 'cancel first' : 'join';
+  }
+
   // What the room's list changes on the page: { board, earlier }. board: the one to show, or null for no change: only
   // the invite's room, or that of the game held (the page's board at this moment), has a say, so a late word never
   // replaces a board just opened. A room that can't be joined any more ends the game held, unless My games (kept: its
@@ -292,5 +300,5 @@
     return { board: ours || code === r.code ? roomBoard(r) : null, earlier };
   }
 
-  window.OnlineView = { link, codeIn, panel, invite, follow, wanted, commits };
+  window.OnlineView = { link, codeIn, panel, invite, follow, wanted, linkStep, commits };
 })();
