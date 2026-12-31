@@ -1,6 +1,6 @@
 # Online play
 
-[Spec](../spec.md) › what is built. **Only the room server is built** (2026-12-30): nothing in the page uses it yet. The design of the whole, and what the page still needs, is in the [roadmap](../roadmap.md) (Online play).
+[Spec](../spec.md) › what is built. **Built so far** (2026-12-31): the room server, and the page's side without its interface ([The page's side](#the-pages-side)): nothing on screen uses it yet. The design of the whole, and what is still to come, is in the [roadmap](../roadmap.md) (Online play).
 
 The server (`server/`) keeps score for two players and knows no chess: it gives out the two seats of a room, then numbers, timestamps, stores and passes on their messages, never reading a message's `body`. The two pages play the game from that list.
 
@@ -32,8 +32,46 @@ What the page has to keep to:
 - **The 5 minutes** before Claim win run from the opponent's `since`, or from the waiting player's own latest `back` if that is later, and end at the opponent's `back`. A claim's `at` is what decides, on both pages. Without the second rule a player back from a long outage would be offered a win at once.
 - **Cancelling** once both have joined is only passed on: the page sends `over` after it, as after every end of a game, or a rematch is refused and the room isn't deleted.
 - It sends its `over` before it agrees to a rematch, and never after `next`: the server would take the new game for ended.
-- It waits for `joined` with a time limit of its own. Cloudflare's local runtime passes a close on only to a page that has sent something; the real one is not checked yet.
+- It waits for `joined` with a time limit of its own. Cloudflare's local runtime passes a close on only to a page that has sent something; the real one passes it on, but a page that never joined heard its 4006 after 20 s, not 10 (checked 2026-12-30).
 - Both pages' rules versions are in `create` and `join`; one that changes on a later join (a reload after a deploy) is not passed on.
+
+## The page's side
+
+- `app/online-core.js` (`OnlineCore`): the list read as the room's games. Pure, and the same on both pages (but for the game's date, which is in the browser's time zone): every time is an entry's `at`, and every proof is one both pages have sent, never this browser's prover alone. An online game is a vs-human game of `PlayCore`'s with `game.online` (`{ code, g, you, proven }`).
+- `app/online-room.js` (`OnlineRoom`): making a room, joining, sending, coming back, and this browser's seat keys (`chess-video.rooms.v1`, the newest ten; Clear saved data forgets them). Where a key can't be stored (storage full or blocked) the game goes on, but a reload loses the seat: `get().seatKept` says so.
+- `window.ROOMS_URL`, written by `build.cjs` from the page's own address, says which server a build talks to, and its CSP allows only that one: the site's, the PR previews', or, for a build on this machine, one on port 8788.
+- `OnlineCore.RULES` is the rules version. Any change that makes the same list give another game raises it (`tests/online-core.test.cjs` has a fixture that fails then), and two pages with different ones don't start.
+
+### Bodies
+
+`g` is the game's number in the room, from 0. `rev` is the `n` of the last entry that changed the board, so a message made for another position is known, and ignored.
+
+| kind | body | counts when |
+|---|---|---|
+| `create` | `setup: { tc, side, fen, chess960?, moves? }` | `side` is the creator's; `moves` led to the start position and count towards repetitions (left out, for the position alone, when the setup is over 3000 bytes) |
+| `move` | `{ rev, uci, key }` | it is the seat's turn; `key` names the position after it (`PlayCore.positionKey`) |
+| `offer` | `{ g, what }`, and `rev` for a draw or a takeback | `draw` or `takeback` in a game that goes on, `rematch` after one; one open offer each |
+| `answer` | `{ to, yes }` | `to` is the `n` of the other's open offer (a rematch is agreed to with `next`, only declined with this) |
+| `claim` | `{ rev, what: 'draw' }`, `{ g, what: 'left-win' }` or `'left-draw'` | a draw by the rules, on the seat's turn; or the opponent away for 5 minutes, and for the win a side that can still mate |
+| `resign`, `flag`, `over` | `{ g }` | a `flag` only if the time is out by its `at`; `over` always |
+| `proof` | `{ g, j, key, side }` | `side` can't mate from the position after step `j` (-1 the start), which is still on the board |
+| `cancel` | `{ g }`, or with `why: 'mismatch'` | until both sides have moved; a mismatch at any time |
+| `next` | `{ to }` | the other's open rematch offer |
+
+- **A takeback** goes back to before the asker's own last move: one move, or two once the opponent has replied. Any move ends the request.
+- **A draw offer** stands until the other player answers or moves; the asker's own move leaves it. One made before a move of the opponent's (or a takeback) that the list had first counts for nothing: it was about another position.
+- **The 5 minutes** also never start before the game does, so a rematch agreed to with a player who has gone gives nobody a win at once.
+- **The pages disagree** when a move with the current `rev` is illegal or gives another position than its `key`. The game stops with no result, on both pages (`cancel` with `why`). A tampered page could get out of a lost game this way: accepted, between friends.
+- **Proofs**: a side can't mate any more once both pages have sent a proof for it, for the same position or not. A takeback past a proof's position ends it. A dead position ends the game when the last proof arrives; a loss on time becomes a draw, after a rematch too.
+- **Sent unasked** (`OnlineCore.duties`): that a flag fell (again after a second if it was too early), `over`, and a disagreement.
+
+### The connection
+
+- No answer to a join, a ping or a request for a room in 10 s, and the page gives it up. It tries again after 0.5, 1, 2, 4, 8, then every 10 s, at once when woken (back online, the tab shown); the gaps start over once a ping has been answered.
+- What isn't in the list yet is kept and sent again after a join, unless it can't count any more (`OnlineCore.stale`). A report refused as `full` isn't sent again.
+- The server's time is this page's clock plus what `joined` said the difference was, no later than an entry of ours says it was when we sent it on this connection, and above all never earlier than the last entry (so a computer's clock changed during a game puts itself right).
+- After a join that wasn't answered, a 4001 within 30 s of getting back in is taken, once, for that join arriving late, not for another tab: the page connects again. So a second tab opened just then may be the one that is turned away; opening it again works.
+- A prover that couldn't say (not loaded, or it gave up) is asked again after 30 s while the position still matters.
 
 ## Who is away
 
@@ -61,4 +99,6 @@ Cloudflare's request logs are off, as an address holds its room's code.
 
 CI's `rooms` job runs the tests in `server/test/`, the whole server included, run locally by `cf dev` (once as it is, once with shorter waits and injected faults). Then `rooms-deploy` runs `server/deploy.sh`: the live server from `main`, the test server from a PR that changes `server/`. It deploys only when `GET /version` (a hash of `server/` without its tests and the script) isn't its own, as a deploy cuts every live connection, and the live one only from what `main` holds now, so an old run started again can't put an old server back. A PR that leaves the server alone deploys the test server only if there is none. A server that is down or past its daily limit doesn't hold a push that leaves it alone. Render waits for the job, so the server is up before the page. Without a token (a fork's PR, or no account yet) it says so and passes; on `main`, once `ROOMS_SUBDOMAIN` is set, a missing token fails it.
 
-It needs the secrets `CLOUDFLARE_API_TOKEN` (limited to editing Workers) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `ROOMS_SUBDOMAIN`, the account's `workers.dev` subdomain. **Not set up yet**, so nothing is deployed.
+It needs the secrets `CLOUDFLARE_API_TOKEN` (limited to editing Workers) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `ROOMS_SUBDOMAIN`, the account's `workers.dev` subdomain. Set up 2026-12-30; both servers are deployed.
+
+Checked on Cloudflare 2026-12-30: two players connected for 10 minutes, only pinging, used 0.03 GB-s of the free plan's 13,000 a day (about 80 had the room stayed awake), and about 50 of its 100,000 stored rows. So rows are the limit met first, at very roughly 300 hours of play a day.

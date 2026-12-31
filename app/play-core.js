@@ -11,7 +11,9 @@
 // that led there: from, when set, is how many of the board's steps came before the game, which takebacks never reach,
 // the clocks and critique leave alone, and repetitions count. clk and critique's j still index the game's moves (clk
 // from the first move of the game, j the board's step). names { w, b }, when a player gave one: the players' names, ''
-// for a side without (against Stockfish only the player's). Like boards, games are never mutated; `now` is a time in ms.
+// for a side without (against Stockfish only the player's). An online game (OnlineCore) is a vs-human one with online
+// { code, g, you, proven: { w, b } }: its room, its number there, this browser's side, and the sides both browsers have
+// proven unable to mate, which is all it knows of the prover (so both end it alike). Like boards, games are never mutated; `now` is a time in ms.
 (function () {
   const CC = () => window.ChessCore;
   const sqColor = (i) => ((i % 8) + Math.floor(i / 8)) % 2; // a8 (0) is light: 0 light, 1 dark
@@ -175,6 +177,7 @@
   // color proven unable to mate in the board's last position, or in any position before it on the line: a side that
   // can't mate stays unable after any legal move, so a proof outlives a later position's pending or undecided search
   function provenUnable(board, color) {
+    if (board.game && board.game.online) return board.game.online.proven[color];
     if (!prover) return false;
     if (prover(board.start.pos, color) === true) return true;
     for (const s of board.steps) if (prover(s.pos, color) === true) return true;
@@ -245,10 +248,10 @@
   }
 
   // A new game from the board's start: no moves yet, the clocks full and stopped (they start with the first move).
-  // opts { mode: 'human' | 'stockfish', you: 'w' | 'b', keep, names } (vs human by default; you only against Stockfish; keep:
+  // opts { mode: 'human' | 'stockfish', you: 'w' | 'b', keep, names, id, online } (vs human by default; you only against Stockfish; keep:
   // from the move shown, keeping the moves up to it, and dropping those after). names { w, b }: the players', either
-  // left out or empty for none
-  function start(board, tc, date, { mode = 'human', you = 'w', keep = false, names } = {}) {
+  // left out or empty for none. id, online: an online game's own
+  function start(board, tc, date, { mode = 'human', you = 'w', keep = false, names, id, online } = {}) {
     const n = keep ? board.upto + 1 : 0,
       t = parseTc(tc),
       b = { ...board, steps: board.steps.slice(0, n), upto: n - 1 };
@@ -258,11 +261,12 @@
       ...b,
       game: {
         ...head,
-        id: newId(),
+        id: id || newId(),
         tc: t ? tc : null,
         date: date || today(),
         clock,
-        result: outcome(b, mode !== 'stockfish'),
+        result: outcome(online ? { ...b, game: { online } } : { ...b, game: null }, mode !== 'stockfish'),
+        ...(online ? { online } : {}),
         ...(n ? { from: n } : {}),
         ...namesOf(names, head.you),
         ...(head.you ? { critique: [], hints: [] } : {}),
@@ -322,12 +326,15 @@
     if (!inProgress(b)) return b;
     const result = outcome(b, claims(b));
     if (!result) return b;
-    return withGame(b, { clock: b.game.clock ? charged(b, now) : b.game.clock, result });
+    let clock = b.game.clock && charged(b, now);
+    // the time may have run out with no flag reported (an online game's)
+    if (clock) clock = { ...clock, left: { w: Math.max(0, clock.left.w), b: Math.max(0, clock.left.b) } };
+    return withGame(b, { clock, result });
   }
 
   // Whether a takeback can go at `now`: in a game in progress, with a move to take back (against Stockfish, one of the
   // player's), and time left on each clock once the increments of the moves taken back come off
-  const canTakeback = (b, now) => takeback(b, now) !== b;
+  const canTakeback = (b, now, side) => takeback(b, now, side) !== b;
 
   // The last move taken back, while the game goes on: the time used stays used (a takeback never buys time), the move's
   // increment goes with it, and the side to move's clock runs on, every move taken back too (the game has begun). null when
@@ -353,20 +360,23 @@
   }
   // Against Stockfish, moves go until one of the player's has (its reply and the player's move, or just the player's move
   // while it thinks), so it is the player's turn again; their critique goes with them. A flag fall on the way ends it there.
+  // So they do for `side`, whose player asked for it in an online game; else vs human the last move goes, whoever's.
   // The board as it was when there is nothing to take back, or it is refused (takeOne)
-  function takeback(b, now) {
+  function takeback(b, now, side) {
     if (!inProgress(b) || !played(b)) return b;
-    if (!isSf(b)) return takeOne(b, now) || b;
-    if (!b.steps.some((s, j) => j >= fromOf(b) && moverOf(b, j) === b.game.you)) return b;
+    const who = isSf(b) ? b.game.you : side;
+    if (!who) return takeOne(b, now) || b;
+    if (!b.steps.some((s, j) => j >= fromOf(b) && moverOf(b, j) === who)) return b;
     let x = b;
     for (;;) {
-      const mine = moverOf(x, x.steps.length - 1) === x.game.you,
+      const mine = moverOf(x, x.steps.length - 1) === who,
         y = takeOne(x, now);
       if (!y) return b;
       if (y.game.result) return y;
       x = y;
       if (mine) break;
     }
+    if (!isSf(x)) return x;
     return withGame(x, { critique: x.game.critique.filter((c) => c.j < x.steps.length) });
   }
 
@@ -551,6 +561,24 @@
     return withGame(b, { clock: b.game.clock && charged(b, now), result: { result: '1/2-1/2', reason: 'agreement' } });
   }
 
+  // `side` left an online game, and the other player, who stayed, takes the win or (win false) calls it a draw
+  function leave(b, now, side, win) {
+    if (!inProgress(b)) return b;
+    const flagged = flag(b, now);
+    if (flagged !== b) return flagged;
+    return withGame(b, {
+      clock: b.game.clock && charged(b, now),
+      result: { result: !win ? '1/2-1/2' : side === 'w' ? '0-1' : '1-0', reason: 'left', side },
+    });
+  }
+
+  // An online game lost on time, once both browsers have proven that the winner couldn't have mated: a draw
+  function lateDraw(b) {
+    const r = b.game && b.game.result;
+    if (!r || r.reason !== 'time' || r.result === '1/2-1/2' || !provenUnable(b, other(r.side))) return b;
+    return withGame(b, { result: { ...r, result: '1/2-1/2' } });
+  }
+
   // The draw the side to move can claim in a vs-human game in progress: 'repetition' (the position on the board three
   // times) or 'fifty' (fifty moves each without a capture or pawn move); null when there's none
   function claimable(b) {
@@ -620,6 +648,7 @@
       dead: 'Draw: dead position, neither side can mate',
       agreement: 'Draw by agreement',
       resign: `${NAME[r.side]} resigned`,
+      left: `${r.result === '1/2-1/2' ? 'Draw: ' : ''}${NAME[r.side]} left the game`,
       time:
         r.result === '1/2-1/2'
           ? `${NAME[r.side]}’s flag fell, but ${NAME[other(r.side)]} can’t mate`
@@ -651,7 +680,9 @@
           ? `${NAME[x.side]} resigned`
           : x.reason === 'time'
             ? `${NAME[x.side]}’s flag fell`
-            : SHORT[x.reason],
+            : x.reason === 'left'
+              ? `${x.result === '1/2-1/2' ? 'Draw: ' : ''}${NAME[x.side]} left`
+              : SHORT[x.reason],
     });
     if (r) return words(r);
     const own = pos ? posEnd(pos, () => !!dead) : null;
@@ -670,15 +701,25 @@
             ? 'Repetition'
             : /time|flag/i.test(t)
               ? 'Time forfeit'
-              : 'Draw'
+              : /^Draw: (White|Black) left$/.test(t)
+                ? t
+                : 'Draw'
         : /resign/i.test(t)
           ? `${NAME[loser]} resigned`
           : /time|flag/i.test(t)
             ? `${NAME[loser]}’s flag fell`
-            : /abandon/i.test(t)
+            : /abandon|^(White|Black) left$/i.test(t)
               ? `${NAME[loser]} left`
               : `${NAME[other(loser)]} wins`;
     return { score: resultText({ result: res }).score, why };
+  }
+
+  // a stored game's online record, or null. Its code has the letters of online-room.js's CODE_RE
+  function onlineOf(o) {
+    if (!o || typeof o !== 'object' || typeof o.code !== 'string') return null;
+    if (!/^[2-9a-hjkmnp-z]{10}$/.test(o.code) || !Number.isInteger(o.g) || o.g < 0) return null;
+    if ((o.you !== 'w' && o.you !== 'b') || !o.proven || typeof o.proven !== 'object') return null;
+    return { code: o.code, g: o.g, you: o.you, proven: { w: o.proven.w === true, b: o.proven.b === true } };
   }
 
   // The game as it is left at `now` (for My games): the side to move charged up to then and its clock stopped, or its flag
@@ -703,7 +744,7 @@
   // fits the moves, and the result comes from the moves unless it was a resignation, a flag fall, an agreed draw, a
   // claimed draw the moves still allow or a dead position (the prover's cache is empty after a reload), each with the
   // score its reason gives (a resignation or flag fall loses for `side`; a flag fall can be a draw). A game stored
-  // without an id gets one
+  // without an id gets one. An online game's clock stays stopped: its room says how long the time away was
   function resume(board, g, now) {
     if (!g || typeof g !== 'object' || (g.mode !== 'human' && g.mode !== 'stockfish')) return board;
     const tc = TIME_CONTROLS.includes(g.tc) || RETIRED_TCS.includes(g.tc) ? g.tc : null,
@@ -712,13 +753,14 @@
     // the moves before the game, at most all of them; m the game's own
     const from = Number.isInteger(g.from) && g.from > 0 ? Math.min(g.from, n) : 0,
       m = n - from,
-      at = from ? { from } : {};
+      at = from ? { from } : {},
+      online = g.mode === 'human' ? onlineOf(g.online) : null;
     let clock = null;
     if (t) {
       const c = g.clock || {},
         ms = (x) => (Number.isFinite(x) ? Math.max(0, x) : t.base);
       const since =
-        !Number.isFinite(now) || !(m || c.begun === true)
+        online || !Number.isFinite(now) || !(m || c.begun === true)
           ? null
           : Number.isFinite(c.since) && c.since > 0 && c.since <= now
             ? c.since
@@ -740,17 +782,20 @@
           ? { result: r.result, reason: r.reason }
           : human && r.result === '1/2-1/2' && r.reason === claimable(claimed)
             ? { result: r.result, reason: r.reason }
-            : ['resign', 'time'].includes(r.reason) &&
+            : (['resign', 'time'].includes(r.reason) || (online && r.reason === 'left')) &&
                 lost &&
-                (r.result === lost || (r.reason === 'time' && r.result === '1/2-1/2'))
+                (r.result === lost || (r.reason !== 'resign' && r.result === '1/2-1/2'))
               ? { result: r.result, reason: r.reason, side: r.side }
               : null;
-    const result = kept || outcome(board, human);
+    const result = kept || outcome(online ? { ...board, game: { online } } : board, human);
     if (result && clock) clock = { ...clock, since: null };
     const b = result ? board : B().go(board, n - 1);
     const id = typeof g.id === 'string' && /^[\w-]{1,40}$/.test(g.id) ? g.id : newId();
     const date = typeof g.date === 'string' && /^\d{4}\.\d\d\.\d\d$/.test(g.date) ? g.date : today();
-    if (human) return { ...b, game: { mode: 'human', id, tc, date, clock, result, ...at, ...namesOf(g.names, null) } };
+    if (human) {
+      const more = online ? { online } : {};
+      return { ...b, game: { mode: 'human', id, tc, date, clock, result, ...at, ...namesOf(g.names, null), ...more } };
+    }
     // a flagged move must still be one of the player's on the board, once each
     const you = g.you === 'b' ? 'b' : 'w',
       seen = new Set();
@@ -845,6 +890,8 @@
     addHint,
     resign,
     agreeDraw,
+    leave,
+    lateDraw,
     claimable,
     claimDraw,
     fiftyRule,

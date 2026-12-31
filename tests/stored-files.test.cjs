@@ -395,7 +395,7 @@ test('a batch with nothing to load says so', () => {
 // ---------- the crash screen ----------
 // Every chess-video.* name in app/ is in one of these lists: a new or renamed one fails until it is put in one
 test("Clear saved data takes the page's own keys, but not the sign-ins, My games or another page's", () => {
-  const cleared = [FILES, 'chess-video.tweaks.v1', 'chess-video.queen.v1'].concat(
+  const cleared = [FILES, 'chess-video.tweaks.v1', 'chess-video.queen.v1', 'chess-video.rooms.v1'].concat(
     'chess-video.sf-partial.v1',
     'chess-video.sf-pace.v1',
   );

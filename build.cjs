@@ -46,6 +46,8 @@ const units = [
   ['deeper-store.js', read(path.join(app, 'deeper-store.js'))],
   ['layout-core.js', read(path.join(app, 'layout-core.js'))],
   ['play-core.js', read(path.join(app, 'play-core.js'))],
+  ['online-core.js', read(path.join(app, 'online-core.js'))],
+  ['online-room.js', read(path.join(app, 'online-room.js'))],
   ['dead-core.js', read(path.join(app, 'dead-core.js'))],
   ['games-core.js', read(path.join(app, 'games-core.js'))],
   ['stored-files.js', read(path.join(app, 'stored-files.js'))],
@@ -130,6 +132,15 @@ const DESCRIPTION =
   'Replay an annotated chess game as a broadcast-style video: move ratings, best lines, commentary and an eval graph, with Stockfish in your browser.';
 // A link preview's image needs an absolute URL: the host's own (Render sets RENDER_EXTERNAL_URL; a local build points at Render)
 const SITE_URL = (process.env.RENDER_EXTERNAL_URL || 'https://chess-replay.onrender.com').replace(/\/$/, '');
+// Online play's room server (docs/spec/online-play.md), each of which takes only its own pages: the site's, the one the
+// PR previews share, or, for a build on this machine, one run here. '' for a page elsewhere: no online play
+const ROOMS_URL = !process.env.RENDER_EXTERNAL_URL
+  ? 'http://127.0.0.1:8788'
+  : SITE_URL === 'https://chess-replay.onrender.com'
+    ? 'https://chess-replay-rooms.boneyland.workers.dev'
+    : /^https:\/\/chess-replay-pr-\d+\.onrender\.com$/.test(SITE_URL)
+      ? 'https://chess-replay-rooms-test.boneyland.workers.dev'
+      : '';
 // vendor/'s own files (the engines, the WebP encoder, Mediabunny, chasolver; not its licences or folders), all served
 // next to the page and kept: a file added there is served without a list to update (LAYOUT.md pins each, tests/pins.test.cjs)
 const VENDOR = fs
@@ -174,6 +185,7 @@ const site = `<!doctype html>
 // A Worker or library served next to the page is asked for with this deploy's version (sw.js's VERSION, filled in by
 // build.cjs), so a page fresh from the network never runs another deploy's copy that the service worker kept
 window.siteFile = (f) => f + '?v=__SITE_VERSION__';
+window.ROOMS_URL = '${ROOMS_URL}';
 </script>
 </head>
 <body>
@@ -188,7 +200,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => { naviga
 // The page's Content-Security-Policy, as a <meta> so the build can list a hash of each of its inline scripts (no
 // 'unsafe-inline' for scripts, so an injected one doesn't run). It names every host the page talks to: React and
 // html2canvas-pro (CDNs), the fonts, Hugging Face (sign-in, the Queen Space), Lichess's tablebase and explorer, the full engine's
-// download (unpkg). The engines and the export's encoders are WebAssembly ('wasm-unsafe-eval'); the full engine and
+// download (unpkg), this build's room server. The engines and the export's encoders are WebAssembly ('wasm-unsafe-eval'); the full engine and
 // Mediabunny start workers from Blob URLs, and the full engine's glue fetches its wasm from one. Scripts from a CDN are
 // allowed by their exact URLs (those in shell.html and export.jsx), not the whole host, so no other file there can run.
 // Framing (frame-ancestors) can't be set in a <meta>: render.yaml sends it as a header
@@ -252,6 +264,7 @@ const cspFor = (html) => {
     "worker-src 'self' blob:",
     `connect-src 'self' blob: data: ${API_HOSTS.concat(CDN_HOSTS)
       .map((h) => 'https://' + h)
+      .concat(ROOMS_URL ? [ROOMS_URL, ROOMS_URL.replace(/^http/, 'ws')] : [])
       .join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
