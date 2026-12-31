@@ -19,6 +19,7 @@ What each part of the repo is, with the pinned SHA-256 of every vendored file. B
   - `openings-core.js`: opening names and book continuations (the opening explorer)
   - `lichess-core.js`: Lichess's public data (URLs, parsers, a polite client); `explorer.jsx` the Lichess opening explorer (Settings › Online); `tablebase.jsx` the endgame tablebase; `import-core.js` what Import game's paste box holds (a Lichess link, a FEN, a PGN)
   - `board-core.js`, `free-board.jsx`: the free board (Menu › Explore); `play-core.js` its games (rules, clocks, takebacks, the end); `games-core.js` My games
+  - `online-core.js`, `online-room.js`: online play, the page's side: a room's list read as games (`OnlineCore`), and the connection to the room server (`OnlineRoom`)
   - `engine-opponent.js`: Stockfish's side of Play vs computer (`EngineOpponent`: its searches, when its reply lands, the player's moves rated, Hint), with the engine and the clock passed in; `useEngineOpponent` in `free-board.jsx` draws it
   - `edit-core.js`, `edit-board.jsx`: Edit position (its rules, its board, and `useEditorFlow`: the steps between the editor, Position from image, the Play dialog and Import game)
   - `draw-core.js`: the viewer's own circles and arrows on the board
