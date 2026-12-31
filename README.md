@@ -2,7 +2,7 @@
 
 ![The sample chess game playing: move rating, best line, commentary and eval graph](media/preview.webp)
 
-A browser app for replaying and playing chess games, at https://chess-replay.onrender.com/. Everything runs in the browser, Stockfish included, and keeps working offline once loaded (React, html2canvas and the fonts come from CDNs on the first visit and are then kept). Going online is limited to Ask Queen, Lichess (the endgame tablebase, on by default; the cloud evaluation and the opening explorer, off by default; see [Lichess data](#lichess-data); and a Lichess game link you paste), and the full Stockfish and the board reader when you ask for them.
+A browser app for replaying and playing chess games, at https://chess-replay.onrender.com/. Everything runs in the browser, Stockfish included, and keeps working offline once loaded (React, html2canvas and the fonts come from CDNs on the first visit and are then kept). Going online is limited to Play online (the names, moves and offers of a game go through this project's room server, which deletes them an hour after the last game), Ask Queen, Lichess (the endgame tablebase, on by default; the cloud evaluation and the opening explorer, off by default; see [Lichess data](#lichess-data); and a Lichess game link you paste), and the full Stockfish and the board reader when you ask for them.
 
 ## Features
 
@@ -15,6 +15,7 @@ A browser app for replaying and playing chess games, at https://chess-replay.onr
 - **Explore** (the dock's Menu): a board from the starting position, a Chess960 position or a position set up by hand (or from a FEN) in Edit position, where Stockfish rates every move
 - **Position from image**: a screenshot, a diagram or a photo of a board read into Edit position by a board reader that runs in the browser (56 MB, downloaded once when you ask and kept), with the picture beside the board and the squares it is unsure of outlined; the picture isn't sent anywhere
 - **Play vs human**: a game for two at one screen, from the starting position, a Chess960 position, the position on the board, one set up in Edit position or one read from a picture. The board turns to the side to move, moves can be taken back, and the game ends on mate, a draw by the rules or by agreement, or resignation, with optional clocks. Stockfish stays off until it ends
+- **Play online**: a game with a friend on another device: send them the invite link, no account needed. Optional clocks, takebacks and draws by agreement, a rematch, and a lost connection comes back by itself (needs a connection)
 - **Play vs computer**: a game against Stockfish, a chess engine, at full strength, as White, Black or a random side, with Take back and optional clocks. Three hints a game show Stockfish's best move; Stockfish quietly flags inaccuracies, mistakes and blunders, and the better move shows once the game is over
 - **My games**: every game is kept in the browser from its first move; the 50 most recent are listed, to resume one in progress or replay a finished one like a loaded game (analysis, PGN and video export included)
 - **Ask Queen**: a commentary on the position from queen-pawn-8, a chess language model on a Hugging Face Space (needs a connection)

@@ -1,6 +1,17 @@
 # Online play
 
-[Spec](../spec.md) › what is built. **Built so far** (2026-12-31): the room server, and the page's side without its interface ([The page's side](#the-pages-side)): nothing on screen uses it yet. The design of the whole, and what is still to come, is in the [roadmap](../roadmap.md) (Online play).
+[Spec](../spec.md) › what is built. Play vs human between two devices, for people who know each other: one player makes a game and sends a link, the other opens it and joins. Built 2026-12-31; what may come after (correspondence games, chat…) is in the [roadmap](../roadmap.md).
+
+## Playing
+
+- **Starting**: Menu › Play online asks for Your name, the time control, the side (White, Black, Random) and the start position, as Play vs human does, then makes the room and shows the **Invite dialog** with the link (`#join=CODE`: the fragment never reaches Render) and Copy link, on a phone Share link too. An unused invite expires after an hour. Closing the dialog while it waits asks first, as the link then stops working.
+- **Joining**: the link opens the same dialog, asking for a name and Join game. Whoever has the link can take the empty seat; later visitors hear that the game already has two players. A browser that holds a seat key for the code goes straight back in. With a game running the page asks before a link replaces it (it stays in My games); with an invite waiting it asks to cancel that one.
+- **The board** is the free board's with a game on it, from the player's own side throughout. A move is drawn at once and counts when the server has listed it; one unsent for a while says "Sending your move…". The clocks run by the server's time and start with the first move. No eval bar, explorer, tablebase, hints, DEAD pill or engine search while the game goes on.
+- **The Game panel** has Cancel game until both sides have moved (it asks; no result, and neither My games keeps it), then Ask for a takeback, Offer a draw or Claim a draw, and Resign (it asks). The other player's offer, or how they are away, is a notice under the buttons, so that nothing moves under the pointer when it comes. After the game: Rematch, colours swapped, in the same room.
+- **Away**: the opponent's lost connection is told with the time left until Claim win and Call it a draw; a side that can't mate gets only the draw. This page's own shows a Reconnecting chip and "Reconnecting…"; a move made meanwhile is sent when the connection is back.
+- **Two tabs**: the last one opened has the seat; the other says "This game is open in another tab" with Play here.
+- **Leaving** a running game asks, and says that the clock keeps running and that the opponent may claim the win after 5 minutes. My games has Rejoin. Edit position closes the room's connection while it is open; Cancel there comes back to the game.
+- **Not available**: offline, without the server, or on a copy of the page that has none, the dialog says so and the rest of the page is untouched. A room refuses a rematch once too many messages have gone through it ("This room is full").
 
 The server (`server/`) keeps score for two players and knows no chess: it gives out the two seats of a room, then numbers, timestamps, stores and passes on their messages, never reading a message's `body`. The two pages play the game from that list.
 
@@ -39,6 +50,8 @@ What the page has to keep to:
 
 - `app/online-core.js` (`OnlineCore`): the list read as the room's games. Pure, and the same on both pages (but for the game's date, which is in the browser's time zone): every time is an entry's `at`, and every proof is one both pages have sent, never this browser's prover alone. An online game is a vs-human game of `PlayCore`'s with `game.online` (`{ code, g, you, proven }`).
 - `app/online-room.js` (`OnlineRoom`): making a room, joining, sending, coming back, and this browser's seat keys (`chess-video.rooms.v1`, the newest ten; Clear saved data forgets them). Where a key can't be stored (storage full or blocked) the game goes on, but a reload loses the seat: `get().seatKept` says so.
+- `app/online-view.js` (`OnlineView`): everything the interface says and offers, pure: the Game panel's text, buttons and notice (`panel`), the Invite dialog's (`invite`), which room the page should be in (`wanted`), when the list's board replaces the page's (`commits`), and what a link does (`linkStep`). `app/online.jsx` draws them; its `useOnlineGame` holds the one `OnlineRoom` and hands its board to the page.
+- `game.online.ended` says how an online game ended without a result: `cancelled`, `mismatch` (the pages disagreed) or `gone` (its room was deleted). Such a game isn't rejoined, and its clock stands still. My games drops a cancelled one and lists the others as "No result".
 - `window.ROOMS_URL`, written by `build.cjs` from the page's own address, says which server a build talks to, and its CSP allows only that one: the site's, the PR previews', or, for a build on this machine, one on port 8788.
 - `OnlineCore.RULES` is the rules version. Any change that makes the same list give another game raises it (`tests/online-core.test.cjs` has a fixture that fails then), and two pages with different ones don't start.
 

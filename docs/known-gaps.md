@@ -29,6 +29,17 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A name of only the blank braille character (U+2800) counts as a name, so its bar looks empty: `PlayCore.cleanName` drops only whitespace and default-ignorable characters. Someone would have to paste it.
 - No live test checks that Your name is remembered in Play vs computer, that an emptied name is, that Random puts it on the right side, or that names come through From image (read in the code only).
 
+**Online play** (2026-12-31)
+- A loss on time that becomes a draw once both browsers have proved it (a later proof, or during a rematch) isn't seen in the My games of a player who has left the room by then.
+- A move or a resignation made while the connection is down is lost, without a word, if the player leaves the game before it is back.
+- With a move not yet sent, a click on the last listed move in Moves shows the position one move earlier.
+- A new invite made within 2 s of cancelling one, with the server not answering, loses the note that the first link may still work.
+- A finished game deleted from My games is listed again if its link is opened while the room still exists (an hour).
+- A position set up for an invite is lost when the invite fails or is cancelled, unless a game was in progress.
+- "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
+- A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.
+- Checked only between browsers on one computer; not yet between two devices over the deployed server.
+
 **My games** (2026-10-20)
 - A replayed game's Stockfish analysis, Queen answers and commentary stay with the loaded game: opening it from My games again starts without them.
 - Leaving a game in progress still asks, though the game is kept.

@@ -18,8 +18,8 @@ The one spec for the app: what it does now, what is planned, and the decisions b
   - [Share and export](spec/export.md): the dialog, video and WebP export
   - [Responsive layout](spec/layout.md)
   - [Background music](spec/music.md): bundled tracks, the viewer's own files, the playlist
-  - [Online play](spec/online-play.md): the room server, and the page's side of it; no interface yet
-- [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; online play; app walk-through
+  - [Online play](spec/online-play.md): a game between two devices by an invite link, and the room server behind it
+- [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; more of online play; app walk-through
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
 
@@ -29,7 +29,7 @@ The page's parts by name (Game info, Transport bar, Dock…): [parts.md](parts.m
 
 These hold across every feature; a change that breaks one is a failure even if it works.
 
-- **Nothing leaves the browser** unless the viewer turns it on (Ask Queen, the Lichess cloud evaluation and opening explorer, a pasted Lichess link, the full engine and the board reader, each behind a toggle or button), with one exception on by default: the endgame tablebase, which sends only the position's FEN, only at 7 pieces or fewer and never during a game (Settings › Online turns it off). No accounts of our own (online play, when built, uses a server of ours that only relays, times and briefly keeps the games, still with no accounts).
+- **Nothing leaves the browser** unless the viewer turns it on (Play online, Ask Queen, the Lichess cloud evaluation and opening explorer, a pasted Lichess link, the full engine and the board reader, each behind a toggle or button), with one exception on by default: the endgame tablebase, which sends only the position's FEN, only at 7 pieces or fewer and never during a game (Settings › Online turns it off). No accounts of our own (Play online uses a server of ours that only relays, times and briefly keeps the games, still with no accounts).
 - **The playing video stays clean.** Buttons, progress lines and engine controls are for the paused page; a playing video looks like the page, without the paused page's controls (buttons, progress lines, engine controls); the title and end cards, the panels' fade-in, the blunder glow, the camera push and the typewriter commentary show only then, while stepping and paused viewing are a plain, still page.
 - **Nothing heavy starts by itself.** The engine (1.8 MB) loads on first use (the asm.js engine, 3.1 MB, where there's no WebAssembly SIMD, starts 1.5 s after the page loads, as it is slow to start); the full engine (99 MB) downloads only when the viewer asks; whole-game analysis runs only when asked.
 - **No hints in a game, but the ones asked for.** During Play vs human or Play vs computer no eval bar, arrows, book moves or engine lines show, and no verdicts but the player's own flagged moves against the computer, without the better move; against the computer the player may ask for 3 hints a game (Stockfish's best move).
