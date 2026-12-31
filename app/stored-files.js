@@ -145,13 +145,16 @@
         return [];
       }
     };
-    // My games changed by fn, read afresh so games kept by another tab stay: the new list, or null when it couldn't be stored
+    // My games changed by fn, read afresh so games kept by another tab stay: the new list, or null when it couldn't be
+    // stored. Nothing is written when fn gives the list back as it was
     function changeGames(fn) {
       try {
-        const raw = storage.getItem(GAMES);
+        const raw = storage.getItem(GAMES),
+          list = games(),
+          next = fn(list);
+        if (next === list) return list;
         if (!window.GamesCore.readable(raw) && storage.getItem(GAMES_UNREADABLE) == null)
           storage.setItem(GAMES_UNREADABLE, raw);
-        const next = fn(games());
         storage.setItem(GAMES, JSON.stringify(next));
         return next;
       } catch (e) {
@@ -159,14 +162,26 @@
       }
     }
 
+    const isOver = (b) => !!b.game.online && !window.PlayCore.inProgress(b);
+    // whether My games has the end of an online game that this page only knows can't be rejoined (another tab saw it)
+    const finished = (list, b) =>
+      !!b.game.online && b.game.online.ended === 'gone' && list.some((e) => e.id === b.game.id && e.board.game.result);
+    // An online game's entry in My games brought up to date, if it is still there (an earlier game of the room, whose
+    // result a proof changed): the list, or null when it couldn't be stored
+    const keepGame = (b) => changeGames((list) => (finished(list, b) ? list : window.GamesCore.update(list, b)));
+
     // A board shown and stored, its game kept in My games as it goes (a full storage doesn't stop the board). Only a game
     // that changed (a move, a takeback, its clocks or result) is kept again: stepping through it isn't, so a finished game
-    // deleted while on the board stays deleted, nor is a board brought back as it was left (back: Back to the free board)
+    // deleted while on the board stays deleted, nor is a board brought back as it was left (back: Back to the free board).
+    // An online game that was over and still is (its room's list read again, a late proof) only changes its entry
     function commitBoard(b, { back = false, at = 0 } = {}) {
       const prev = held.board,
         r = put({ board: window.BoardCore.save(b) }, at, b);
       if (!b.game || back || (prev && prev.game === b.game && prev.steps === b.steps)) return r;
-      const kept = changeGames((list) => window.GamesCore.keep(list, b, now()));
+      const known = prev && prev.game && prev.game.id === b.game.id && isOver(prev) && isOver(b),
+        kept = known
+          ? keepGame(b)
+          : changeGames((list) => (finished(list, b) ? list : window.GamesCore.keep(list, b, now())));
       // a board that couldn't be stored has said so already; the game on it matters more than the loaded one behind it
       return kept || (r.err && r.err !== BEHIND)
         ? r
@@ -174,10 +189,11 @@
     }
 
     // A game left (for another board, a loaded game, or by closing the page) is kept with its clock charged up to then, so
-    // Resume goes on from there; the stored board keeps its running clock, which a reload charges for the time away
+    // Resume goes on from there; the stored board keeps its running clock, which a reload charges for the time away. An
+    // online game's clock is its room's, and every move of it is kept already
     function keepLeft() {
       const b = held.board;
-      if (b && window.PlayCore.inProgress(b) && window.PlayCore.begun(b))
+      if (b && window.PlayCore.inProgress(b) && !b.game.online && window.PlayCore.begun(b))
         changeGames((list) => window.GamesCore.keep(list, window.PlayCore.pause(b, now()), now()));
     }
 
@@ -187,7 +203,7 @@
       return { games: list, err: list ? '' : 'The game couldn’t be deleted: the browser’s storage is full.' };
     }
 
-    return { note, get: () => held, commit, commitBoard, keepLeft, games, removeGame };
+    return { note, get: () => held, commit, commitBoard, keepGame, keepLeft, games, removeGame };
   }
 
   // Why these picked or dropped files (File, or { name, size }) aren't read at all, or ''

@@ -668,3 +668,17 @@ test('an online list never asks the local prover', () => {
     P.setProver(null);
   }
 });
+test('a stopped or cancelled online game says so on its board', () => {
+  const endedOf = (s, g) => O.boardOf(s, g, 0).game.online.ended;
+  const r = joined().moves(['e2e4']);
+  assert.equal('ended' in O.boardOf(r.state, 0, 0).game.online, false);
+  assert.equal(endedOf(r.say(1, 'cancel').state, 0), 'cancelled');
+  r.say(0, 'over').say(0, 'offer', 'rematch').say(1, 'next').moves(['d2d4', 'd7d5']);
+  assert.equal(endedOf(r.state, 1), undefined);
+  r.msg(1, 'move', { ...O.body(r.state, 'move', 'g1f3', 1), key: 'x' });
+  assert.deepEqual([endedOf(r.state, 0), endedOf(r.state, 1)], ['cancelled', 'mismatch']);
+  assert.equal(P.inProgress(O.boardOf(r.state, 1, 0)), false);
+  // a disagreement after the end leaves the result
+  const won = joined().moves(['e2e4']).say(0, 'resign').msg(1, 'cancel', { g: 0, why: 'mismatch' });
+  assert.equal(endedOf(won.state, 0), undefined);
+});

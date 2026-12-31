@@ -411,3 +411,76 @@ test("Clear saved data takes the page's own keys, but not the sign-ins, My games
   const pace = 'chess-video.sf-pace.v1:lite:4';
   assert.deepEqual(S.keysToClear([...kept, 'other', ...cleared, pace]), [...cleared, pace]);
 });
+
+// ---------- online games ----------
+const onlineStart = (tc = '5+3', g = 0) =>
+  P.start(B.fromFen(), tc, '2026.12.31', {
+    id: `abcdefghjk-${g}`,
+    online: { code: 'abcdefghjk', g, you: 'w', proven: { w: false, b: false } },
+  });
+const proven = (b) => ({ ...b, game: { ...b.game, online: { ...b.game.online, proven: { w: true, b: true } } } });
+test('a finished online game deleted from My games stays deleted when its list is read again', () => {
+  const o = fresh(),
+    g = play(onlineStart(), ['e2e4'], o.t.now),
+    lost = P.flag(g, o.t.now + 6 * 60e3);
+  assert.equal(lost.game.result.reason, 'time');
+  o.s.commitBoard(g);
+  o.s.commitBoard(lost);
+  assert.equal(o.s.games()[0].board.game.result.result, '1-0');
+  o.s.removeGame(g.game.id);
+  // the page is loaded again, and the room's list makes the board anew
+  const back = o.make();
+  back.commitBoard(B.restore(B.save(lost)));
+  assert.deepEqual(back.games(), []);
+  back.commitBoard(P.lateDraw(proven(lost)));
+  assert.equal(back.get().board.game.result.result, '1/2-1/2');
+  assert.deepEqual(back.games(), []);
+});
+test('a room that has gone does not replace a result in My games', () => {
+  const o = fresh(),
+    g = play(onlineStart(), ['e2e4', 'e7e5'], o.t.now);
+  o.s.commitBoard(g);
+  // another tab finishes it
+  o.make().commitBoard(P.resign(g, o.t.now));
+  o.s.commitBoard(P.endOnline(g, 'gone'));
+  assert.equal(o.s.get().board.game.online.ended, 'gone');
+  assert.equal(o.s.games()[0].board.game.result.reason, 'resign');
+  // with nothing better there, it says so
+  const p = fresh();
+  p.s.commitBoard(g);
+  p.s.commitBoard(P.endOnline(g, 'gone'));
+  assert.equal(p.s.games()[0].board.game.online.ended, 'gone');
+});
+test('leaving or closing the page does not charge an online clock', () => {
+  const o = fresh();
+  o.s.commitBoard(play(onlineStart(), ['e2e4'], o.t.now));
+  const before = o.storage.getItem(GAMES);
+  o.t.now += 20 * 60e3;
+  o.s.keepLeft();
+  assert.equal(o.storage.getItem(GAMES), before);
+});
+test('a draw proven after a rematch reaches the game before', () => {
+  const o = fresh(),
+    lost = P.flag(play(onlineStart(), ['e2e4'], o.t.now), o.t.now + 6 * 60e3);
+  o.s.commitBoard(play(onlineStart(), ['e2e4'], o.t.now));
+  o.s.commitBoard(lost);
+  o.t.now += 1000;
+  o.s.commitBoard(play(onlineStart('5+3', 1), ['d2d4'], o.t.now));
+  const before = o.s.games();
+  assert.equal(before.length, 2);
+  o.t.now += 1000;
+  const raw = o.storage.getItem(GAMES);
+  o.s.keepGame(lost);
+  assert.equal(o.storage.getItem(GAMES), raw, 'the same game changes nothing');
+  o.s.keepGame(P.lateDraw(proven(lost)));
+  const after = o.s.games();
+  assert.deepEqual(
+    after.map((e) => [e.id, e.updated]),
+    before.map((e) => [e.id, e.updated]),
+  );
+  assert.equal(after[1].board.game.result.result, '1/2-1/2');
+  assert.deepEqual(after[0], before[0]);
+  o.s.removeGame(lost.game.id);
+  o.s.keepGame(lost);
+  assert.equal(o.s.games().length, 1, 'one that was deleted isn’t added');
+});

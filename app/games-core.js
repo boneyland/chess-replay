@@ -39,26 +39,45 @@
   }
   const readable = (raw) => parse(raw) != null;
 
-  // An entry's board restored, when it is still a game that has begun (PlayCore.begun); null otherwise
+  // Whether a game belongs in the list: one that has begun (PlayCore.begun). An online one does from its start, as it can
+  // be rejoined; once over, only with a move to replay, and never when it was cancelled
+  function belongs(b) {
+    const P = window.PlayCore,
+      { online } = b.game;
+    if (!online) return P.begun(b);
+    return P.inProgress(b) || (online.ended !== 'cancelled' && P.played(b) > 0);
+  }
+
+  // An entry's board restored, when its game still belongs in the list; null otherwise
   function playable(e) {
     const b = B().restore(e.board);
-    return b && b.game && window.PlayCore.begun(b) && b.game.id === e.id ? b : null;
+    return b && b.game && belongs(b) && b.game.id === e.id ? b : null;
   }
 
   // Why an entry's game doesn't open (its start is a setup now refused), or ''
   const refused = (e) => B().refused(e.board);
 
-  // The list with this game kept, first: from its first move; a game that hasn't begun leaves the list (every move taken
-  // back stays begun where its clock runs on)
+  // The list with this game kept, first, from its first move; a game that doesn't belong in it leaves the list
   function keep(list, board, now) {
     const g = board && board.game;
     if (!g || !g.id) return list;
     const rest = list.filter((e) => e.id !== g.id);
-    if (!window.PlayCore.begun(board)) return rest;
+    if (!belongs(board)) return rest;
     return [{ id: g.id, updated: now, board: B().save(board) }].concat(rest).slice(0, KEEP);
+  }
+
+  // The list with this game's entry brought up to date where it stands, its time unchanged; the same list when it has no
+  // entry (one that was deleted isn't added) or nothing changed
+  function update(list, board) {
+    const i = list.findIndex((e) => e.id === board.game.id);
+    if (i < 0) return list;
+    if (!belongs(board)) return remove(list, board.game.id);
+    const next = B().save(board),
+      what = (b) => JSON.stringify([b.fen, b.moves, b.game]);
+    return what(next) === what(list[i].board) ? list : list.map((e, k) => (k === i ? { ...e, board: next } : e));
   }
 
   const remove = (list, id) => list.filter((e) => e.id !== id);
 
-  window.GamesCore = { KEEP, read, readable, playable, refused, keep, remove };
+  window.GamesCore = { KEEP, read, readable, playable, refused, keep, update, remove };
 })();

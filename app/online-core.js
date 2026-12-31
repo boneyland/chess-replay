@@ -410,11 +410,17 @@
     return { board: B().play(B().go(g.board, g.board.steps.length - 1), step), unsent: true };
   }
 
-  // Game g's board to keep in this browser: it knows whose side was this seat's
+  // Game g's board to keep in this browser: it knows whose side was this seat's, and how the game ended when it did
+  // without a result (only the room's last game can be the one the pages disagreed in)
   function boardOf(s, g, seat) {
-    const { board, white } = s.games[g],
-      { code, proven } = board.game.online;
-    return { ...board, game: { ...board.game, online: { code, g, you: white === seat ? 'w' : 'b', proven } } };
+    const { board, white, ended: how } = s.games[g],
+      { code, proven } = board.game.online,
+      split = s.broken === 'mismatch' && g === s.games.length - 1,
+      ended = how === 'cancelled' ? { ended: split ? 'mismatch' : 'cancelled' } : {};
+    return {
+      ...board,
+      game: { ...board.game, online: { code, g, you: white === seat ? 'w' : 'b', proven, ...ended } },
+    };
   }
 
   window.OnlineCore = {
