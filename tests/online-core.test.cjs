@@ -482,7 +482,7 @@ test('an unsent message that can’t count any more is dropped', () => {
   for (const [kind, body] of [
     ['resign', g],
     ['flag', g],
-    ['offer', { g: 0, what: 'draw' }],
+    ['offer', O.body(r.state, 'offer', 'draw', 0)],
     ['offer', O.body(r.state, 'offer', 'takeback', 0)],
   ]) {
     assert.equal(stale(r, 0, kind, body), false, kind);
@@ -580,13 +580,48 @@ test('a message about an earlier offer or game counts for nothing in a later one
   two.sys('away', 0, { since: T0 }, 7 * MIN);
   const before = two.board;
   for (const kind of ['resign', 'flag', 'cancel']) two.msg(1, kind, { g: 0 }, 13 * MIN);
-  two.msg(1, 'claim', { g: 0, what: 'left-win' }, 13 * MIN).msg(1, 'offer', { g: 0, what: 'draw' });
+  two
+    .msg(1, 'claim', { g: 0, what: 'left-win' }, 13 * MIN)
+    .msg(1, 'offer', { ...O.body(two.state, 'offer', 'draw', 1), g: 0 });
   assert.deepEqual(two.board, before);
   assert.deepEqual(two.state.offers, [null, null]);
   const c = joined().moves([...SHUFFLE, ...SHUFFLE]),
     claim = O.body(c.state, 'claim', 'draw', 0);
   c.moves(SHUFFLE).msg(0, 'claim', claim);
   assert.equal(c.result, null);
+});
+test('a draw offered before the opponent’s reply came is no offer in the new position', () => {
+  const r = joined().moves(['e2e4']),
+    ask = O.body(r.state, 'offer', 'draw', 0),
+    stale = () => O.stale(r.state, 0, { kind: 'offer', body: ask });
+  assert.equal(stale(), false);
+  r.moves(['e7e5']);
+  assert.equal(stale(), true);
+  assert.deepEqual(r.msg(0, 'offer', ask).state.offers, [null, null]);
+  // made with the asker's own move still on its way, it goes with that move
+  const own = joined(),
+    early = O.body(own.state, 'offer', 'draw', 0);
+  own.moves(['e2e4']);
+  assert.equal(O.stale(own.state, 0, { kind: 'offer', body: early }), false);
+  assert.equal(own.msg(0, 'offer', early).state.offers[0].what, 'draw');
+  // a takeback gives another position too, whoever asked for it
+  for (const asker of [0, 1]) {
+    const back = joined().moves(['e2e4', 'e7e5']),
+      old = O.body(back.state, 'offer', 'draw', 0);
+    back.say(asker, 'offer', 'takeback').say(1 - asker, 'answer', true);
+    assert.equal(O.stale(back.state, 0, { kind: 'offer', body: old }), true);
+    assert.deepEqual(back.msg(0, 'offer', old).state.offers, [null, null]);
+  }
+  assert.deepEqual(joined().msg(0, 'offer', { g: 0, what: 'draw' }).state.offers, [null, null], 'no rev');
+});
+test('an offer can’t count while the seat’s last one is open', () => {
+  const r = joined().moves(['e2e4', 'e7e5']).say(0, 'offer', 'draw'),
+    stale = (seat, what) => O.stale(r.state, seat, { kind: 'offer', body: O.body(r.state, 'offer', what, seat) });
+  assert.deepEqual([stale(0, 'draw'), stale(0, 'takeback'), stale(1, 'draw')], [true, true, false]);
+  r.say(1, 'answer', false);
+  assert.equal(stale(0, 'draw'), false);
+  r.say(0, 'resign').say(0, 'offer', 'rematch');
+  assert.deepEqual([stale(0, 'rematch'), stale(1, 'rematch')], [true, false]);
 });
 test('a takeback asked for before the opponent’s reply came takes nothing more back', () => {
   const r = joined().moves(['e2e4', 'e7e5', 'g1f3']),

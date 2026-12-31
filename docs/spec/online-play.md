@@ -50,7 +50,7 @@ What the page has to keep to:
 |---|---|---|
 | `create` | `setup: { tc, side, fen, chess960?, moves? }` | `side` is the creator's; `moves` led to the start position and count towards repetitions (left out, for the position alone, when the setup is over 3000 bytes) |
 | `move` | `{ rev, uci, key }` | it is the seat's turn; `key` names the position after it (`PlayCore.positionKey`) |
-| `offer` | `{ g, what }`, and `rev` for a takeback | `draw` or `takeback` in a game that goes on, `rematch` after one; one open offer each |
+| `offer` | `{ g, what }`, and `rev` for a draw or a takeback | `draw` or `takeback` in a game that goes on, `rematch` after one; one open offer each |
 | `answer` | `{ to, yes }` | `to` is the `n` of the other's open offer (a rematch is agreed to with `next`, only declined with this) |
 | `claim` | `{ rev, what: 'draw' }`, `{ g, what: 'left-win' }` or `'left-draw'` | a draw by the rules, on the seat's turn; or the opponent away for 5 minutes, and for the win a side that can still mate |
 | `resign`, `flag`, `over` | `{ g }` | a `flag` only if the time is out by its `at`; `over` always |
@@ -59,7 +59,7 @@ What the page has to keep to:
 | `next` | `{ to }` | the other's open rematch offer |
 
 - **A takeback** goes back to before the asker's own last move: one move, or two once the opponent has replied. Any move ends the request.
-- **A draw offer** stands until the other player answers or moves; the asker's own move leaves it.
+- **A draw offer** stands until the other player answers or moves; the asker's own move leaves it. One made before a move of the opponent's (or a takeback) that the list had first counts for nothing: it was about another position.
 - **The 5 minutes** also never start before the game does, so a rematch agreed to with a player who has gone gives nobody a win at once.
 - **The pages disagree** when a move with the current `rev` is illegal or gives another position than its `key`. The game stops with no result, on both pages (`cancel` with `why`). A tampered page could get out of a lost game this way: accepted, between friends.
 - **Proofs**: a side can't mate any more once both pages have sent a proof for it, for the same position or not. A takeback past a proof's position ends it. A dead position ends the game when the last proof arrives; a loss on time becomes a draw, after a rematch too.
@@ -69,7 +69,7 @@ What the page has to keep to:
 
 - No answer to a join, a ping or a request for a room in 10 s, and the page gives it up. It tries again after 0.5, 1, 2, 4, 8, then every 10 s, at once when woken (back online, the tab shown); the gaps start over once a ping has been answered.
 - What isn't in the list yet is kept and sent again after a join, unless it can't count any more (`OnlineCore.stale`). A report refused as `full` isn't sent again.
-- The server's time is this page's clock plus what `joined` said the difference was, never earlier than its last entry, nor later than an entry of ours says it was when we sent it (so a computer's clock changed during a game puts itself right).
+- The server's time is this page's clock plus what `joined` said the difference was, no later than an entry of ours says it was when we sent it on this connection, and above all never earlier than the last entry (so a computer's clock changed during a game puts itself right).
 - After a join that wasn't answered, a 4001 within 30 s of getting back in is taken, once, for that join arriving late, not for another tab: the page connects again. So a second tab opened just then may be the one that is turned away; opening it again works.
 - A prover that couldn't say (not loaded, or it gave up) is asked again after 30 s while the position still matters.
 

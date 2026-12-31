@@ -714,9 +714,10 @@
     return { score: resultText({ result: res }).score, why };
   }
 
-  // a stored game's online record, or null
+  // a stored game's online record, or null. Its code has the letters of online-room.js's CODE_RE
   function onlineOf(o) {
-    if (!o || typeof o !== 'object' || !/^[a-z0-9]{10}$/.test(o.code) || !Number.isInteger(o.g) || o.g < 0) return null;
+    if (!o || typeof o !== 'object' || typeof o.code !== 'string') return null;
+    if (!/^[2-9a-hjkmnp-z]{10}$/.test(o.code) || !Number.isInteger(o.g) || o.g < 0) return null;
     if ((o.you !== 'w' && o.you !== 'b') || !o.proven || typeof o.proven !== 'object') return null;
     return { code: o.code, g: o.g, you: o.you, proven: { w: o.proven.w === true, b: o.proven.b === true } };
   }

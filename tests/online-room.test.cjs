@@ -120,6 +120,10 @@ function page({
     move(uci) {
       return p.room.send('move', O.body(p.room.get().state, 'move', uci, p.room.get().seat));
     },
+    offer(what) {
+      const { state, seat } = p.room.get();
+      return p.room.send('offer', O.body(state, 'offer', what, seat));
+    },
     // the other player's message
     other(kind, x, seat = 1) {
       p.push(p.entry(seat, list.length + 100, kind, O.body(O.replay(CODE, list), kind, x, seat)));
@@ -233,7 +237,7 @@ test('one that wasn’t counted is sent again, once', () => {
   const p = page().start();
   p.move('e2e4');
   p.sock.end(1006);
-  p.room.send('offer', { g: 0, what: 'draw' });
+  p.offer('draw');
   p.clock.go(500);
   p.sock.open();
   p.joined();
@@ -251,7 +255,7 @@ test('one that wasn’t counted is sent again, once', () => {
 });
 test('a message below the last one counted gets a new id', () => {
   const p = page().start();
-  p.room.send('offer', { g: 0, what: 'draw' });
+  p.offer('draw');
   p.move('e2e4');
   // the offer was refused, the move counted, and both answers lost
   p.entry(0, 2, 'move', p.msgs()[1].body);
@@ -671,6 +675,53 @@ test('a room opened after another starts afresh', () => {
   p.sock.end(1006);
   p.clock.go(500);
   assert.equal(p.socks.length, n + 1);
+});
+test('a page clock put back while a message is on its way is made up for', () => {
+  const HOUR = 60 * MIN_MS,
+    back = (p) => {
+      const { serverNow } = p;
+      p.clock.back(HOUR);
+      p.serverNow = () => serverNow() + HOUR;
+    };
+  const p = page({ tc: '5+3' }).start();
+  p.move('e2e4');
+  back(p);
+  p.count();
+  assert.equal(p.room.get().serverNow(), p.serverNow());
+  // counted, but the connection went before the page was told: the new one says what the time is, the old move doesn't
+  const q = page({ tc: '5+3' }).start();
+  q.move('e2e4');
+  const m = q.msgs()[0];
+  q.entry(0, m.id, m.kind, m.body);
+  back(q);
+  q.sock.end(1006);
+  q.clock.go(5000);
+  q.sock.open();
+  q.joined();
+  assert.equal(q.steps, 'e4');
+  assert.equal(q.room.get().serverNow(), q.serverNow());
+});
+test('a draw offered while cut off is dropped when the opponent has moved', () => {
+  const p = page().start();
+  p.move('e2e4');
+  p.count();
+  p.sock.end(1006);
+  assert.equal(p.offer('draw'), true);
+  p.entry(1, 50, 'move', O.body(O.replay(CODE, p.list), 'move', 'e7e5', 1));
+  p.clock.go(500);
+  p.sock.open();
+  p.joined();
+  // it may go out before the list comes, but counts for nothing
+  if (p.msgs().length) p.count();
+  assert.deepEqual(p.room.get().state.offers, [null, null]);
+  assert.equal(p.room.get().unsent.length, 0);
+});
+test('a second offer isn’t sent while the first is open', () => {
+  const p = page().start();
+  assert.equal(p.offer('draw'), true);
+  p.count();
+  assert.equal(p.offer('draw'), false);
+  assert.equal(p.msgs().length, 1);
 });
 test('a page clock put back doesn’t hold back a flag or a proof', async () => {
   let asked = 0;

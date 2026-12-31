@@ -4,12 +4,14 @@
 // entry's `at`, and every proof is one that both pages have sent. A message that no longer fits (made for another
 // position, an offer that is gone, nonsense) is ignored. Pure: states are never mutated.
 // A state is { code, n: the last entry read, entries, players: [{ name, rules }, null until the friend joins], setup:
-// { tc, side: the creator's, board }, games: [{ board, white: White's seat, at: its start, rev, both, ended, proofs }], offers: each
-// seat's open offer ({ n, what }) or null, away: since when each is away, or null, back: when each last came back, over:
-// the server was told that the game ended, told: and that the pages disagree, broken }. A game's rev is the n of the last
-// entry that changed its board, which a move names, so one made for another position is known; both: both sides have
-// moved, so it can't be cancelled any more; ended: null, 'result' or 'cancelled'. broken: null, 'setup' (one that doesn't
-// read), 'version' (the pages' rules differ) or 'mismatch' (their boards do).
+// { tc, side: the creator's, board }, games: [{ board, white: White's seat, at: its start, rev, moved, both, ended,
+// proofs }], offers: each seat's open offer ({ n, what }) or null, away: since when each is away, or null, back: when
+// each last came back, over: the server was told that the game ended, told: and that the pages disagree, broken }. A
+// game's rev is the n of the last entry that changed its board, which a move names, so one made for another position
+// is known; moved: the same for each seat, the n of its own last one (a takeback is both's), which a draw offer is
+// measured against; both: both sides have moved, so it can't be cancelled any more; ended: null, 'result' or
+// 'cancelled'. broken: null, 'setup' (one that doesn't read), 'version' (the pages' rules differ) or 'mismatch' (their
+// boards do).
 (function () {
   const B = () => window.BoardCore,
     CC = () => window.ChessCore,
@@ -125,6 +127,7 @@
       white,
       at: e.at,
       rev: e.n,
+      moved: [e.n, e.n],
       both: false,
       ended: board.game.result ? 'result' : null,
       proofs: [],
@@ -169,6 +172,10 @@
     };
   }
 
+  // A draw offer names the rev its page had. It is about the position on the board unless the opponent has moved since;
+  // the asker's own move, on its way with it, changes nothing
+  const drawFits = (g, seat, rev) => Number.isInteger(rev) && rev >= g.moved[1 - seat];
+
   // What each kind of entry does: (state, entry, its body, the sender's seat, the current game) → state. The kinds a page
   // sends in a game are only read in one that goes on (IN_GAME)
   const READ = {
@@ -203,7 +210,7 @@
           ? g.ended
           : !g.ended &&
             // a takeback is asked for with the opponent's reply on the board, or without
-            (body.what === 'draw' ||
+            ((body.what === 'draw' && drawFits(g, seat, body.rev)) ||
               (body.what === 'takeback' && body.rev === g.rev && P().canTakeback(g.board, e.at, sideOf(s, seat))));
       return fits ? { ...s, offers: put(s.offers, seat, { n: e.n, what: body.what }) } : s;
     },
@@ -219,7 +226,7 @@
       if (board === g.board) return next;
       const proofs = g.proofs.filter((p) => stands(board, p));
       return settle(
-        { ...withBoard(next, board, { rev: e.n, proofs }), offers: [null, null] },
+        { ...withBoard(next, board, { rev: e.n, moved: [e.n, e.n], proofs }), offers: [null, null] },
         s.games.length - 1,
         e.at,
       );
@@ -250,7 +257,7 @@
         both = g.both || P().played(board) >= 2;
       // a move declines the opponent's draw offer, and ends any talk of a takeback
       const offers = s.offers.map((o, i) => (o && o.what === 'draw' && i === seat ? o : null));
-      return withBoard({ ...s, offers }, board, { rev: e.n, both });
+      return withBoard({ ...s, offers }, board, { rev: e.n, moved: put(g.moved, seat, e.n), both });
     },
     claim(s, e, body, seat, g) {
       if (body.what === 'draw')
@@ -327,7 +334,7 @@
       const step = game(s) && stepOf(game(s).board, x);
       return step ? { rev: game(s).rev, uci: step.uci, key: P().positionKey(step.pos) } : null;
     }
-    if (kind === 'offer') return { g, what: x, ...(x === 'takeback' && game(s) ? { rev: game(s).rev } : {}) };
+    if (kind === 'offer') return { g, what: x, ...(x !== 'rematch' && game(s) ? { rev: game(s).rev } : {}) };
     if (kind === 'claim') return x === 'draw' ? { rev: game(s) && game(s).rev, what: x } : { g, what: x };
     if (kind === 'answer') return offer && { to: offer.n, yes: x };
     if (kind === 'next') return offer && { to: offer.n };
@@ -381,11 +388,13 @@
     if (kind === 'cancel' && x.why) return s.told;
     if (kind === 'cancel' && !s.players[1]) return !!s.broken;
     if (kind === 'answer' || kind === 'next') return !offer || offer.n !== x.to;
+    if (kind === 'offer' && s.offers[seat]) return true;
     if (kind === 'offer' && x.what === 'rematch') return !g || x.g !== i || !g.ended || !!s.broken;
     if (!goesOn(s)) return true;
     if (kind === 'move' || (kind === 'claim' && x.what === 'draw')) return x.rev !== g.rev || !onTurn(s, seat);
     if (kind === 'claim') return x.g !== i || s.away[1 - seat] == null;
     if (kind === 'offer' && x.what === 'takeback' && x.rev !== g.rev) return true;
+    if (kind === 'offer' && x.what === 'draw' && !drawFits(g, seat, x.rev)) return true;
     return x.g !== i || (kind === 'cancel' && g.both);
   }
 

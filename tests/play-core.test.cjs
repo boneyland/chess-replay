@@ -1362,6 +1362,8 @@ test('an online game comes back from storage', () => {
     { code: 'abc', g: -1, you: 'w', proven: {} },
     { code: 'abcdefghjk', g: 0, you: 'z', proven: {} },
     { code: 'abcdefghjk', g: 0, you: 'w' },
+    // no room code: not a string, or with letters that codes don't have
+    ...[2345678923, ['abcdefghjk'], 'abcdefghi2', 'abcdefghj0'].map((code) => ({ code, g: 0, you: 'w', proven: {} })),
   ];
   for (const online of bad)
     assert.equal('online' in B.restore({ ...B.save(g), game: { ...g.game, online } }).game, false);

@@ -81,7 +81,7 @@
       offset = 0, // the server's clock less this one's
       conn = null, // the connection: { sock, joined, lastId, ready (the list has all this seat's messages) }
       lateJoin = -Infinity, // until when a join given up may still take the seat from this page's own next connection
-      unsent = [], // messages the list doesn't have yet: { id (null until sent), kind, body, own (the player's), at (sent) }
+      unsent = [], // messages the list doesn't have yet: { id (null until sent), kind, body, own (the player's), at (sent, on this connection) }
       topId = 0, // the last id used
       refused = null,
       tries = 0,
@@ -189,6 +189,8 @@
         me.lastId = m.lastId;
         seat = m.seat;
         offset = m.now - now();
+        // this clock may have been changed since the last connection's were sent: they say nothing about it now
+        for (const u of unsent) u.at = null;
         status = 'live';
         stop('answer');
         wait('ping', PING_MS, ping);
@@ -199,12 +201,13 @@
         state = O().add(state, entries);
         // one was missed: joining again brings it
         if (state.n < last.n) return lost(me);
-        offset = Math.max(offset, last.at - now());
-        // and no later than an entry of ours was when we sent it: this page's clock may have been put forward since
+        // no later than an entry of ours was when we sent it: this page's clock may have been put forward since
         for (const e of entries) {
           const u = e.seat === seat && e.id != null && unsent.find((x) => x.id === e.id);
-          if (u) offset = Math.min(offset, e.at - u.at);
+          if (u && u.at != null) offset = Math.min(offset, e.at - u.at);
         }
+        // and never earlier than the last entry, whatever that said: the clock may have been put back since we sent it
+        offset = Math.max(offset, last.at - now());
       } else if (m.t === 'refused') {
         const x = unsent.find((u) => u.id === m.id);
         if (!x) return;
