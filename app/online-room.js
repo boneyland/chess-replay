@@ -17,7 +17,7 @@
     FLAG_AGAIN_MS = 1000,
     // a prover that couldn't say (its worker didn't load, or gave up) is asked again after this
     PROVE_AGAIN_MS = 30e3,
-    // a join given up may still reach the server this long after
+    // a join given up may still reach the server this long after a later one did
     LATE_JOIN_MS = 30e3;
   // the server's close codes after which the page doesn't come back by itself
   const FINAL = { 4001: 'replaced', 4002: 'full', 4004: 'gone', 4005: 'version', 4009: 'error' };
@@ -141,7 +141,7 @@
     }
     function lost(me) {
       if (conn !== me) return;
-      if (me.asked && !me.joined) lateJoin = now() + LATE_JOIN_MS;
+      if (me.asked && !me.joined) lateJoin = Infinity;
       hangUp();
       stopAll();
       if (status === 'live') status = 'reconnecting';
@@ -183,6 +183,8 @@
       if (!m) return;
       if (m.t === 'joined') {
         me.joined = true;
+        // it is behind this one on the way, if it is still coming
+        if (lateJoin === Infinity) lateJoin = now() + LATE_JOIN_MS;
         me.lastId = m.lastId;
         seat = m.seat;
         offset = m.now - now();
@@ -248,14 +250,15 @@
       for (const { kind, body } of O().duties(state, seat, serverNow())) {
         if (waiting(kind) || full.has(kind)) continue;
         if (kind === 'flag') {
-          if (now() - flagAt < FLAG_AGAIN_MS) continue;
+          // (either way: this computer's clock may have been put back since)
+          if (Math.abs(now() - flagAt) < FLAG_AGAIN_MS) continue;
           flagAt = now();
         }
         add(kind, body);
       }
       const ms = O().flagIn(state, serverNow());
       if (ms == null || waiting('flag') || full.has('flag')) stop('flag');
-      else wait('flag', Math.max(ms, flagAt + FLAG_AGAIN_MS - now(), 1), changed);
+      else wait('flag', Math.max(ms, Math.min(FLAG_AGAIN_MS, flagAt + FLAG_AGAIN_MS - now()), 1), changed);
     }
 
     function lookForProofs() {
@@ -268,7 +271,7 @@
         if (v === 'proven') {
           const sent = (u) => u.kind === 'proof' && u.body.g === g && u.body.j === j && u.body.side === side;
           if (!unsent.some(sent)) add('proof', { g, j, key: at, side });
-        } else if (v > now()) again = Math.min(again, v);
+        } else if (v > now() && v <= now() + PROVE_AGAIN_MS) again = Math.min(again, v);
         else if (v !== 'asked' && v !== 'no') {
           verdicts.set(k, 'asked');
           const answer = (x) => {
@@ -353,7 +356,8 @@
       if (status !== 'idle' && status !== 'closed') finish('left');
     }
 
-    const get = () => ({ code, status, why, seat, state, unsent, refused, serverNow });
+    // tries: how many connections in a row have failed (while 'joining': the server may not be there)
+    const get = () => ({ code, status, why, tries, seat, state, unsent, refused, serverNow });
     return { make, open, send: say, wake, leave, get };
   }
 

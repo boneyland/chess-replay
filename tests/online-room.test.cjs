@@ -15,6 +15,7 @@ const CODE = 'abcdefghjk',
   KEY = 'k'.repeat(32),
   URL_ = 'https://rooms.test',
   T0 = 1e12,
+  MIN_MS = 60e3,
   settled = () => new Promise((done) => setImmediate(done));
 
 function fakeClock() {
@@ -26,6 +27,11 @@ function fakeClock() {
       const x = { at: c.t + ms, fn };
       timers.push(x);
       return () => void (timers = timers.filter((y) => y !== x));
+    },
+    // the computer's clock put back; a timer counts the time that passes, whatever the clock says
+    back(ms) {
+      c.t -= ms;
+      timers.forEach((x) => (x.at -= ms));
     },
     go(ms) {
       const end = c.t + ms;
@@ -665,4 +671,68 @@ test('a room opened after another starts afresh', () => {
   p.sock.end(1006);
   p.clock.go(500);
   assert.equal(p.socks.length, n + 1);
+});
+test('a page clock put back doesn’t hold back a flag or a proof', async () => {
+  let asked = 0;
+  const p = page({ tc: '5+3', prove: async () => (asked++, 'undecided') }).start();
+  p.move('e2e4');
+  p.count();
+  await settled();
+  const { serverNow } = p;
+  let jump = 60 * MIN_MS;
+  p.serverNow = () => serverNow() - jump;
+  p.clock.t += jump;
+  p.push(p.entry(1, null, 'away', {}));
+  const flags = () => p.msgs().filter((m) => m.kind === 'flag').length;
+  assert.equal(flags(), 1);
+  p.count();
+  await settled();
+  // put right, the hour back; the timers set before it go on by the time that passes
+  p.clock.back(jump);
+  jump = 0;
+  p.push(p.entry(1, null, 'back', {}));
+  await settled();
+  const before = asked;
+  for (let i = 0; i < 305; i++) {
+    p.clock.go(1000);
+    p.sock.say('pong');
+    await settled();
+  }
+  assert.ok(flags() > 1);
+  assert.ok(asked > before);
+});
+test('a join held up for longer than the outage doesn’t shut the page out either', () => {
+  const p = page().start();
+  p.sock.end(1006);
+  p.clock.go(500);
+  p.sock.open();
+  p.clock.go(120000);
+  p.sock.open();
+  p.joined();
+  p.clock.go(1000);
+  p.sock.end(4001);
+  assert.equal(p.room.get().status, 'reconnecting');
+  // long after getting back in, it is another tab
+  const q = page().start();
+  q.sock.end(1006);
+  q.clock.go(500);
+  q.sock.open();
+  q.clock.go(11000);
+  q.sock.open();
+  q.joined();
+  for (let i = 0; i < 31; i++) {
+    q.clock.go(1000);
+    q.sock.say('pong');
+  }
+  q.sock.end(4001);
+  assert.equal(q.room.get().status, 'closed');
+});
+test('the page can tell how many tries have failed', () => {
+  const p = page();
+  p.room.open(CODE, { name: 'Ann' });
+  assert.equal(p.room.get().tries, 0);
+  p.sock.end(1006);
+  p.clock.go(500);
+  p.sock.end(1006);
+  assert.deepEqual([p.room.get().status, p.room.get().tries], ['joining', 2]);
 });
