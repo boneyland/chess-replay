@@ -47,6 +47,7 @@ const units = [
   ['layout-core.js', read(path.join(app, 'layout-core.js'))],
   ['play-core.js', read(path.join(app, 'play-core.js'))],
   ['online-core.js', read(path.join(app, 'online-core.js'))],
+  ['online-room.js', read(path.join(app, 'online-room.js'))],
   ['dead-core.js', read(path.join(app, 'dead-core.js'))],
   ['games-core.js', read(path.join(app, 'games-core.js'))],
   ['stored-files.js', read(path.join(app, 'stored-files.js'))],

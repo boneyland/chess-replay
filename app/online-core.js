@@ -336,6 +336,14 @@
     return out;
   }
 
+  // How long until the side to move's time is out, 0 once it is; null when no clock runs
+  function flagIn(s, now) {
+    if (!goesOn(s)) return null;
+    const { board } = game(s),
+      { clock } = board.game;
+    return clock && clock.since != null ? Math.max(0, P().timeLeft(board, lastPos(board).turn, now)) : null;
+  }
+
   // What this seat's page has to send at `now` (the server's time) without being asked, as { kind, body }: that the
   // pages disagree, that a flag fell, that the game is over (the server knows no chess, and deletes the room by it)
   function duties(s, seat, now) {
@@ -344,10 +352,7 @@
       g = game(s),
       send = (kind, more) => out.push({ kind, body: { ...body(s, kind, null, seat), ...more } });
     if (s.broken === 'mismatch' && !s.told) send('cancel', { why: 'mismatch' });
-    if (goesOn(s)) {
-      const { clock } = g.board.game;
-      if (clock && clock.since != null && P().timeLeft(g.board, lastPos(g.board).turn, now) <= 0) send('flag');
-    }
+    if (flagIn(s, now) === 0) send('flag');
     if (((g && g.ended) || s.broken) && !s.over) send('over');
     return out;
   }
@@ -400,6 +405,7 @@
     can,
     body,
     toProve,
+    flagIn,
     duties,
     stale,
     preview,
