@@ -310,14 +310,6 @@ function OnlineStatus({ board, online, onMove, idle }) {
           {view.sub || '\u00a0'}
         </span>
       </div>
-      <div className="online-notice">
-        <div style={{ font: `600 ${tx(18)}px/1.4 ${SANS}`, color: C.ink, overflowWrap: 'anywhere' }}>
-          {/* always there, so what appears in it is announced; what ticks stays outside it */}
-          <span role="status">{notice && <NamedText text={notice.said} who={who} at={notice.at} />}</span>
-          {notice && notice.text.slice(notice.said.length)}
-        </div>
-        {notice && notice.actions.length > 0 && row(notice.actions.map(button))}
-      </div>
       {!idle && !asked && <CastleButtons pos={last < 0 ? board.start.pos : board.steps[last].pos} onMove={onMove} />}
       {asked
         ? row(
@@ -339,6 +331,23 @@ function OnlineStatus({ board, online, onMove, idle }) {
             </React.Fragment>,
           )
         : view.actions.length > 0 && row(view.actions.map(button))}
+      {/* under the buttons, which it would otherwise push down: an offer that comes in as one is pressed must not put
+          Accept in its place */}
+      <div className="online-notice">
+        <div
+          style={{
+            marginTop: notice ? tx(18) : 0,
+            font: `600 ${tx(18)}px/1.4 ${SANS}`,
+            color: C.ink,
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {/* always there, so what appears in it is announced; what ticks stays outside it */}
+          <span role="status">{notice && <NamedText text={notice.said} who={who} at={notice.at} />}</span>
+          {notice && notice.text.slice(notice.said.length)}
+        </div>
+        {notice && notice.actions.length > 0 && row(notice.actions.map(button))}
+      </div>
       {view.note && (
         <span style={{ display: 'block', marginTop: tx(14), font: `500 ${tx(16)}px/1.4 ${SANS}`, color: C.blunder }}>
           {view.note}
