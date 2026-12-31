@@ -99,6 +99,11 @@ function useStoredFiles({ store, setErr, onCommit, clockRef }) {
   // background isn't the viewer leaving it)
   const commit = (next, keep) => told(store.commit(next, at()), keep);
   const commitBoard = (b, { back = false } = {}) => told(store.commitBoard(b, { back, at: at() }));
+  // a step to move `upto` of the board drawn, taken on the one held now
+  const stepBoard = (drawn, upto) => {
+    const b = window.BoardCore.step(store.get().board, drawn, upto);
+    if (b) commitBoard(b);
+  };
   // the list without that game, or null when it couldn't be stored
   const removeGame = (id) => {
     const r = store.removeGame(id);
@@ -109,7 +114,7 @@ function useStoredFiles({ store, setErr, onCommit, clockRef }) {
     window.addEventListener('pagehide', store.keepLeft);
     return () => window.removeEventListener('pagehide', store.keepLeft);
   }, [store]);
-  return { files, board, boardRef, M, commit, commitBoard, removeGame };
+  return { files, board, boardRef, M, commit, commitBoard, stepBoard, removeGame };
 }
 
 // Full screen hides the browser's bars, and the phone layouts grow into the space. The item shows only where the browser
@@ -250,7 +255,7 @@ function GameApp() {
   const probe = React.useRef(null);
   const nav = React.useRef(null);
   const clockRef = React.useRef(null); // the stage's { time }, for the playhead a game is left at
-  const { files, board, boardRef, M, commit, commitBoard, removeGame } = useStoredFiles({
+  const { files, board, boardRef, M, commit, commitBoard, stepBoard, removeGame } = useStoredFiles({
     store,
     setErr,
     clockRef,
@@ -1311,6 +1316,7 @@ function GameApp() {
             <FreeBoard
               board={board}
               onChange={commitBoard}
+              onStep={stepBoard}
               tw={t}
               setTweak={setTweak}
               onLichess={openLichess}

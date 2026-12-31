@@ -255,15 +255,22 @@
 
   // ---------- the board ----------
   // The list's board (next) for the page that shows `shown`: at the step the viewer is on when the moves are the same,
-  // else at its last move
+  // or when the only new one is the player's own and the viewer has stepped back since playing it; else at its last move
   function follow(shown, next) {
-    const same =
-      !!shown &&
-      !!shown.game &&
-      shown.game.id === next.game.id &&
-      shown.steps.length === next.steps.length &&
-      shown.steps.every((x, i) => x.uci === next.steps[i].uci);
-    return same ? { ...next, steps: shown.steps, upto: shown.upto } : B().go(next, next.steps.length - 1);
+    const last = next.steps.length - 1,
+      n = shown ? shown.steps.length : 0;
+    if (
+      !shown ||
+      !shown.game ||
+      shown.game.id !== next.game.id ||
+      n > last + 1 ||
+      !shown.steps.every((x, i) => x.uci === next.steps[i].uci)
+    )
+      return B().go(next, last);
+    if (n === last + 1) return { ...next, steps: shown.steps, upto: shown.upto, stay: !!shown.stay };
+    const back = shown.upto < n - 1 || shown.stay,
+      own = n === last && B().pos(B().go(shown, n - 1)).turn === next.game.online.you;
+    return B().go(next, back && own ? shown.upto : last);
   }
 
   // The room this page should be in, or null: the invite's (or a link's being joined), else that of the game on the

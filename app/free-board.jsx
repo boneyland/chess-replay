@@ -601,18 +601,18 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
 
 // online: the page's room (useOnlineGame), which an online game's moves go through, never PlayCore's here; its clocks and
 // its end are the room's too
-function FreeBoard({ board: kept, onChange, tw, setTweak, onLichess, sf, nav, orient, book, online }) {
+function FreeBoard({ board: kept, onChange, onStep, tw, setTweak, onLichess, sf, nav, orient, book, online }) {
   const reduced = useReducedMotion();
   const frame = useFrame();
   // a Chess960 board (its start, whatever the rights are now) has no opening names or explorer content (standard chess
   // only); its Commentary box stays, with the tablebase where it applies
   const std = !window.ChessCore.is960(kept.start.pos);
-  // an online game, its room's list once there (playing); and the player's move that the list doesn't have yet, shown after
-  // its last one while the viewer is there
+  // an online game, its room's list once there (playing); and the player's move that the list doesn't have yet, drawn
+  // after its last one
   const net = kept.game && kept.game.online ? online : null,
     { playing } = net || {},
-    pending = playing && kept.upto === kept.steps.length - 1 ? playing.pending : null;
-  const board = React.useMemo(() => (pending ? window.BoardCore.play(kept, pending) : kept), [kept, pending]);
+    pending = playing ? playing.pending : null;
+  const board = React.useMemo(() => window.BoardCore.withPending(kept, pending), [kept, pending]);
   setLayout(frame, board.game ? 'game' : 'free'); // before the children render, which read the layout
   // a paused one-column page is as tall as its panels; the stage scrolls it
   const flowRef = React.useRef(null);
@@ -629,10 +629,14 @@ function FreeBoard({ board: kept, onChange, tw, setTweak, onLichess, sf, nav, or
     sfGame = !!G && G.mode === 'stockfish';
   setOrient(sfGame ? G.you : net ? G.online.you : G ? gameTurn(board) : orient);
   const opponent = useEngineOpponent(board, onChange, sf);
-  // (back from a move that isn't on the list is the move before the list's last one, where it isn't shown)
-  const go = (u) => onChange(B.go(kept, pending && u === last - 1 ? u - 1 : u));
-  const play = (step) =>
-    net ? net.play(step) : onChange(live ? P.move(board, step, Date.now()) : B.play(board, step));
+  // (the page takes the step on the board it holds by then: the room's list, or Stockfish, may have moved since this render)
+  const go = (u) => onStep(board, u);
+  const play = (step) => {
+    if (!net) return onChange(live ? P.move(board, step, Date.now()) : B.play(board, step));
+    // (stepped back from a move that the room then refused: the next one is shown again)
+    if (kept.stay) go(last);
+    return net.play(step);
+  };
   const input = useBoardInput({ pos, onPick: () => {}, onMiss: () => {}, onMove: play });
   // a finished game takes no moves (Analyse on the free board does), nor the board while Stockfish is to move; a game in
   // progress stepped back to an earlier move takes none either, and a press on the board goes back to its last move
@@ -973,7 +977,7 @@ function FreeBoard({ board: kept, onChange, tw, setTweak, onLichess, sf, nav, or
       {G ? (
         <Panel box={L.analysis} part="game" a={1} style={NO_SELECT} title="Game">
           {net ? (
-            <OnlineStatus board={kept} online={net} onMove={play} idle={!!still} />
+            <OnlineStatus board={kept} drawn={board} online={net} onMove={play} idle={!!still} />
           ) : (
             <GameStatus
               board={board}

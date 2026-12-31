@@ -233,9 +233,7 @@ for (const name of BROWSERS)
     await sub('a step back is kept through an offer, and a move ends it', async () => {
       const { a, b } = await pair();
       await play(a, b, ['e2e4', 'e7e5']);
-      // the move is on b's board from the drop; the button comes once the room has counted it, and until then a step back
-      // goes one move further
-      await btn(panel(b), 'Ask for a takeback').waitFor({ timeout: WAIT });
+      // (the move may still be on its way to the room, which makes no difference)
       await b.keyboard.press('ArrowLeft');
       await says(panel(b), /Looking at 1\. e4/);
       await btn(panel(a), 'Offer a draw').click();

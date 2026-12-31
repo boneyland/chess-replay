@@ -25,6 +25,29 @@
   const label = (b, j) => CC().moveNo(b.start.ply0 + j) + ' ' + b.steps[j].san;
   const play = (b, step) => ({ ...b, steps: [...b.steps.slice(0, b.upto + 1), step], upto: b.upto + 1 });
   const go = (b, upto) => ({ ...b, upto: clamp(b, upto) });
+
+  // The board as drawn while the player's own move is on its way to an online game's room (pending, a step; null when none
+  // is): with that move after its last one, and shown, unless the viewer stepped back since (to the board's own last move:
+  // stay, which isn't stored)
+  function withPending(b, pending) {
+    if (!pending) return b;
+    const last = b.steps.length - 1,
+      drawn = play(go(b, last), pending);
+    return b.upto < last || b.stay ? { ...drawn, upto: b.upto } : drawn;
+  }
+  // The viewer steps to move `upto` of the board drawn: the board to keep, or null when its game has made way for another.
+  // The step is taken on the board held now, which may have a move more than the one drawn (a render behind it), or no
+  // longer the one stepped to. The drawn board's last move means the last one there is
+  function step(held, drawn, upto) {
+    const id = (b) => (b.game ? b.game.id : null);
+    if (!held || id(held) !== id(drawn) || held.fen !== drawn.fen) return null;
+    const last = held.steps.length - 1,
+      to = clamp(drawn, upto),
+      there = to <= last && ucis(drawn, to + 1).every((u, j) => u === held.steps[j].uci);
+    if (to === drawn.steps.length - 1 || !there) return { ...held, upto: last, stay: false };
+    return { ...held, upto: to, stay: to === last };
+  }
+
   // a game on the board (PlayCore) is kept with it, and engine lists the steps Stockfish's reply chips played (byEngine),
   // so they are still labelled as its replies after a reload
   const save = (b) => {
@@ -129,6 +152,8 @@
     save,
     play,
     go,
+    withPending,
+    step,
     pos,
     ucis,
     label,

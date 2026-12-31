@@ -245,9 +245,9 @@ function NamedText({ text, who, at }) {
 }
 
 // The Game panel of an online game: whose move it is or how it ended, what the players say to each other (an offer, a
-// connection lost), and the actions, which OnlineView.panel words and picks. onMove plays a Castle button's move; idle:
-// the board takes no move now
-function OnlineStatus({ board, online, onMove, idle }) {
+// connection lost), and the actions, which OnlineView.panel words and picks. board: the list's; drawn: with the player's
+// move on its way (BoardCore.withPending). onMove plays a Castle button's move; idle: the board takes no move now
+function OnlineStatus({ board, drawn, online, onMove, idle }) {
   const view = window.OnlineView.panel(online.r, Date.now(), board),
     { who, notice } = view,
     last = board.steps.length - 1;
@@ -284,7 +284,7 @@ function OnlineStatus({ board, online, onMove, idle }) {
       {children}
     </div>
   );
-  const behind = !over && board.upto < last;
+  const behind = !over && drawn.upto < drawn.steps.length - 1;
   return (
     <React.Fragment>
       <div
@@ -357,7 +357,7 @@ function OnlineStatus({ board, online, onMove, idle }) {
           </span>
         )}
       </span>
-      {behind && <BehindNote board={board} />}
+      {behind && <BehindNote board={drawn} />}
     </React.Fragment>
   );
 }

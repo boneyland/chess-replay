@@ -444,9 +444,9 @@ test('what a link does to a page that is busy with something else', () => {
   assert.equal(step({ invite: { code: null }, waiting: true }), 'cancel first', 'one still being made');
   assert.equal(step({ invite: { code: other }, waiting: false }), 'join', 'an invite that has failed');
 });
-test('an offer or a result leaves the step shown, a move goes to it', () => {
-  const shown = { ...boardOf(begun()), upto: 0 },
-    to = (list) => V.follow(shown, boardOf(list));
+test('an offer or a result leaves the step shown, the opponent’s move goes to it', () => {
+  const shown = { ...boardOf(begun(), 1), upto: 0 },
+    to = (list) => V.follow(shown, boardOf(list, 1));
   assert.equal(to(begun().say(1, 'offer', 'draw')).upto, 0);
   assert.equal(to(begun().say(1, 'resign')).upto, 0);
   assert.equal(to(begun().say(1, 'resign')).steps, shown.steps);
@@ -456,4 +456,22 @@ test('an offer or a result leaves the step shown, a move goes to it', () => {
   // a rematch from the same start is another game
   const again = ended().say(0, 'offer', 'rematch').say(1, 'next');
   assert.equal(V.follow({ ...shown, upto: 1 }, boardOf(again)).upto, -1);
+});
+
+test('a step back while the player’s own move is on its way is kept when the list has it', () => {
+  const kept = boardOf(begun()),
+    list = begun().moves(['g1f3']),
+    drawn = B.withPending(kept, list.state.games[0].board.steps[2]);
+  assert.equal(V.follow(kept, boardOf(list)).upto, 2);
+  for (const to of [1, 0, -1]) {
+    const back = B.step(kept, drawn, to);
+    // an offer meanwhile changes nothing
+    const still = V.follow(back, boardOf(begun().say(1, 'offer', 'draw')));
+    for (const b of [back, still]) {
+      const next = V.follow(b, boardOf(list));
+      assert.deepEqual([next.steps.length, next.upto, !!next.stay], [3, to, false]);
+    }
+    // the opponent's reply came with it
+    assert.equal(V.follow(back, boardOf(begun().moves(['g1f3', 'b8c6']))).upto, 3);
+  }
 });
