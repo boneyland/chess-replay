@@ -344,3 +344,180 @@ test('what a player can do', () => {
   assert.equal(on(r.say(0, 'resign'), 0, 6 * MIN), 'rematch');
   assert.equal(on(joined().msg(0, 'cancel', { g: 0, why: 'mismatch' }), 0), '');
 });
+
+// a proof as that seat's page sends it: the game's last position (or step j's), from which `side` can't mate
+const prove = (r, seat, side, { g = r.state.games.length - 1, j, at } = {}) => {
+  const b = r.state.games[g].board,
+    k = j == null ? b.steps.length - 1 : j,
+    pos = k < 0 ? b.start.pos : b.steps[k].pos;
+  return r.msg(seat, 'proof', { g, j: k, key: P.positionKey(pos), side }, at);
+};
+const ROOKS = '4k2r/8/8/8/8/8/8/R3K3 w - - 0 1';
+test("one page's proof never ends a game, both do", () => {
+  const r = joined(setup({ fen: ROOKS }));
+  prove(prove(r, 0, 'w'), 0, 'b');
+  assert.equal(r.result, null);
+  r.moves(['a1a2']);
+  prove(r, 0, 'w');
+  prove(r, 1, 'w');
+  assert.deepEqual(r.board.game.online.proven, { w: true, b: false });
+  assert.equal(r.result, null);
+  r.moves(['h8h7']);
+  prove(r, 1, 'b');
+  assert.deepEqual(r.result, { result: '1/2-1/2', reason: 'dead' });
+  assert.equal(O.game(r.state).ended, 'result');
+});
+test('a proof that doesn’t fit the board counts for nothing', () => {
+  const r = joined(setup({ fen: ROOKS })),
+    key = P.positionKey(r.board.start.pos),
+    good = { g: 0, j: -1, key, side: 'w' };
+  prove(r, 0, 'w');
+  for (const x of [{ key: 'x' }, { j: 0 }, { j: -2 }, { j: 0.5 }, { g: 1 }, { side: 'x' }])
+    r.msg(1, 'proof', { ...good, ...x });
+  assert.equal(r.board.game.online.proven.w, false);
+  assert.equal(r.msg(1, 'proof', good).board.game.online.proven.w, true);
+});
+test('a proof goes with the position it was made for', () => {
+  const r = joined(setup({ fen: ROOKS })).moves(['a1a2']);
+  for (const side of ['w', 'b']) prove(r, 0, side);
+  prove(r, 1, 'w');
+  assert.equal(r.board.game.online.proven.w, true);
+  r.say(0, 'offer', 'takeback').say(1, 'answer', true);
+  assert.equal(r.board.game.online.proven.w, false);
+  const again = Object.assign(joined(), { entries: [...r.entries], at: r.at, ids: [...r.ids] }).moves(['a1a2']);
+  r.moves(['a1a3']);
+  assert.deepEqual(
+    O.toProve(again.state, 0).map((x) => x.side),
+    ['w', 'b'],
+    'the same move again asks for new proofs',
+  );
+  prove(r, 1, 'b');
+  assert.equal(r.result, null);
+});
+test('a loss on time becomes a draw when both have proved it, after a rematch too', () => {
+  const r = joined(setup({ tc: '5+3', fen: ROOKS })).moves(['a1a2', 'h8h7']);
+  r.say(1, 'flag', null, r.at + 6 * MIN).say(0, 'over');
+  assert.deepEqual(r.result, { result: '0-1', reason: 'time', side: 'w' });
+  prove(r, 0, 'b');
+  r.say(0, 'offer', 'rematch').say(1, 'next');
+  assert.equal(r.state.games[0].board.game.result.result, '0-1');
+  prove(r, 1, 'b', { g: 0 });
+  assert.equal(r.state.games[0].board.game.result.result, '1/2-1/2');
+  assert.equal(r.state.games[0].ended, 'result');
+  assert.equal(r.result, null);
+  assert.equal(r.state.games.length, 2);
+});
+test('no other ending is changed by proofs', () => {
+  const all = (r) => {
+    for (const side of ['w', 'b']) prove(prove(r, 0, side), 1, side);
+    return r;
+  };
+  assert.equal(all(joined(setup({ fen: ROOKS })).say(0, 'resign')).result.reason, 'resign');
+  const c = all(joined(setup({ fen: ROOKS })).say(0, 'cancel'));
+  assert.deepEqual([c.result, O.game(c.state).ended], [null, 'cancelled']);
+});
+test('what is left to prove', () => {
+  const left = (r, seat) => O.toProve(r.state, seat).map((x) => [x.g, x.j, x.side].join(' '));
+  assert.deepEqual(left(new Room(), 0), []);
+  const r = joined(setup({ tc: '5+3', fen: ROOKS })).moves(['a1a2']);
+  assert.deepEqual(left(r, 0), ['0 0 w', '0 0 b']);
+  const [p] = O.toProve(r.state, 0);
+  assert.deepEqual(p.pos, r.board.steps[0].pos);
+  assert.equal(p.key, P.positionKey(p.pos));
+  prove(r, 0, 'w');
+  r.moves(['h8h7']);
+  assert.deepEqual(left(r, 0), ['0 1 b'], 'a side that can’t mate stays so');
+  assert.deepEqual(left(r, 1), ['0 1 w', '0 1 b']);
+  r.say(1, 'flag', null, r.at + 6 * MIN);
+  assert.deepEqual([left(r, 0), left(r, 1)], [['0 1 b'], ['0 1 b']]);
+  r.say(0, 'over').say(0, 'offer', 'rematch').say(1, 'next');
+  assert.deepEqual(left(r, 1), ['0 1 b', '1 -1 w', '1 -1 b']);
+  assert.deepEqual(left(joined().say(0, 'resign'), 0), []);
+});
+test('a page reports what it must, once', () => {
+  const due = (r, at = r.at) => O.duties(r.state, 0, T0 + at).map((d) => d.kind + (d.body.why ? ' ' + d.body.why : ''));
+  assert.deepEqual(due(new Room()), []);
+  const r = joined(setup({ tc: '5+3' })).moves(['e2e4', 'e7e5']),
+    out = r.at + 5 * MIN + 3000;
+  assert.deepEqual(due(r, out - 1), []);
+  assert.deepEqual(due(r, out), ['flag']);
+  r.say(1, 'flag', null, out - 1);
+  assert.deepEqual(due(r, out), ['flag'], 'one that came too early');
+  r.say(1, 'flag', null, out);
+  assert.deepEqual(due(r), ['over']);
+  r.say(1, 'over');
+  assert.deepEqual(due(r), []);
+  r.say(0, 'offer', 'rematch').say(1, 'next');
+  assert.deepEqual(due(r), []);
+  // agreed to by nothing the pages know, which the server took: it holds the game for one that goes on
+  const odd = joined().say(0, 'resign').say(0, 'over').msg(1, 'next', { to: 99 });
+  assert.deepEqual(due(odd), ['over']);
+  const m = joined();
+  m.msg(1, 'move', null).msg(0, 'move', { ...O.body(m.state, 'move', 'e2e4', 0), key: 'x' });
+  assert.deepEqual(due(m), ['cancel mismatch', 'over']);
+  m.msg(1, 'cancel', { g: 0, why: 'mismatch' });
+  assert.deepEqual(due(m), ['over']);
+  assert.deepEqual(due(new Room(null, { rules: 'other' }).join()), ['over']);
+});
+test('an unsent message that can’t count any more is dropped', () => {
+  const stale = (r, seat, kind, body) => O.stale(r.state, seat, { kind, body });
+  const r = joined().moves(['e2e4', 'e7e5']),
+    move = O.body(r.state, 'move', 'g1f3', 0),
+    claim = O.body(r.state, 'claim', 'draw', 0),
+    g = { g: 0 };
+  assert.equal(stale(r, 0, 'move', move), false);
+  assert.equal(stale(r, 0, 'claim', claim), false);
+  assert.equal(stale(r, 1, 'claim', { g: 0, what: 'left-win' }), true, 'the opponent is there');
+  for (const [kind, body] of [
+    ['resign', g],
+    ['flag', g],
+    ['offer', { g: 0, what: 'draw' }],
+    ['offer', { g: 0, what: 'takeback' }],
+  ]) {
+    assert.equal(stale(r, 0, kind, body), false, kind);
+    assert.equal(stale(r, 0, kind, { ...body, g: 1 }), true, kind);
+    assert.equal(stale(joined().say(0, 'resign'), 0, kind, body), true, kind);
+  }
+  assert.equal(stale(r, 0, 'cancel', g), true, 'both have moved');
+  assert.equal(stale(joined(), 0, 'cancel', g), false);
+  assert.equal(stale(new Room(), 0, 'cancel', g), false);
+  r.say(1, 'offer', 'draw');
+  const yes = O.body(r.state, 'answer', true, 0);
+  assert.equal(stale(r, 0, 'answer', yes), false);
+  const proof = { g: 0, j: 1, key: P.positionKey(lastPos(r.board)), side: 'w' };
+  assert.equal(stale(r, 0, 'proof', proof), false);
+  r.moves(['g1f3']);
+  assert.equal(stale(r, 0, 'answer', yes), true);
+  assert.equal(stale(r, 0, 'move', move), true);
+  assert.equal(stale(r, 0, 'claim', claim), true);
+  assert.equal(stale(r, 0, 'proof', { ...proof, j: 2 }), true);
+  r.say(0, 'resign');
+  assert.equal(stale(r, 0, 'over', g), false);
+  assert.equal(stale(r, 0, 'offer', { g: 0, what: 'rematch' }), false);
+  r.say(1, 'over').say(1, 'offer', 'rematch');
+  assert.equal(stale(r, 0, 'over', g), true);
+  const next = O.body(r.state, 'next', null, 0);
+  assert.equal(stale(r, 0, 'next', next), false);
+  r.say(0, 'next');
+  assert.equal(stale(r, 0, 'next', next), true);
+  assert.equal(stale(r, 0, 'offer', { g: 0, what: 'rematch' }), true);
+  assert.equal(stale(r, 0, 'proof', proof), false, 'a game before this one');
+  const m = joined().msg(1, 'cancel', { g: 0, why: 'mismatch' });
+  assert.equal(stale(m, 0, 'cancel', { g: 0, why: 'mismatch' }), true);
+  assert.equal(stale(m, 0, 'over', g), false);
+});
+test('the player’s unsent move is on the board, their clock runs on', () => {
+  const r = joined(setup({ tc: '5+3' })),
+    body = O.body(r.state, 'move', 'e2e4', 0),
+    p = O.preview(r.state, 0, [
+      { kind: 'offer', body: { g: 0, what: 'draw' } },
+      { kind: 'move', body },
+    ]);
+  assert.equal(sans(p.board), 'e4');
+  assert.equal(p.board.upto, 0);
+  assert.equal(p.unsent, true);
+  assert.deepEqual(p.board.game, r.board.game);
+  r.msg(0, 'move', body);
+  assert.deepEqual(O.preview(r.state, 0, [{ kind: 'move', body }]), { board: r.board, unsent: false });
+  assert.equal(O.preview(new Room().state, 0, []), null);
+});

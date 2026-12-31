@@ -25,6 +25,7 @@
 
   const last = (list) => list[list.length - 1];
   const lastPos = (b) => (b.steps.length ? last(b.steps).pos : b.start.pos);
+  const posAt = (b, j) => (j < 0 ? b.start.pos : b.steps[j].pos);
   const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
   // the current game, or null (before the friend joins, or when none could start)
@@ -132,6 +133,30 @@
     return P().canMate(lastPos(board), side) && !board.game.online.proven[side];
   };
 
+  // Proofs that a side can't mate any more (chasolver's): { seat, j, key, side }, from the position after step j (-1: the
+  // start), whose key it has. One counts while that position is on the board: a takeback past it ends that, and the
+  // moves after it change nothing. A side is proven only when both pages have sent one, for the same position or not
+  const stands = (b, p) =>
+    Number.isInteger(p.j) && p.j >= -1 && p.j < b.steps.length && P().positionKey(posAt(b, p.j)) === p.key;
+  const provenBy = (g, seat, side) => g.proofs.some((p) => p.seat === seat && p.side === side && stands(g.board, p));
+  // Game i with its proven sides worked out again, after a proof or a change of its board, and ended by them: a dead
+  // position draws, and so does a loss on time to a side that couldn't have mated (a game before this one's too)
+  function settle(s, i, at) {
+    const g = s.games[i],
+      { online } = g.board.game,
+      both = (side) => provenBy(g, 0, side) && provenBy(g, 1, side),
+      proven = { w: both('w'), b: both('b') };
+    if (proven.w === online.proven.w && proven.b === online.proven.b) return s;
+    let board = { ...g.board, game: { ...g.board.game, online: { ...online, proven } } };
+    board = g.ended ? P().lateDraw(board) : P().recheck(board, at);
+    const ends = !g.ended && board.game.result;
+    return {
+      ...s,
+      games: s.games.map((x, k) => (k === i ? { ...g, board, ended: ends ? 'result' : g.ended } : x)),
+      offers: ends ? [null, null] : s.offers,
+    };
+  }
+
   // What each kind of entry does: (state, entry, its body, the sender's seat, the current game) → state. The kinds a page
   // sends in a game are only read in one that goes on (IN_GAME)
   const READ = {
@@ -177,7 +202,19 @@
       if (!body.yes) return next;
       if (offer.what === 'draw') return withBoard(next, P().agreeDraw(g.board, e.at));
       const board = P().takeback(g.board, e.at, sideOf(s, 1 - seat));
-      return board === g.board ? next : { ...withBoard(next, board, { rev: e.n }), offers: [null, null] };
+      if (board === g.board) return next;
+      const proofs = g.proofs.filter((p) => stands(board, p));
+      return settle(
+        { ...withBoard(next, board, { rev: e.n, proofs }), offers: [null, null] },
+        s.games.length - 1,
+        e.at,
+      );
+    },
+    proof(s, e, { g: i, j, key, side }, seat) {
+      const g = s.games[i];
+      if (!g || (side !== 'w' && side !== 'b') || !stands(g.board, { j, key }) || provenBy(g, seat, side)) return s;
+      const proofs = [...g.proofs, { seat, j, key, side }];
+      return settle({ ...s, games: s.games.map((x) => (x === g ? { ...g, proofs } : x)) }, i, e.at);
     },
     cancel(s, e, body, seat, g) {
       if (body.why === 'mismatch') return { ...(s.broken || !g ? s : breakOff(s, e.at)), told: true };
@@ -283,6 +320,67 @@
     return { g: Math.max(0, g) };
   }
 
+  // The positions this seat's page has yet to look for a proof in: [{ g, j, key, side, pos }]. In a game that goes on,
+  // the last one, for each side it has proven nothing of; in one lost on time, for the winner
+  function toProve(s, seat) {
+    const out = [];
+    s.games.forEach((g, i) => {
+      const r = g.board.game.result,
+        lost = r && r.reason === 'time' && r.result !== '1/2-1/2',
+        sides = lost ? [r.side === 'w' ? 'b' : 'w'] : g.ended || s.broken ? [] : ['w', 'b'],
+        pos = lastPos(g.board);
+      for (const side of sides)
+        if (!provenBy(g, seat, side))
+          out.push({ g: i, j: g.board.steps.length - 1, key: P().positionKey(pos), side, pos });
+    });
+    return out;
+  }
+
+  // What this seat's page has to send at `now` (the server's time) without being asked, as { kind, body }: that the
+  // pages disagree, that a flag fell, that the game is over (the server knows no chess, and deletes the room by it)
+  function duties(s, seat, now) {
+    if (!s.players[1]) return [];
+    const out = [],
+      g = game(s),
+      send = (kind, more) => out.push({ kind, body: { ...body(s, kind, null, seat), ...more } });
+    if (s.broken === 'mismatch' && !s.told) send('cancel', { why: 'mismatch' });
+    if (goesOn(s)) {
+      const { clock } = g.board.game;
+      if (clock && clock.since != null && P().timeLeft(g.board, lastPos(g.board).turn, now) <= 0) send('flag');
+    }
+    if (((g && g.ended) || s.broken) && !s.over) send('over');
+    return out;
+  }
+
+  // Whether a message not sent yet ({ kind, body }) can't count any more, as things stand now
+  function stale(s, seat, { kind, body: x }) {
+    const g = game(s),
+      i = s.games.length - 1,
+      offer = s.offers[1 - seat];
+    if (kind === 'proof') return !s.games[x.g] || !stands(s.games[x.g].board, x);
+    if (kind === 'over') return s.over || x.g !== Math.max(0, i);
+    if (kind === 'cancel' && x.why) return s.told;
+    if (kind === 'cancel' && !s.players[1]) return !!s.broken;
+    if (kind === 'answer' || kind === 'next') return !offer || offer.n !== x.to;
+    if (kind === 'offer' && x.what === 'rematch') return !g || x.g !== i || !g.ended || !!s.broken;
+    if (!goesOn(s)) return true;
+    if (kind === 'move' || (kind === 'claim' && x.what === 'draw')) return x.rev !== g.rev || !onTurn(s, seat);
+    if (kind === 'claim') return x.g !== i || s.away[1 - seat] == null;
+    return x.g !== i || (kind === 'cancel' && g.both);
+  }
+
+  // The board to show this seat's player: with their move on it while the server doesn't have it yet (unsent: the
+  // messages it hasn't counted). Its game is still the list's, whose clock runs on: PlayCore.timeLeft is asked of
+  // game(state).board. null before there is a game
+  function preview(s, seat, unsent) {
+    const g = game(s);
+    if (!g) return null;
+    const move = unsent.find((m) => m.kind === 'move' && !stale(s, seat, m)),
+      step = move && stepOf(g.board, move.body.uci);
+    if (!step) return { board: g.board, unsent: false };
+    return { board: B().play(B().go(g.board, g.board.steps.length - 1), step), unsent: true };
+  }
+
   // Game g's board to keep in this browser: it knows whose side was this seat's
   function boardOf(s, g, seat) {
     const { board, white } = s.games[g],
@@ -301,6 +399,10 @@
     sideOf,
     can,
     body,
+    toProve,
+    duties,
+    stale,
+    preview,
     boardOf,
   };
 })();
