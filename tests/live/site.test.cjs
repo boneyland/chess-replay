@@ -57,7 +57,8 @@ async function openShare(p) {
   await btn.click();
   return p.getByRole('dialog', { name: 'Share and export' });
 }
-// what keeps a dialog's button row from being in reach: each button off the screen or covered, and the box off the screen
+// what keeps a dialog's title and button row from being in reach: each button off the screen, covered or (on a touch
+// screen) under 44 px tall, the title out of the box or covered, and the box off the screen
 const rowProblems = (dialog) =>
   dialog.evaluate((e) => {
     const r = e.getBoundingClientRect(),
@@ -66,7 +67,11 @@ const rowProblems = (dialog) =>
       const q = b.getBoundingClientRect(),
         at = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
       if (q.bottom > r.bottom || !b.contains(at)) out.push(b.textContent);
+      if (matchMedia('(pointer: coarse)').matches && q.height < 44) out.push(`${b.textContent} ${q.height} px tall`);
     }
+    const t = e.querySelector('.dlg-title'),
+      q = t.getBoundingClientRect();
+    if (q.top < r.top || document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2) !== t) out.push('title');
     return out;
   });
 // the FEN Share and export shows, with the dialog closed again
@@ -5633,6 +5638,12 @@ for (const name of BROWSERS)
                 at,
               );
             assert.deepEqual(await rowProblems(d), [], at);
+            // one that fits says nothing of scrolling
+            if (name === 'Chess960 position' && height > width)
+              assert.deepEqual(
+                await d.locator('.dlg-scroll').evaluate((e) => [e.className, e.hasAttribute('tabindex')]),
+                ['dlg-scroll', false],
+              );
             await d.locator('.dlg-scroll').evaluate((e) => {
               e.scrollTop = e.scrollHeight;
             });
@@ -5697,9 +5708,75 @@ for (const name of BROWSERS)
           await d.getByRole('button', { name: 'Open', exact: true }).click();
           await d.locator('#import-msg').filter({ hasText: /./ }).waitFor({ timeout: 3000 });
           assert.ok(await inScroller(d.locator('#import-msg')), `the ${time} time`);
+          // (the message is the last thing there is)
+          await p.waitForFunction(() => !document.querySelector('.dlg-scroll').classList.contains('more'), null, {
+            timeout: 3000,
+          });
         }
+        // a link's fetch, here one that never ends, says that it is under way
+        await p.evaluate(() => {
+          window.fetch = () => new Promise(() => {});
+        });
+        const field = d.getByRole('textbox', { name: 'PGN, FEN or Lichess link' });
+        await field.press('ControlOrMeta+a');
+        await field.pressSequentially('https://lichess.org/Fin1shed');
+        await toTop(d);
+        await d.getByRole('button', { name: 'Open', exact: true }).click();
+        const busy = d.getByRole('status').filter({ hasText: 'Fetching from Lichess' });
+        await busy.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(busy), 'Fetching from Lichess…');
         await g.ctx.close();
       });
+      // the picture is sized to leave the buttons in view with nothing to scroll; a read that fails as its kept files turn
+      // out incomplete goes back to the download step, which says why
+      await t.test(
+        'phone, sideways: Position from image fits its picture, and a failed read is said in view',
+        async () => {
+          const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+            p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await p.evaluate(() => {
+            window.__has = true;
+            // (as slow as a look in the cache: the failure shows over the picture first)
+            window.Vision.kept.present = async () => {
+              await new Promise((ok) => setTimeout(ok, 200));
+              return window.__has;
+            };
+            window.Vision.read = async () => {
+              window.__has = false;
+              throw new Error('The board reader’s files are incomplete');
+            };
+          });
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Import game' }).click();
+          await p.getByRole('button', { name: /^Position from image/ }).click();
+          const d = p.getByRole('dialog', { name: 'Position from image' });
+          await d.getByRole('button', { name: 'Choose image' }).waitFor({ timeout: 5000 });
+          await p.evaluate(async () => {
+            const cv = new OffscreenCanvas(1600, 1200);
+            cv.getContext('2d').fillRect(0, 0, 1600, 1200);
+            const dt = new DataTransfer();
+            dt.items.add(new File([await cv.convertToBlob({ type: 'image/png' })], 'a.png', { type: 'image/png' }));
+            const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+            if (e.clipboardData.items.length !== 1) Object.defineProperty(e, 'clipboardData', { value: dt });
+            document.dispatchEvent(e);
+          });
+          const canvas = d.getByRole('group').locator('canvas');
+          await canvas.waitFor({ timeout: 10000 });
+          await animationsDone(p);
+          const size = await canvas.boundingBox();
+          assert.ok(size.height > 150, `the picture is ${size.height} px tall`);
+          assert.deepEqual(await rowProblems(d), []);
+          assert.equal(await d.locator('.dlg-scroll').evaluate((e) => e.scrollHeight - e.clientHeight), 0);
+          // (an iPhone SE sideways, under Safari's bars)
+          await p.setViewportSize({ width: 568, height: 260 });
+          await d.getByRole('button', { name: 'Read board' }).click();
+          await d.getByRole('button', { name: /^Download board reader/ }).waitFor({ timeout: 5000 });
+          assert.ok(await inScroller(d.getByRole('alert').filter({ hasText: 'incomplete' })));
+          await g.ctx.close();
+        },
+      );
       // a round's games: the message stands outside what scrolls, so a long list stays where it is
       await t.test('phone, sideways: a Lichess game that can’t be opened is said in view', async () => {
         const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),

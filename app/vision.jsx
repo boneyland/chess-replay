@@ -187,7 +187,8 @@ function VisionDialog({ again, onRead, onClose }) {
   const setErr = (text) => putErr(text ? { text } : null);
   const [askRemove, setAskRemove] = React.useState(false),
     [reading, setReading] = React.useState(false);
-  const msgRef = useIntoView(err || dl.err),
+  const msgRef = useIntoView(err || dl.err, state),
+    dlRef = useIntoView(dl.on),
     askRef = useIntoView(askRemove);
   const [online, setOnline] = React.useState(navigator.onLine !== false);
   const [size, setSize] = React.useState({ w: 0, h: 0 });
@@ -512,7 +513,11 @@ function VisionDialog({ again, onRead, onClose }) {
               </div>
             )
           )}
-          {dl.on && <KeptProgress what="board reader" got={dl.got} total={total} />}
+          {dl.on && (
+            <div ref={dlRef} className="dlg-body">
+              <KeptProgress what="board reader" got={dl.got} total={total} />
+            </div>
+          )}
           {msg}
         </DialogBody>
         <div className="dlg-btns">

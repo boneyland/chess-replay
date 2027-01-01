@@ -16,6 +16,7 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
   const msgRef = useIntoView(msg);
   const [busy, setBusy] = React.useState(false),
     [list, setList] = React.useState(null); // list: { games, link }
+  const busyRef = useIntoView(busy);
   const ctl = React.useRef(null),
     body = React.useRef(null),
     shown = React.useRef(false);
@@ -192,7 +193,7 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
                 {msg && msg.text}
               </div>
               {busy ? (
-                <div className="dlg-note" role="status">
+                <div ref={busyRef} className="dlg-note" role="status">
                   Fetching from Lichess…
                 </div>
               ) : (
@@ -321,14 +322,15 @@ function DialogBody({ children }) {
     </div>
   );
 }
-// A ref for a message or question inside a DialogBody: scrolled into view when shown turns into something truthy, or is
+// A ref for a message, a question or a progress line inside a DialogBody: scrolled into view when shown turns into something truthy, or is
 // there as the dialog opens, as the button that caused it is in reach wherever the middle is scrolled to. Compared by
-// identity: a message that can come twice in a row is kept as a new { text } each time
-function useIntoView(shown) {
+// identity: a message that can come twice in a row is kept as a new { text } each time. where: the dialog's state, if the
+// message can stand in several, each with a DialogBody of its own that starts at its top
+function useIntoView(shown, where) {
   const ref = React.useRef(null);
   React.useLayoutEffect(() => {
     if (shown && ref.current) ref.current.scrollIntoView({ block: 'nearest' });
-  }, [shown]);
+  }, [shown, where]);
   return ref;
 }
 // a row of choices drawn as Settings' segmented control

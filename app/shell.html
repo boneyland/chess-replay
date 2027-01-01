@@ -357,7 +357,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .dlg-title, .dlg-btns, .dlg-box > .dlg-msg { flex: none; padding-inline: var(--dlg-px); }
 .dlg-box > .dlg-msg:empty { position: absolute; } /* (no gap for it; still there, so its alert is announced) */
 /* --dlg-bleed above and below, taken back by the margin, so the scroller doesn't cut off a focus ring */
-.dlg-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-block: calc(-1 * var(--dlg-bleed)); padding: var(--dlg-bleed) var(--dlg-px); }
+.dlg-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-block: calc(-1 * var(--dlg-bleed)); padding: var(--dlg-bleed) var(--dlg-px); scroll-padding-block: var(--dlg-bleed); }
 .dlg-scroll.more { box-shadow: 0 1px 0 var(--line-strong); } /* there is more below */
 .dlg-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dlg-body { display: flex; flex-direction: column; gap: var(--dlg-gap); }
