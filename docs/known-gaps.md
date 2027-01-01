@@ -18,8 +18,7 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A WebM export is about eight times slower to encode in Fedora's own Firefox package (162.0.2: ~510 ms a 1920×912 VP9 frame, against ~70 ms in Mozilla's build of the same version and in Developer Edition 163; measured 2026-12-27). The package uses the system's libvpx; the page can't change that. MP4 isn't affected.
 
 **Dialogs** (2027-01-01, pinned buttons)
-- **Verify** on a real phone (Chrome and Firefox for Android, an iPhone) that a dialog stays above the on-screen keyboard, upright and sideways, as it opens and closes and with a pinch zoom: it was checked only with a stand-in for `visualViewport`.
-- Sideways with the keyboard up, a tap on a line low in an already filled Import game box can leave that line under the buttons until the first key is pressed.
+- **Verify** on a real phone (Chrome and Firefox for Android, an iPhone) that a dialog stays above the on-screen keyboard, upright and sideways, as it opens and closes and with a pinch zoom: it was checked only with a stand-in for `visualViewport`, sideways at the sizes measured on the user's phone in Firefox.
 - The keyboard put away, or the phone turned, while the page is pinched in: the dialog keeps the room it had until the zoom ends.
 - On a 320 px wide screen at Text size Larger, Analyse the game's three buttons are wider than the dialog: Remove analysis runs 12 px off the screen's left edge (it did before the buttons were pinned too).
 - No live test checks that an iOS pan leaves the scrolled middle alone, or that Analyse the game's error, the Invite dialog's question and warning, and the board reader's download progress are scrolled into view (they use `useIntoView`, tested elsewhere).

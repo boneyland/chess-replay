@@ -538,6 +538,10 @@
     return { top, bottom: Math.max(0, Math.round(height - view.height - top)) };
   }
 
+  // Whether a dialog's buttons go beside its middle instead of under it: the room left over the keyboard of a phone held
+  // sideways, 43 px in Firefox for Android (863x286 with its bars) over Gboard with its number row and suggestions
+  const dialogStrip = ({ width, room }) => room < 200 && width >= 480;
+
   // DOCK_FULL_H: under this stage height a docked bar (a phone held sideways, its browser's bars showing) also carries
   // the Full screen button (GameApp)
   window.LayoutCore = {
@@ -550,6 +554,7 @@
     exportScale,
     exportPx,
     covered,
+    dialogStrip,
     DOCK_FULL_H: PHONE_DOCK.minH,
   };
 })();

@@ -245,13 +245,15 @@ function DialogBox({ label, part, className, onClose, children }) {
       if (top !== before.top || bottom !== before.bottom) {
         el.style.setProperty('--dlg-top', top + 'px');
         el.style.setProperty('--dlg-kb', bottom + 'px');
-        el.classList.toggle('kb', top > 0 || bottom > 0);
       }
+      // (by the room, not the keyboard: a browser may make the page itself smaller)
+      const strip = window.LayoutCore.dialogStrip({ width: el.clientWidth, room: now.room });
+      el.classList.toggle('strip', strip);
       // as the keyboard opens or the phone is turned under it; not as it is put away, or as iOS pans, which would take the
       // viewer back to the field after scrolling on
       const at = document.activeElement;
       if (
-        top + bottom > 0 &&
+        (strip || top + bottom > 0) &&
         (now.room < before.room || now.page !== before.page) &&
         at &&
         at.matches('input, textarea') &&
@@ -262,9 +264,10 @@ function DialogBox({ label, part, className, onClose, children }) {
     fit();
     view.addEventListener('resize', fit);
     view.addEventListener('scroll', fit);
-    // turning the phone may resize the page after the visual viewport has said so
+    // turning the phone may resize the page after the visual viewport has said so. The border box: a strip has other padding
+    // than a box, so fit changes the content box, which would call it again ("ResizeObserver loop" in WebKit)
     const ro = new ResizeObserver(fit);
-    ro.observe(el);
+    ro.observe(el, { box: 'border-box' });
     return () => {
       view.removeEventListener('resize', fit);
       view.removeEventListener('scroll', fit);

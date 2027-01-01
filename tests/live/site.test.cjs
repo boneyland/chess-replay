@@ -5844,23 +5844,47 @@ for (const name of BROWSERS)
         assert.deepEqual((await measure()).box, before.box, 'the keyboard gone');
         await p.evaluate(() => window.__view({ height: 422, offsetTop: 50, scale: 2 }));
         assert.deepEqual((await measure()).box, before.box, 'zoomed in');
-        // sideways, a browser's bars and the keyboard leave some 125 px: the title and margins make way for the field. The
-        // page's own size changes here after the visual viewport has said its piece, and counts as well
-        await p.evaluate(() => window.__view({ height: 125, offsetTop: 0, scale: 1 }));
-        await p.setViewportSize({ width: 844, height: 330 });
-        // wait for what the keyboard covers of the new page (330 - 125), not for where the box is: until the dialog has read
-        // the new size, the old page's keyboard squeezes the box to nothing, which is above 125 px too (WebKit in CI)
-        await p.waitForFunction(
-          () => document.querySelector('.dlg-scrim').style.getPropertyValue('--dlg-kb') === '205px',
-          null,
-          { timeout: 3000 },
-        );
-        const side = await measure();
-        assert.ok(side.box.top >= 0, `sideways: ${JSON.stringify(side.box)}`);
-        assert.ok(side.open.bottom <= 125, `sideways, Open: ${side.open.bottom}`);
-        const line = Math.min(side.field.bottom, side.scroller.bottom) - Math.max(side.field.top, side.scroller.top);
-        assert.ok(line >= 44, `sideways, a line of the field and more: ${line} px`);
-        assert.equal(await d.locator('.dlg-title').isVisible(), false);
+        // sideways the title goes and the buttons stand beside the field. 863x286 and the 43 px left of it are a real phone's:
+        // Firefox for Android with its bars, over Gboard with its number row and suggestions (2027-01-01). The page's own size
+        // changes here after the visual viewport has said its piece, and counts as well
+        const sideways = async (width, height, left) => {
+          await p.evaluate((h) => window.__view({ height: h, offsetTop: 0, scale: 1 }), left);
+          await p.setViewportSize({ width, height });
+          // wait for the dialog to have read the new page, not for where its box is: until then the old page's keyboard
+          // squeezes the box to nothing, which is above the keyboard too (WebKit in CI)
+          await p.waitForFunction(
+            (kb) => (document.querySelector('.dlg-scrim').style.getPropertyValue('--dlg-kb') || '0px') === kb,
+            height - left + 'px',
+            { timeout: 3000 },
+          );
+          const at = `${width}x${height}, ${left} px left`,
+            m = await d.evaluate((e) => {
+              const r = (x) => x.getBoundingClientRect().toJSON(),
+                sc = r(e.querySelector('.dlg-scroll')),
+                f = r(document.activeElement);
+              return {
+                btns: [...e.querySelectorAll('.dlg-btns button')].map(r),
+                seen: Math.min(f.bottom, sc.bottom) - Math.max(f.top, sc.top, 0),
+                field: f,
+              };
+            });
+          for (const b of m.btns) {
+            assert.ok(b.top >= 0 && b.bottom <= left, `${at}: a button in view: ${b.top}-${b.bottom}`);
+            assert.ok(b.height >= Math.min(44, left), `${at}: a finger's height: ${b.height}`);
+            assert.ok(b.left >= m.field.right && b.right <= width, `${at}: beside the field`);
+          }
+          assert.ok(m.seen >= left - 10 && m.field.bottom <= left, `${at}: the field has the height: ${m.seen} px`);
+          assert.ok(m.field.width >= 400, `${at}: and the width: ${m.field.width} px`);
+          assert.equal(await d.locator('.dlg-title').isVisible(), false);
+        };
+        await sideways(844, 330, 125);
+        await sideways(863, 286, 43);
+        // a browser that makes the page itself smaller instead
+        await sideways(863, 43, 43);
+        // the keyboard put away: the dialog as it is without one
+        await p.evaluate(() => window.__view({ height: 286 }));
+        await p.setViewportSize({ width: 863, height: 286 });
+        await d.locator('.dlg-title').waitFor({ timeout: 3000 });
         await g.ctx.close();
       });
       // a round's games: the message stands outside what scrolls, so a long list stays where it is

@@ -488,13 +488,20 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
    held sideways) less room round them and more for the middle */
 @media (pointer: coarse) { .dlg-btns .twk-btn, .vision-box .dlg-btns .twk-btn, .vision-box .dlg-btns .vision-remove { min-height: 44px; } }
 @media (max-height: 480px) { .dlg-box, .dlg-box.vision-box, .dlg-box.xfer-box { --dlg-gap: 10px; padding-block: 10px; } }
-/* sideways with the keyboard up, a browser's bars leave some 125 px: room for the field and the buttons only. The title goes
-   (the box keeps its name, its aria-label) and the margins shrink; the keyboard covers the bottom inset */
-@media (max-height: 480px) {
-  .dlg-scrim.kb { --dlg-edge-t: max(4px, var(--safe-t)); --dlg-edge-b: 4px; }
-  .dlg-scrim.kb .dlg-box { --dlg-gap: 6px; padding-block: 6px; }
-  .dlg-scrim.kb .dlg-title { display: none; }
-}
+/* sideways with the keyboard up (LayoutCore.dialogStrip): 43 px are left on a real phone, less than a button's 44. The dialog
+   is then a strip from edge to edge, its buttons beside its middle; the title goes (the box keeps its name, its aria-label), and
+   the keyboard covers the bottom inset. A paste box is as tall as the strip, so it scrolls to its own caret */
+.dlg-scrim.strip { --dlg-edge-t: var(--safe-t); --dlg-edge-b: 0px; padding-inline: var(--safe-l) var(--safe-r); }
+.dlg-scrim.strip .dlg-box { --dlg-px: 8px; --dlg-gap: 6px; --dlg-bleed: 2px; flex-direction: row; align-items: center; gap: 0; width: 100%; max-height: var(--dlg-room); padding: 0; border: 0; border-radius: 0; }
+.dlg-scrim.strip .dlg-title { display: none; }
+.dlg-scrim.strip .dlg-scroll { flex: 1 1 0; min-width: 0; align-self: stretch; margin: 0; }
+.dlg-scrim.strip .dlg-scroll.more { box-shadow: none; }
+.dlg-scrim.strip .dlg-btns { padding-inline: 0 var(--dlg-px); }
+.dlg-scrim.strip .dlg-btns .twk-btn { min-height: min(44px, var(--dlg-room)); padding-block: 0; }
+.dlg-scrim.strip .pgn-field { height: calc(var(--dlg-room) - 2 * var(--dlg-bleed)); min-height: 0; padding-block: 6px; resize: none; }
+/* a label, and what is wrong with a number, beside the field: over and under it they would be out of view */
+.dlg-scrim.strip :is(.play-name, .pick-960) { flex-direction: row; align-items: center; gap: 10px; }
+.dlg-scrim.strip :is(.play-label, .pick-960-row) { flex: none; }
 
 .drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--scrim); pointer-events: none; }
 .drop-box { padding: 40px 60px; margin: 0 16px; border: 2px dashed var(--accent); border-radius: 6px; text-align: center; font: 500 1.25rem/1.6 var(--mono); color: var(--ink);

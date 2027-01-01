@@ -748,6 +748,12 @@ test("the export's scale and size: the screen's density, the longer side at most
   assert.equal(LC.exportPx(0, 1), 2, 'never nothing');
 });
 
+test('dialogStrip: a wide, very short room puts a dialog’s buttons beside its middle', () => {
+  assert.equal(LC.dialogStrip({ width: 863, room: 43 }), true, 'Firefox for Android sideways, over Gboard');
+  assert.equal(LC.dialogStrip({ width: 844, room: 125 }), true);
+  assert.equal(LC.dialogStrip({ width: 863, room: 286 }), false, 'the same phone without its keyboard');
+  assert.equal(LC.dialogStrip({ width: 390, room: 150 }), false, 'too narrow for both side by side');
+});
 test('covered: what the on-screen keyboard hides of a full-screen layer', () => {
   const c = (height, offsetTop = 0, scale = 1) => LC.covered({ height: 844, view: { height, offsetTop, scale } });
   assert.deepEqual(c(844), { top: 0, bottom: 0 });
