@@ -21,6 +21,9 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - **Verify** on a real phone (Chrome and Firefox for Android, an iPhone) that a dialog stays above the on-screen keyboard, upright and sideways, as it opens and closes and with a pinch zoom: it was checked only with a stand-in for `visualViewport`.
 - Sideways with the keyboard up, a tap on a line low in an already filled Import game box can leave that line under the buttons until the first key is pressed.
 - The keyboard put away, or the phone turned, while the page is pinched in: the dialog keeps the room it had until the zoom ends.
+- On a 320 px wide screen at Text size Larger, Analyse the game's three buttons are wider than the dialog: Remove analysis runs 12 px off the screen's left edge (it did before the buttons were pinned too).
+- No live test checks that an iOS pan leaves the scrolled middle alone, or that Analyse the game's error, the Invite dialog's question and warning, and the board reader's download progress are scrolled into view (they use `useIntoView`, tested elsewhere).
+- The README's demo video (`media/demo.mp4`) still shows Export in its old place. `media/record-demo.cjs` has the button's new name, but hasn't been run since; its zoom on Export as may leave the button out of the picture.
 
 **Free board** (2026-10-19)
 - Playwright's Firefox drops mouse drags when `hasTouch` is on, so the phone parts of the free-board live tests tap or check layout only.
