@@ -57,6 +57,18 @@ async function openShare(p) {
   await btn.click();
   return p.getByRole('dialog', { name: 'Share and export' });
 }
+// what keeps a dialog's button row from being in reach: each button off the screen or covered, and the box off the screen
+const rowProblems = (dialog) =>
+  dialog.evaluate((e) => {
+    const r = e.getBoundingClientRect(),
+      out = r.top < 0 || r.bottom > innerHeight ? [`box ${r.top}..${r.bottom}`] : [];
+    for (const b of e.querySelectorAll('.dlg-btns button')) {
+      const q = b.getBoundingClientRect(),
+        at = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      if (q.bottom > r.bottom || !b.contains(at)) out.push(b.textContent);
+    }
+    return out;
+  });
 // the FEN Share and export shows, with the dialog closed again
 async function shareFen(p) {
   const dialog = await openShare(p),
@@ -5356,8 +5368,8 @@ for (const name of BROWSERS)
         await ep.ctx.close();
       });
       // The players' names, asked in the Play dialogs: on the bars, remembered, and kept through the editor and Play again
-      const namesPage = async (viewport = { width: 1440, height: 900 }) => {
-        const ep = await open(browser, viewport);
+      const namesPage = async (viewport = { width: 1440, height: 900 }, opts) => {
+        const ep = await open(browser, viewport, opts);
         const p = ep.page;
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
@@ -5550,7 +5562,7 @@ for (const name of BROWSERS)
           const { p, ctx, openPlay, field } = await namesPage({ width: 844, height: 390 });
           const d = await openPlay('Play vs computer');
           await field(d, 'Your name').waitFor({ timeout: 3000 });
-          assert.equal(await d.evaluate((e) => e.scrollTop), 0);
+          assert.equal(await d.locator('.dlg-scroll').evaluate((e) => e.scrollTop), 0);
           assert.equal(await d.evaluate((e) => document.activeElement.textContent), 'Start game');
           await p.keyboard.press('Enter');
           const kept = (name) => p.locator(`.part-player-bar [title="${name}"]`).first().getAttribute('translate');
@@ -5559,6 +5571,96 @@ for (const name of BROWSERS)
           await ctx.close();
         },
       );
+      // Only a dialog's middle scrolls: its title and buttons stay, whatever the screen's height and however far it is scrolled
+      await t.test("phone: a dialog's buttons stay in view, upright and sideways", async () => {
+        for (const [width, height] of [
+          [844, 390],
+          [390, 844],
+        ]) {
+          const g = await open(browser, { width, height }, phone({ hasTouch: true })),
+            p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          // ten kept games, for My games
+          await p.evaluate(() => {
+            const B = window.BoardCore,
+              P = window.PlayCore,
+              G = window.GamesCore,
+              C = window.ChessCore;
+            let list = [];
+            for (let i = 0; i < 10; i++) {
+              let g = P.start(B.fromFen(), null, '2026.12.' + (10 + i), { names: { w: 'Ann', b: 'Ben' } });
+              for (const u of ['e2e4', 'e7e5']) g = P.move(g, C.stepFromUci(B.pos(g), u), 0);
+              list = G.keep(list, P.resign(g, 0), i + 1);
+            }
+            localStorage.setItem('chess-video.games.v1', JSON.stringify(list));
+          });
+          await p.reload({ waitUntil: 'load' });
+          await loadedOn(p);
+          // from the dock, or the phone's folded menu
+          const fromMenu = async (name) => {
+            const btn = p.getByRole('button', { name, exact: true });
+            if (!(await btn.isVisible())) await p.getByRole('button', { name: 'Menu', exact: true }).click();
+            await btn.click();
+          };
+          for (const name of [
+            'Share and export',
+            'Import game',
+            'Play vs human',
+            'Play online',
+            'Play vs computer',
+            'Chess960 position',
+            'My games',
+            'Analyse the game',
+          ]) {
+            if (name === 'Analyse the game') {
+              // (one column: it can be scrolled out of the page)
+              const btn = p.locator('button[title="Analyse the game"]');
+              await btn.scrollIntoViewIfNeeded();
+              await btn.click();
+            } else await fromMenu(name);
+            const d = p.getByRole('dialog', { name, exact: true });
+            await d.waitFor({ timeout: 5000 });
+            await animationsDone(p);
+            const at = `${name}, ${width}×${height}`;
+            assert.deepEqual(await rowProblems(d), [], at);
+            await d.locator('.dlg-scroll').evaluate((e) => {
+              e.scrollTop = e.scrollHeight;
+            });
+            assert.deepEqual(await rowProblems(d), [], `${at}, scrolled to its end`);
+            await p.keyboard.press('Escape');
+            await d.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          await g.ctx.close();
+        }
+      });
+      // The focus starts on a button outside the scroller, so the scroller is a Tab stop while there is something to scroll;
+      // the line over the buttons says that there is. Chess960's fields come in after the dialog opened, with no resize of the page
+      await t.test('phone, sideways: a dialog that scrolls says so and scrolls by keyboard', async () => {
+        const { p, ctx, openPlay } = await namesPage({ width: 844, height: 390 }, phone({ hasTouch: true }));
+        const d = await openPlay('Play vs human'),
+          scroller = d.locator('.dlg-scroll');
+        await animationsDone(p);
+        await d.getByRole('radio', { name: 'Chess960' }).click();
+        await p.waitForFunction(() => document.querySelector('.dlg-scroll').classList.contains('more'), null, {
+          timeout: 3000,
+        });
+        assert.deepEqual(await rowProblems(d), []);
+        await d.getByRole('button', { name: 'Start game' }).focus();
+        const onScroller = () => scroller.evaluate((e) => document.activeElement === e);
+        for (let i = 0; i < 20 && !(await onScroller()); i++) await p.keyboard.press('Shift+Tab');
+        assert.ok(await onScroller(), 'the scroller is a Tab stop');
+        await p.keyboard.press('End');
+        await p.waitForFunction(
+          () => {
+            const e = document.querySelector('.dlg-scroll');
+            return e.scrollHeight - e.clientHeight - e.scrollTop <= 1 && !e.classList.contains('more');
+          },
+          null,
+          { timeout: 3000 },
+        );
+        await ctx.close();
+      });
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them

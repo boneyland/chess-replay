@@ -197,66 +197,73 @@ function GameAnalysisDialog({
       : 'Analyse with Stockfish';
   return (
     <DialogBox label="Analyse the game" part="game-analysis" className="xfer-box" onClose={onClose}>
-      {!SF_SIMD && <div className="twk-note twk-err">{SF_ASM_NOTE}</div>}
-      <TweakSlider
-        id="tw-sf-depth"
-        label="Depth"
-        value={ES.game.depth}
-        stops={window.AnalysisCore.DEPTHS}
-        format={sfDepthText}
-        onChange={(v) => setTweak('sfDepth', v)}
-        info={stopsAt}
-      />
-      <TweakSlider
-        id="tw-sf-time"
-        label="Time limit per position"
-        value={ES.game.time_limit}
-        stops={window.AnalysisCore.SECONDS}
-        unit="s"
-        onChange={(v) => setTweak('sfTime', v)}
-        info={stopsAt}
-      />
-      <TweakSelect
-        id="tw-sf-glines"
-        label="Lines"
-        value={String(ES.game.lines)}
-        options={window.AnalysisCore.LINES.map(String)}
-        onChange={(v) => setTweak('sfGameLines', parseInt(v, 10))}
-        info="How many best moves Stockfish finds in each position. The analysis file keeps them (the Analysis panel lists them after each move and the annotated PGN writes them as variations). Every line takes its share of the search, so at a set depth 3 lines take about 4 times as long as one, and with threads on they weaken the search."
-      />
-      <SfThreadsSelect
-        id="tw-sf-gthreads"
-        value={ES.game.threads}
-        threading={threading}
-        onChange={(v) => setTweak('sfGameThreads', v)}
-      />
-      <SfHashSelect id="tw-sf-ghash" value={ES.game.hash_mb} hash={hash} onChange={(v) => setTweak('sfGameHash', v)} />
-      {changed && (
-        <TweakButton
-          secondary
-          label="Reset these settings"
-          onClick={() => KEYS.forEach((k) => setTweak(k, window.TWEAK_DEFAULTS[k]))}
+      <DialogBody>
+        {!SF_SIMD && <div className="twk-note twk-err">{SF_ASM_NOTE}</div>}
+        <TweakSlider
+          id="tw-sf-depth"
+          label="Depth"
+          value={ES.game.depth}
+          stops={window.AnalysisCore.DEPTHS}
+          format={sfDepthText}
+          onChange={(v) => setTweak('sfDepth', v)}
+          info={stopsAt}
         />
-      )}
-      <div className="twk-note">
-        {engineLabel(ES.game.name)} runs in your browser, {ES.game.lines === 1 ? 'one line' : ES.game.lines + ' lines'}{' '}
-        per position. New settings apply to the next analysis{files.analysis ? ', which replaces this one' : ''}; a
-        stopped analysis resumes only with the settings it started with. While it runs, Stockfish looks at nothing else:
-        your moves and Go deeper wait until it ends.
-      </div>
-      {running && (
-        <div className="twk-note an-status" role="status">
-          Analysing {analysis.done} of {analysis.total} positions
-          {analysis.etaSec != null ? ' · ' + fmtEta(analysis.etaSec) : ''}
-          <span className="an-spin" aria-hidden="true" />
+        <TweakSlider
+          id="tw-sf-time"
+          label="Time limit per position"
+          value={ES.game.time_limit}
+          stops={window.AnalysisCore.SECONDS}
+          unit="s"
+          onChange={(v) => setTweak('sfTime', v)}
+          info={stopsAt}
+        />
+        <TweakSelect
+          id="tw-sf-glines"
+          label="Lines"
+          value={String(ES.game.lines)}
+          options={window.AnalysisCore.LINES.map(String)}
+          onChange={(v) => setTweak('sfGameLines', parseInt(v, 10))}
+          info="How many best moves Stockfish finds in each position. The analysis file keeps them (the Analysis panel lists them after each move and the annotated PGN writes them as variations). Every line takes its share of the search, so at a set depth 3 lines take about 4 times as long as one, and with threads on they weaken the search."
+        />
+        <SfThreadsSelect
+          id="tw-sf-gthreads"
+          value={ES.game.threads}
+          threading={threading}
+          onChange={(v) => setTweak('sfGameThreads', v)}
+        />
+        <SfHashSelect
+          id="tw-sf-ghash"
+          value={ES.game.hash_mb}
+          hash={hash}
+          onChange={(v) => setTweak('sfGameHash', v)}
+        />
+        {changed && (
+          <TweakButton
+            secondary
+            label="Reset these settings"
+            onClick={() => KEYS.forEach((k) => setTweak(k, window.TWEAK_DEFAULTS[k]))}
+          />
+        )}
+        <div className="twk-note">
+          {engineLabel(ES.game.name)} runs in your browser,{' '}
+          {ES.game.lines === 1 ? 'one line' : ES.game.lines + ' lines'} per position. New settings apply to the next
+          analysis{files.analysis ? ', which replaces this one' : ''}; a stopped analysis resumes only with the settings
+          it started with. While it runs, Stockfish looks at nothing else: your moves and Go deeper wait until it ends.
         </div>
-      )}
-      {analysis.note && (
-        <div className="twk-note" role="status">
-          {analysis.note}
-        </div>
-      )}
-      {analysis.err && <div className="twk-note twk-err">{analysis.err}</div>}
+        {running && (
+          <div className="twk-note an-status" role="status">
+            Analysing {analysis.done} of {analysis.total} positions
+            {analysis.etaSec != null ? ' · ' + fmtEta(analysis.etaSec) : ''}
+            <span className="an-spin" aria-hidden="true" />
+          </div>
+        )}
+        {analysis.note && (
+          <div className="twk-note" role="status">
+            {analysis.note}
+          </div>
+        )}
+        {analysis.err && <div className="twk-note twk-err">{analysis.err}</div>}
+      </DialogBody>
       <div className="dlg-btns">
         {files.analysis && !running && (
           <button type="button" className="twk-btn secondary" onClick={onRemoveAnalysis}>

@@ -363,8 +363,12 @@ function VisionDialog({ again, onRead, onClose }) {
       const st = stage.current,
         bx = st && st.closest('.dlg-box');
       if (!st || !bx) return;
+      // the rest of the dialog, from what its scroller holds: the box's own height is capped, so it doesn't tell how much
+      // there is besides the picture (+ 2 for the four's rounding, or a picture sized to fit would make the dialog scroll)
+      const sc = bx.querySelector('.dlg-scroll'),
+        rest = bx.offsetHeight - sc.clientHeight + sc.scrollHeight - st.offsetHeight + 2;
       const roomW = st.clientWidth,
-        roomH = Math.max(120, window.innerHeight - 32 - (bx.offsetHeight - st.offsetHeight));
+        roomH = Math.max(120, window.innerHeight - 32 - rest);
       const k = Math.min(roomW / pic.bitmap.width, roomH / pic.bitmap.height);
       setSize({ w: Math.max(1, Math.floor(pic.bitmap.width * k)), h: Math.max(1, Math.floor(pic.bitmap.height * k)) });
     };
@@ -473,38 +477,40 @@ function VisionDialog({ again, onRead, onClose }) {
   else if (state === 'need') {
     body = (
       <>
-        <div className="dlg-note">{VISION_ABOUT}</div>
-        <div className="dlg-note">
-          The model is{' '}
-          <a href="https://github.com/JSeytre/chessqueries" target="_blank" rel="noopener">
-            ChessQ Lite by Joël Seytre (ChessQueries)
-          </a>
-          , under{' '}
-          <a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener">
-            PolyForm Noncommercial 1.0.0
-          </a>
-          . Required Notice: Copyright (c) 2026 Joël Seytre. It is built on Meta AI’s{' '}
-          <a href="https://github.com/facebookresearch/dinov2" target="_blank" rel="noopener">
-            DINOv2
-          </a>{' '}
-          (Copyright (c) Meta Platforms, Inc. and affiliates), under the{' '}
-          <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">
-            Apache License 2.0
-          </a>
-          .
-        </div>
-        {!supported ? (
-          <div className="twk-note twk-err">This browser can’t run the board reader.</div>
-        ) : (
-          !online &&
-          !dl.on && (
-            <div className="dlg-note" role="status">
-              The board reader downloads once; you’re offline.
-            </div>
-          )
-        )}
-        {dl.on && <KeptProgress what="board reader" got={dl.got} total={total} />}
-        {msg}
+        <DialogBody key="need">
+          <div className="dlg-note">{VISION_ABOUT}</div>
+          <div className="dlg-note">
+            The model is{' '}
+            <a href="https://github.com/JSeytre/chessqueries" target="_blank" rel="noopener">
+              ChessQ Lite by Joël Seytre (ChessQueries)
+            </a>
+            , under{' '}
+            <a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener">
+              PolyForm Noncommercial 1.0.0
+            </a>
+            . Required Notice: Copyright (c) 2026 Joël Seytre. It is built on Meta AI’s{' '}
+            <a href="https://github.com/facebookresearch/dinov2" target="_blank" rel="noopener">
+              DINOv2
+            </a>{' '}
+            (Copyright (c) Meta Platforms, Inc. and affiliates), under the{' '}
+            <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">
+              Apache License 2.0
+            </a>
+            .
+          </div>
+          {!supported ? (
+            <div className="twk-note twk-err">This browser can’t run the board reader.</div>
+          ) : (
+            !online &&
+            !dl.on && (
+              <div className="dlg-note" role="status">
+                The board reader downloads once; you’re offline.
+              </div>
+            )
+          )}
+          {dl.on && <KeptProgress what="board reader" got={dl.got} total={total} />}
+          {msg}
+        </DialogBody>
         <div className="dlg-btns">
           {dl.on ? (
             <button type="button" className="twk-btn secondary" data-autofocus onClick={dl.cancel}>
@@ -530,68 +536,68 @@ function VisionDialog({ again, onRead, onClose }) {
   } else if (state === 'pick') {
     body = (
       <>
-        <div className="dlg-note">{VISION_ABOUT}</div>
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const el = e.target;
-            take(el.files && el.files[0]).finally(() => {
-              el.value = '';
-            });
-          }}
-        />
-        <div ref={zone} className="vision-zone">
-          <div className="vision-tiles" style={dropHere ? { visibility: 'hidden' } : null}>
-            <button
-              type="button"
-              className="vision-tile vision-tile-drop"
-              aria-label="Choose image, or drop one here"
-              data-autofocus
-              onClick={() => file.current && file.current.click()}
-            >
-              <VisionUpIcon />
-              <span>
-                {coarse ? (
-                  <u>Choose an image</u>
-                ) : (
-                  <>
-                    Drop an image or <u>choose one</u>
-                  </>
-                )}
-              </span>
-              <small>PNG, JPEG, WebP…</small>
-            </button>
-            <button
-              type="button"
-              className="vision-tile"
-              onClick={canPaste ? pasteImage : () => setErr(VISION_NO_CLIPBOARD)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="6" y="4.5" width="12" height="16" rx="2" />
-                <path d="M9.5 3h5v3h-5z" />
-              </svg>
-              <span>Paste image</span>
-              {!coarse && <small>or press {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V'}</small>}
-            </button>
-          </div>
-          {dropHere}
-        </div>
-        {msg}
-        {askRemove ? (
-          <>
-            <KeptRemoveAsk what="board reader" total={total} />
-            <div className="dlg-btns">
-              <button type="button" className="twk-btn danger" onClick={remove}>
-                Remove
+        <DialogBody key="pick">
+          <div className="dlg-note">{VISION_ABOUT}</div>
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const el = e.target;
+              take(el.files && el.files[0]).finally(() => {
+                el.value = '';
+              });
+            }}
+          />
+          <div ref={zone} className="vision-zone">
+            <div className="vision-tiles" style={dropHere ? { visibility: 'hidden' } : null}>
+              <button
+                type="button"
+                className="vision-tile vision-tile-drop"
+                aria-label="Choose image, or drop one here"
+                data-autofocus
+                onClick={() => file.current && file.current.click()}
+              >
+                <VisionUpIcon />
+                <span>
+                  {coarse ? (
+                    <u>Choose an image</u>
+                  ) : (
+                    <>
+                      Drop an image or <u>choose one</u>
+                    </>
+                  )}
+                </span>
+                <small>PNG, JPEG, WebP…</small>
               </button>
-              <button type="button" className="twk-btn secondary" data-autofocus onClick={() => setAskRemove(false)}>
-                Keep
+              <button
+                type="button"
+                className="vision-tile"
+                onClick={canPaste ? pasteImage : () => setErr(VISION_NO_CLIPBOARD)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="6" y="4.5" width="12" height="16" rx="2" />
+                  <path d="M9.5 3h5v3h-5z" />
+                </svg>
+                <span>Paste image</span>
+                {!coarse && <small>or press {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V'}</small>}
               </button>
             </div>
-          </>
+            {dropHere}
+          </div>
+          {msg}
+          {askRemove && <KeptRemoveAsk what="board reader" total={total} />}
+        </DialogBody>
+        {askRemove ? (
+          <div className="dlg-btns">
+            <button type="button" className="twk-btn danger" onClick={remove}>
+              Remove
+            </button>
+            <button type="button" className="twk-btn secondary" data-autofocus onClick={() => setAskRemove(false)}>
+              Keep
+            </button>
+          </div>
         ) : (
           <div className="dlg-btns" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <button type="button" className="twk-btn secondary vision-remove" onClick={() => setAskRemove(true)}>
@@ -605,30 +611,32 @@ function VisionDialog({ again, onRead, onClose }) {
   } else {
     body = (
       <>
-        <div
-          ref={(el) => {
-            stage.current = el;
-            zone.current = el;
-          }}
-          style={{ position: 'relative', width: '100%' }}
-        >
-          {dropHere}
-          {size.w > 0 && (
-            <CropBox
-              bitmap={pic.bitmap}
-              box={box}
-              onBox={setBox}
-              w={size.w}
-              h={size.h}
-              onKeyDown={onCropKey}
-              label="The picture: drag the box’s edges or corners to the board’s squares, or drag inside it to move it. Enter reads the board."
-            />
-          )}
-        </div>
-        <div className="dlg-note">
-          {pic.found && ['x0', 'y0', 'x1', 'y1'].every((k) => box[k] === pic.found[k]) ? VISION_FOUND : VISION_HELP}
-        </div>
-        {msg}
+        <DialogBody key="crop">
+          <div
+            ref={(el) => {
+              stage.current = el;
+              zone.current = el;
+            }}
+            style={{ position: 'relative', width: '100%' }}
+          >
+            {dropHere}
+            {size.w > 0 && (
+              <CropBox
+                bitmap={pic.bitmap}
+                box={box}
+                onBox={setBox}
+                w={size.w}
+                h={size.h}
+                onKeyDown={onCropKey}
+                label="The picture: drag the box’s edges or corners to the board’s squares, or drag inside it to move it. Enter reads the board."
+              />
+            )}
+          </div>
+          <div className="dlg-note">
+            {pic.found && ['x0', 'y0', 'x1', 'y1'].every((k) => box[k] === pic.found[k]) ? VISION_FOUND : VISION_HELP}
+          </div>
+          {msg}
+        </DialogBody>
         <div className="dlg-btns">
           {cancelBtn}
           <button type="button" className="twk-btn" disabled={reading} onClick={read}>
