@@ -177,3 +177,8 @@ test("Chromium's H.264 gets four times the bitrate, which its encoder spends onl
     assert.ok(Math.abs(Math.exp(2.5538 * (l - plain[k])) - 4) < 0.01, `${E.MP4_QUALITIES[k]}: ${l}`);
   assert.equal(E.bitrateLevel('Very high', 'avc', UA.firefox), 0.75, 'an unknown quality is High');
 });
+
+test('the Export button names the format and the length', () => {
+  assert.equal(E.exportLabel('MP4', 158), 'Export MP4 · 2:38');
+  assert.equal(E.exportLabel('WebP', 9), 'Export WebP · ' + CC.fmtLen(9));
+});

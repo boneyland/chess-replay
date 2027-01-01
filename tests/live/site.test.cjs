@@ -2635,7 +2635,7 @@ for (const name of BROWSERS)
             .locator('#tw-webp-width')
             .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
           const download = p.waitForEvent('download', { timeout: 150000 });
-          await p.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await p.getByRole('button', { name: /^Export WebP/ }).click();
           const line = p.getByRole('dialog', { name: 'Exporting' }).locator('.export-line');
           await p.waitForFunction(
             () => {
@@ -2749,7 +2749,7 @@ for (const name of BROWSERS)
               .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
             await p.locator('#tw-clip-from').selectOption({ index: 1 });
             await p.locator('#tw-clip-to').selectOption({ index: 1 });
-            await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+            await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           };
           const overlay = p.getByRole('dialog', { name: 'Exporting' });
           const inert = () =>
@@ -2819,7 +2819,7 @@ for (const name of BROWSERS)
         const dialog = await openShare(p);
         await p.getByRole('radio', { name: 'WebP' }).click();
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
-        await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+        await dialog.getByRole('button', { name: /^Export WebP/ }).click();
         await p.waitForFunction(() => window.__waiting, null, { timeout: 60000 });
         const overlay = p.getByRole('dialog', { name: 'Exporting' });
         await overlay.getByRole('button', { name: 'Cancel' }).click();
@@ -2851,7 +2851,7 @@ for (const name of BROWSERS)
         for (const kind of kinds) {
           const dialog = await openShare(p);
           await p.getByRole('radio', { name: kind === 'webp' ? 'WebP' : 'MP4' }).click();
-          const go = dialog.getByRole('button', { name: /^Export (animated WebP|video)/ });
+          const go = dialog.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ });
           await go.waitFor({ timeout: 5000 });
           if (kind === 'video') await p.evaluate(() => window.__holdVideo());
           await go.click();
@@ -2903,7 +2903,7 @@ for (const name of BROWSERS)
               .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
             await p.locator('#tw-clip-from').selectOption({ index: 1 });
             await p.locator('#tw-clip-to').selectOption({ index: 1 });
-            await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+            await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           };
           const failed = p.getByRole('alertdialog', { name: 'Export failed' }),
             running = p.getByRole('dialog', { name: 'Exporting' });
@@ -2971,7 +2971,7 @@ for (const name of BROWSERS)
           await p
             .locator('#tw-webp-width')
             .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
-          await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           const overlay = p.getByRole('dialog', { name: 'Exporting' });
           await p.waitForFunction(
             () =>
@@ -3041,7 +3041,7 @@ for (const name of BROWSERS)
         assert.equal(await p.getByRole('button', { name: 'Ask Queen' }).count(), 0, 'no Ask Queen over the editor');
         await p.keyboard.press('Escape');
         const dialog = await openShare(p);
-        assert.equal(await dialog.getByRole('button', { name: /^Export (video|animated WebP)/ }).count(), 0);
+        assert.equal(await dialog.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).count(), 0);
         await assert.doesNotReject(dialog.getByText(/Edit position is open over the game/).waitFor({ timeout: 3000 }));
         assert.deepEqual(fx.errors, []);
         await fx.ctx.close();
@@ -3079,7 +3079,7 @@ for (const name of BROWSERS)
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 150000 }),
-          p.getByRole('button', { name: /^Export animated WebP/ }).click(),
+          p.getByRole('button', { name: /^Export WebP/ }).click(),
         ]);
         const file = path.join(OUT, `${host}-flipped-setup-export.webp`);
         await dl.saveAs(file);
@@ -3173,7 +3173,7 @@ for (const name of BROWSERS)
           // during an export: the whole sample game, cancelled once F has been tried
           await openShare(p);
           await p.getByRole('radio', { name: 'WebP' }).click();
-          await p.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await p.getByRole('button', { name: /^Export WebP/ }).click();
           const exporting = p.getByRole('dialog', { name: 'Exporting' });
           // drawing frames (Cancel shows from the click, while the playhead is still where the viewer left it)
           await p.waitForFunction(
@@ -5623,6 +5623,15 @@ for (const name of BROWSERS)
             await d.waitFor({ timeout: 5000 });
             await animationsDone(p);
             const at = `${name}, ${width}×${height}`;
+            if (name === 'Share and export')
+              assert.equal(
+                await d
+                  .locator('.dlg-btns')
+                  .getByRole('button', { name: /^Export (MP4|WebM|WebP) · / })
+                  .count(),
+                1,
+                at,
+              );
             assert.deepEqual(await rowProblems(d), [], at);
             await d.locator('.dlg-scroll').evaluate((e) => {
               e.scrollTop = e.scrollHeight;
@@ -8371,7 +8380,7 @@ for (const name of BROWSERS)
           await assert.doesNotReject(p.getByRole('button', { name: 'Play (space)' }).waitFor({ timeout: 5000 }));
           const share = await openShare(p);
           await assert.doesNotReject(
-            share.getByRole('button', { name: /^Export (video|animated WebP)/ }).waitFor({ timeout: 5000 }),
+            share.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).waitFor({ timeout: 5000 }),
           );
           await share.getByRole('button', { name: 'Close' }).click();
           await p.getByRole('button', { name: 'Settings' }).click();
@@ -9300,7 +9309,7 @@ for (const name of BROWSERS)
             'no notes, no Notes section',
           );
           await assert.doesNotReject(
-            share.getByRole('button', { name: /^Export (video|animated WebP)/ }).waitFor({ timeout: 5000 }),
+            share.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).waitFor({ timeout: 5000 }),
           );
           // a drop-down opens to the real mouse: the dialog keeps a press on its text from taking focus, never one on a select
           // (it did, and the export's drop-downs wouldn't open, 2026-11-04)
@@ -9629,7 +9638,7 @@ for (const name of BROWSERS)
           frames = await framesOf(p);
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 120000 }),
-          p.getByRole('button', { name: /^Export animated WebP/ }).click(),
+          p.getByRole('button', { name: /^Export WebP/ }).click(),
         ]);
         const file = path.join(OUT, `${tag}-export.webp`);
         await dl.saveAs(file);
@@ -9684,10 +9693,8 @@ for (const name of BROWSERS)
         );
         assert.equal(await dialog.getByRole('radio', { name: 'MP4' }).count(), 0, 'no MP4 to choose');
         assert.equal(await dialog.getByRole('radio', { name: 'WebM' }).count(), 0, 'no WebM to choose');
-        assert.equal(await dialog.getByRole('button', { name: /^Export video \(MP4/ }).count(), 0);
-        await assert.doesNotReject(
-          dialog.getByRole('button', { name: /^Export animated WebP/ }).waitFor({ timeout: 3000 }),
-        );
+        assert.equal(await dialog.getByRole('button', { name: /^Export MP4/ }).count(), 0);
+        await assert.doesNotReject(dialog.getByRole('button', { name: /^Export WebP/ }).waitFor({ timeout: 3000 }));
         await assert.doesNotReject(dialog.locator('#tw-webp-width').waitFor({ timeout: 3000 }));
         assert.deepEqual(ne.errors, []);
         await ne.ctx.close();
@@ -9731,7 +9738,7 @@ for (const name of BROWSERS)
           await loadedOn(ns.page);
           const dialog = await openShare(ns.page);
           assert.equal(await dialog.getByRole('radio', { name: 'WebP' }).count(), 0, 'no WebP to choose');
-          assert.equal(await dialog.getByRole('button', { name: /^Export animated WebP/ }).count(), 0);
+          assert.equal(await dialog.getByRole('button', { name: /^Export WebP/ }).count(), 0);
           if (noVideo) {
             await assert.doesNotReject(
               dialog
@@ -9740,14 +9747,12 @@ for (const name of BROWSERS)
                 )
                 .waitFor({ timeout: 3000 }),
             );
-            assert.equal(await dialog.getByRole('button', { name: /^Export video/ }).count(), 0);
+            assert.equal(await dialog.getByRole('button', { name: /^Export (MP4|WebM)/ }).count(), 0);
           } else {
             await assert.doesNotReject(
               dialog.getByText(/^No animated WebP here: its encoder needs WebAssembly SIMD/).waitFor({ timeout: 3000 }),
             );
-            await assert.doesNotReject(
-              dialog.getByRole('button', { name: /^Export video \(MP4/ }).waitFor({ timeout: 3000 }),
-            );
+            await assert.doesNotReject(dialog.getByRole('button', { name: /^Export MP4/ }).waitFor({ timeout: 3000 }));
           }
           assert.deepEqual(ns.errors, []);
           await ns.ctx.close();
@@ -9840,7 +9845,7 @@ for (const name of BROWSERS)
           const frames = await framesOf(p);
           const [dl] = await Promise.all([
             p.waitForEvent('download', { timeout: 200000 }),
-            p.getByRole('button', { name: /^Export video \(MP4/ }).click(),
+            p.getByRole('button', { name: /^Export MP4/ }).click(),
           ]);
           const file = path.join(OUT, `${host}-${tag}.mp4`);
           await dl.saveAs(file);
@@ -9894,7 +9899,7 @@ for (const name of BROWSERS)
         }
         await openShare(p); // the export closed the dialog
         await p.getByRole('switch', { name: 'Variable frame rate' }).click();
-        assert.ok(await p.getByRole('button', { name: /^Export video \(MP4, up to 8 fps, variable/ }).isVisible());
+        assert.ok(await p.getByRole('combobox', { name: 'Export frame rate (at most)' }).isVisible());
         const vfr = await exportMp4('vfr');
         assert.equal(!!vfr.vide, !!cfr.vide, 'both files are the same container');
         if (vfr.vide) {
@@ -9943,7 +9948,7 @@ for (const name of BROWSERS)
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 200000 }),
-          p.getByRole('button', { name: /^Export video \(WebM, 8 fps/ }).click(),
+          p.getByRole('button', { name: /^Export WebM/ }).click(),
         ]);
         assert.match(dl.suggestedFilename(), /\.webm$/);
         const file = path.join(OUT, `${host}-export.webm`);

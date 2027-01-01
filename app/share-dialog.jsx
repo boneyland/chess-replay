@@ -186,7 +186,7 @@ function useExportSettings({
 // game's annotated and raw PGN; editing: Edit position covers the loaded game, so it can't be exported.
 // pgn: { board, saveBoard, annotated, saveAnnotated, raw, saveRaw, saveAnalysis (or null), notes (or null: the game has
 // none), saveNotes }, each text a function. x: useExportSettings. onFail(what) is the copy button's onFail; onReplay replays a board's moves
-// as a game; onExport runs the export
+// as a game; onExport runs the export. Both are in the button row, in reach wherever the settings are scrolled to
 function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, onExport, onClose }) {
   return (
     <DialogBox label="Share and export" part="share" className="xfer-box" onClose={onClose}>
@@ -334,11 +334,6 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
                 onChange={(v) => x.setClip((c) => ({ ...c, to: x.clipToOpts.find((o) => o.s === v).i }))}
               />
             </div>
-            <TweakButton
-              label={`${x.webp ? 'Export animated WebP (' : `Export video (${x.exportFormat}, `}${!x.webp && x.mp4Vfr ? 'up to ' : ''}${x.exportFps} fps${!x.webp && x.mp4Vfr ? ', variable' : ''}, ${window.ChessCore.fmtLen(x.clipT.end - x.clipT.start)})`}
-              disabled={x.video.busy}
-              onClick={onExport}
-            />
             <div className="twk-note">
               Renders every frame in this tab: about{' '}
               {window.ChessCore.fmtLen(Math.ceil((x.clipT.end - x.clipT.start) * x.exportFps * 0.04))} for{' '}
@@ -359,7 +354,6 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
                   ? 'A video or WebP is made from a loaded game: replay these moves as one, then export it here.'
                   : 'Play some moves first; then they can be replayed as a game and exported as a video.'}
               </div>
-              {board.steps.length > 0 && <TweakButton label="Replay these moves as a game" onClick={onReplay} />}
             </TweakSection>
           )
         )}
@@ -368,6 +362,16 @@ function ShareDialog({ fen, board, editing, pgn, x, setTweak, onFail, onReplay, 
         <button type="button" className="twk-btn secondary" data-autofocus onClick={onClose}>
           Close
         </button>
+        {!board && !editing && x.formats.length > 0 && (
+          <button type="button" className="twk-btn" disabled={x.video.busy} onClick={onExport}>
+            {window.ExportChoices.exportLabel(x.exportFormat, x.clipT.end - x.clipT.start)}
+          </button>
+        )}
+        {board && !window.PlayCore.inProgress(board) && board.steps.length > 0 && (
+          <button type="button" className="twk-btn" onClick={onReplay}>
+            Replay these moves as a game
+          </button>
+        )}
       </div>
     </DialogBox>
   );

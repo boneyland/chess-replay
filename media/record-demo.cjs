@@ -296,7 +296,7 @@ const ready = async (page) => {
         await glide(page, page.getByRole('button', { name: 'Share and export' }));
         await rec.hold(800);
         await focus(page, ['^export as$']);
-        const exportBtn = page.getByRole('button', { name: /^Export (video|animated WebP)/ });
+        const exportBtn = page.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ });
         await glide(page, exportBtn, { click: false });
         await rec.hold(900);
         await focus(page); // the outline goes before the click: the export's first frames keep the page busy

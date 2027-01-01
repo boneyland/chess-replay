@@ -119,6 +119,10 @@
     return `_${from < 0 ? 'start' : tag(from)}-${to >= n ? 'end' : tag(to)}`;
   }
 
+  // The button that exports: the format and the stretch's length. The frame rate is left to its setting: the name has to
+  // fit beside Close on a phone
+  const exportLabel = (format, seconds) => `Export ${format} · ${window.ChessCore.fmtLen(seconds)}`;
+
   window.ExportChoices = {
     FPS,
     WEBP_QUALITY,
@@ -133,5 +137,6 @@
     clip,
     clipLists,
     clipSuffix,
+    exportLabel,
   };
 })();
