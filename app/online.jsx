@@ -421,6 +421,8 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
   const [who, setWho] = React.useState(name),
     field = React.useRef(null);
   const { link, waiting, warn } = view || {};
+  const warnRef = useIntoView(warn),
+    askRef = useIntoView(asking);
   // the link comes once the dialog is open: ready to be copied, as if it had been there; and again after Keep waiting
   React.useEffect(() => {
     if (link && !asking && field.current) field.current.focus();
@@ -501,11 +503,11 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
             <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
           </div>
         )}
-        <div className="invite-warn dlg-msg" role="status">
+        <div ref={warnRef} className="invite-warn dlg-msg" role="status">
           {warn}
         </div>
         {asking && (
-          <div className="invite-ask" role="alert">
+          <div ref={askRef} className="invite-ask" role="alert">
             Cancel this invite? The link will stop working.
           </div>
         )}

@@ -5661,6 +5661,110 @@ for (const name of BROWSERS)
         );
         await ctx.close();
       });
+      // The button that fails is always in reach, and what it says stands at the end of what scrolls: it is scrolled to,
+      // also when the same press fails again in the same words
+      const inScroller = (msg) =>
+        msg.evaluate((e) => {
+          const r = e.getBoundingClientRect(),
+            s = e.closest('.dlg-scroll').getBoundingClientRect();
+          return e.textContent !== '' && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
+        });
+      const toTop = (d) =>
+        d.locator('.dlg-scroll').evaluate((e) => {
+          e.scrollTop = 0;
+        });
+      await t.test('phone, sideways: what Import game can’t open is said in view', async () => {
+        const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+          p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }).pressSequentially('nonsense');
+        await animationsDone(p);
+        for (const time of ['first', 'second']) {
+          await toTop(d);
+          await d.getByRole('button', { name: 'Open', exact: true }).click();
+          await d.locator('#import-msg').filter({ hasText: /./ }).waitFor({ timeout: 3000 });
+          assert.ok(await inScroller(d.locator('#import-msg')), `the ${time} time`);
+        }
+        await g.ctx.close();
+      });
+      // a round's games: the message stands outside what scrolls, so a long list stays where it is
+      await t.test('phone, sideways: a Lichess game that can’t be opened is said in view', async () => {
+        const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+          p = g.page;
+        await g.ctx.addInitScript(() => {
+          const f = window.fetch,
+            pgn = (i, moves) =>
+              `[Event "Test"]\n[Round "1.${i}"]\n[White "White ${i}"]\n[Black "Black ${i}"]\n[Result "1-0"]\n\n${moves} 1-0\n\n`;
+          const round = Array.from({ length: 30 }, (_, i) => pgn(i + 1, i ? '1. e4 e5' : '1. e4 e5 2. Ke3')).join('');
+          window.fetch = function (u) {
+            return String(u).startsWith('https://lichess.org/')
+              ? Promise.resolve(new Response(round, { status: 200 }))
+              : f.apply(this, arguments);
+          };
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d
+          .getByRole('textbox', { name: 'PGN, FEN or Lichess link' })
+          .pressSequentially('https://lichess.org/broadcast/test-tour/round-1/R0und123');
+        await d.getByRole('button', { name: 'Open', exact: true }).click();
+        const first = d.getByRole('button', { name: /White 1 – Black 1/ });
+        await first.waitFor({ timeout: 5000 });
+        await animationsDone(p);
+        const top = () => d.locator('.dlg-scroll').evaluate((e) => e.scrollTop),
+          was = await top();
+        await first.click();
+        const msg = d.getByRole('alert').filter({ hasText: /Ke3/ });
+        await msg.waitFor({ timeout: 3000 });
+        const at = await msg.evaluate((e) => {
+          const r = e.getBoundingClientRect(),
+            box = e.closest('.dlg-box');
+          return {
+            top: r.top,
+            bottom: r.bottom,
+            list: box.querySelector('.dlg-scroll').getBoundingClientRect().bottom,
+            row: box.querySelector('.dlg-btns').getBoundingClientRect().top,
+          };
+        });
+        assert.ok(
+          at.top >= at.list - 4 && at.bottom <= at.row,
+          `between the list and the buttons: ${JSON.stringify(at)}`,
+        );
+        assert.deepEqual(await rowProblems(d), []);
+        assert.equal(await top(), was, 'the list stays where it was');
+        await g.ctx.close();
+      });
+      // the number is wrong as soon as Random is off (the field is empty), and says why Start game is disabled
+      await t.test('phone, sideways: a wrong Chess960 number is said in view', async () => {
+        const { p, ctx, openPlay } = await namesPage({ width: 568, height: 320 }, phone({ hasTouch: true }));
+        const d = await openPlay('Play vs human');
+        await animationsDone(p);
+        await d.getByRole('radio', { name: 'Chess960' }).click();
+        await d.getByRole('checkbox', { name: 'Random' }).click();
+        const alert = d.getByRole('alert').filter({ hasText: /from 0 to 959/ });
+        await alert.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(alert), 'with the field empty');
+        const no = d.getByRole('textbox', { name: 'Position number' });
+        await no.pressSequentially('5');
+        await alert.waitFor({ state: 'detached', timeout: 3000 });
+        await p.keyboard.press('Backspace');
+        await alert.waitFor({ timeout: 3000 });
+        await p.keyboard.type('5');
+        await alert.waitFor({ state: 'detached', timeout: 3000 });
+        await no.evaluate((e) => e.focus({ preventScroll: true }));
+        await toTop(d);
+        await p.keyboard.type('999');
+        await alert.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(alert), 'with 5999 typed');
+        await ctx.close();
+      });
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them

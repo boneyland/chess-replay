@@ -182,9 +182,13 @@ function VisionDialog({ again, onRead, onClose }) {
   const [pic, setPic] = React.useState(again ? { bitmap: again.bitmap, grey: again.grey, found: again.found } : null);
   const [box, setBox] = React.useState(again ? again.box : VC.WHOLE);
   const dl = useKeptDownload(),
-    [err, setErr] = React.useState('');
+    [err, putErr] = React.useState(null);
+  // (a new object each time, so that the same words said again are scrolled to again: useIntoView)
+  const setErr = (text) => putErr(text ? { text } : null);
   const [askRemove, setAskRemove] = React.useState(false),
     [reading, setReading] = React.useState(false);
+  const msgRef = useIntoView(err || dl.err),
+    askRef = useIntoView(askRemove);
   const [online, setOnline] = React.useState(navigator.onLine !== false);
   const [size, setSize] = React.useState({ w: 0, h: 0 });
   const wrap = React.useRef(null),
@@ -461,8 +465,8 @@ function VisionDialog({ again, onRead, onClose }) {
     </button>
   );
   const msg = (err || dl.err) && (
-    <div className="dlg-msg" role="alert">
-      {err || dl.err}
+    <div ref={msgRef} className="dlg-msg" role="alert">
+      {err ? err.text : dl.err}
     </div>
   );
   let body;
@@ -587,7 +591,11 @@ function VisionDialog({ again, onRead, onClose }) {
             {dropHere}
           </div>
           {msg}
-          {askRemove && <KeptRemoveAsk what="board reader" total={total} />}
+          {askRemove && (
+            <div ref={askRef}>
+              <KeptRemoveAsk what="board reader" total={total} />
+            </div>
+          )}
         </DialogBody>
         {askRemove ? (
           <div className="dlg-btns">

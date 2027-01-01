@@ -190,6 +190,7 @@ function GameAnalysisDialog({
     JSON.stringify(window.AnalysisCore.engineSettings(window.TWEAK_DEFAULTS, sfKind, threading, hash.choices).game);
   const stopsAt = 'Each position’s search stops at its depth or time limit, whichever comes first.';
   const running = analysis.state === 'running';
+  const errRef = useIntoView(analysis.err);
   const label = analysis.resumeAt
     ? `Resume from move ${window.ChessCore.fullMove(M.ply0 + analysis.resumeAt)}`
     : files.analysis
@@ -262,7 +263,11 @@ function GameAnalysisDialog({
             {analysis.note}
           </div>
         )}
-        {analysis.err && <div className="twk-note twk-err">{analysis.err}</div>}
+        {analysis.err && (
+          <div ref={errRef} className="twk-note twk-err">
+            {analysis.err}
+          </div>
+        )}
       </DialogBody>
       <div className="dlg-btns">
         {files.analysis && !running && (

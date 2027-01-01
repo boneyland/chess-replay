@@ -10,7 +10,10 @@
 // back with. auto: fetch text (a link) at once, as the explorer asks
 function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onClose }) {
   const [text, setText] = React.useState(text0 || ''),
-    [msg, setMsg] = React.useState('');
+    [msg, putMsg] = React.useState(null);
+  // (a new object each time, so that the same words said again are scrolled to again: useIntoView)
+  const setMsg = (text) => putMsg(text ? { text } : null);
+  const msgRef = useIntoView(msg);
   const [busy, setBusy] = React.useState(false),
     [list, setList] = React.useState(null); // list: { games, link }
   const ctl = React.useRef(null),
@@ -121,7 +124,7 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
           </DialogBody>
           {/* outside the scroller: a game that can't be opened says so wherever a long round is scrolled to */}
           <div className="dlg-msg" role="alert">
-            {msg}
+            {msg && msg.text}
           </div>
           <div className="dlg-btns">
             <button type="button" className="twk-btn secondary" onClick={back}>
@@ -185,8 +188,8 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
               }}
             />
             <div className="dlg-info">
-              <div id="import-msg" className="dlg-msg" role="alert">
-                {msg}
+              <div ref={msgRef} id="import-msg" className="dlg-msg" role="alert">
+                {msg && msg.text}
               </div>
               {busy ? (
                 <div className="dlg-note" role="status">
@@ -318,6 +321,16 @@ function DialogBody({ children }) {
     </div>
   );
 }
+// A ref for a message or question inside a DialogBody: scrolled into view when shown turns into something truthy, or is
+// there as the dialog opens, as the button that caused it is in reach wherever the middle is scrolled to. Compared by
+// identity: a message that can come twice in a row is kept as a new { text } each time
+function useIntoView(shown) {
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (shown && ref.current) ref.current.scrollIntoView({ block: 'nearest' });
+  }, [shown]);
+  return ref;
+}
 // a row of choices drawn as Settings' segmented control
 function DialogChoice({ label, value, options, onChange }) {
   const idx = Math.max(
@@ -389,7 +402,8 @@ function start960(pick) {
 // focus: the number field takes the dialog's first focus (when the dialog opens with Start disabled)
 function Chess960Pick({ random, no, onChange, focus }) {
   const bad = !random && no960(no) == null,
-    id = React.useId();
+    id = React.useId(),
+    badRef = useIntoView(bad);
   return (
     <div className="play-row pick-960">
       <div className="pick-960-row">
@@ -417,7 +431,7 @@ function Chess960Pick({ random, no, onChange, focus }) {
         </label>
       </div>
       {bad ? (
-        <div id={id} className="dlg-msg" role="alert">
+        <div ref={badRef} id={id} className="dlg-msg" role="alert">
           Enter a number from 0 to 959.
         </div>
       ) : (
