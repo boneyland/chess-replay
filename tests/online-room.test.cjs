@@ -811,3 +811,17 @@ test('the page can tell whether a reload would find the seat again', async () =>
   assert.equal(made.room.get().seatKept, false);
   assert.equal(JSON.parse(made.sock.sent[0]).key, KEY, 'the seat is still its own');
 });
+test('asked: whether the server may have heard this page’s join', () => {
+  const p = page();
+  p.room.open(CODE, { name: 'Ben' });
+  assert.equal(p.room.get().asked, false, 'not connected yet');
+  p.sock.end(1006);
+  p.clock.go(500);
+  assert.equal(p.room.get().asked, false);
+  p.sock.open();
+  assert.equal(p.room.get().asked, true);
+  p.sock.end(1006);
+  assert.equal(p.room.get().asked, true, 'its answer may have been lost');
+  p.room.open('bcdefghjkm', { name: 'Ben' });
+  assert.equal(p.room.get().asked, false, 'another room');
+});

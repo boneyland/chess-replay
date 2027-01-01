@@ -9,6 +9,7 @@ const NO_ROOM = {
   status: 'idle',
   why: null,
   tries: 0,
+  asked: false,
   seat: null,
   seatKept: null,
   state: null,
@@ -21,7 +22,10 @@ const newSeatKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 // how long a cancelled invite waits for the server to say so
 const CANCEL_WAIT_MS = 2000;
-const NOT_TOLD = 'The game server couldn’t be told, so the link works until it expires.';
+// and a player who gave up joining for the answer to their join, to cancel the game it started
+const JOIN_WAIT_MS = 10000;
+const NOT_TOLD = 'The game server couldn’t be told that the invite is cancelled, so its link works until it expires.',
+  MAY_HAVE_STARTED = 'The game server couldn’t be told that you left, so the game may have started without you.';
 
 // store: StoredFiles; board: the board on show; editing: Edit position covers it; commitBoard: GameApp's; name: the
 // player's. Returns
@@ -31,8 +35,9 @@ const NOT_TOLD = 'The game server couldn’t be told, so the link works until it
 // - play(step), act(id: a panel's action)
 // - invite: { code, made, err, asks } while the invite dialog has something to show, or null (asks: a link's room, not
 //   joined until open(code) without asks); make(setup, name) and retry() ask the server for a room; open(code, { asks }) joins
-//   one, leave() lets it go; cancel(then) tells the server that an invite is off, then calls then
-// - hasSeat(code): this browser has a seat there; note, clearNote: what a cancelled invite left to say
+//   one, leave() lets it go (and cancels the game, if joining it has started one); cancel(then) tells the server that an
+//   invite is off, then calls then
+// - hasSeat(code): this browser has a seat there; note, clearNote: what a cancelled invite or join left to say
 function useOnlineGame({ store, board, editing, commitBoard, name }) {
   const V = window.OnlineView,
     O = window.OnlineCore;
@@ -87,14 +92,18 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
       id = held && held.game && held.game.id,
       entry = now.status === 'closed' && id ? store.games().find((e) => e.id === id) : null;
     const { board: next, earlier } = V.commits(now, held, {
-      invite: inv && !inv.asks ? inv.code : null,
+      invite: inv,
       kept: entry ? window.BoardCore.restore(entry.board) : null,
     });
     earlier.forEach((b, i) => {
       if (code !== was.code || !was.games || games[i] !== was.games[i]) store.keepGame(b);
     });
     if (next) latest.current.commitBoard(V.follow(held, next));
-    if (inv && inv.code === code && (next || (inv.closing && now.status === 'closed'))) finish();
+    if (!inv || inv.code !== code) return;
+    if (!inv.closing) return void (next && finish());
+    if (V.cancelled(now)) finish();
+    // the join came first, or only now did this page hear that it had joined
+    else if (games.length) room.send('cancel', O.body(s, 'cancel', null, now.seat));
   };
   // the invite has become a game, or is cancelled
   const finish = () => {
@@ -135,6 +144,7 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
   const make = async (setup, as = latest.current.name) => {
     const n = ++makes.current;
     clearTimeout(cancelling.current);
+    setNote(null); // it was about another invite
     setInvite({ made: null, code: null, setup });
     const got = window.ROOMS_URL ? await room.make({ name: as, setup }) : { err: 'none' };
     if (n !== makes.current) {
@@ -154,12 +164,18 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
   const open = (code, { asks = false } = {}) => {
     makes.current++;
     clearTimeout(cancelling.current);
-    setInvite({ code, asks });
+    setInvite({ code, asks, fresh: !hasSeat(code) });
   };
   const leave = () => {
     makes.current++;
     clearTimeout(cancelling.current);
-    setInvite(null);
+    const inv = inviteRef.current;
+    if (!V.mayHaveJoined(room.get(), inv)) return setInvite(null);
+    setInvite({ ...inv, closing: true });
+    cancelling.current = setTimeout(() => {
+      setNote(MAY_HAVE_STARTED);
+      finish();
+    }, JOIN_WAIT_MS);
   };
   const cancel = (then) => {
     const inv = inviteRef.current,

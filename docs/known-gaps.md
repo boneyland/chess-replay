@@ -33,7 +33,8 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A loss on time that becomes a draw once both browsers have proved it (a later proof, or during a rematch) isn't seen in the My games of a player who has left the room by then.
 - A move or a resignation made while the connection is down is lost, without a word, if the player leaves the game before it is back.
 - With a move not yet sent, a click on the last listed move in Moves shows the position one move earlier.
-- A new invite made within 2 s of cancelling one, with the server not answering, loses the note that the first link may still work.
+- A new invite made within 2 s of cancelling one, with the server not answering, loses the note that the first link may still work. The same goes for another game or link opened within 10 s of giving up a join.
+- A friend who reloads while it says "Joining…", then cancels, can leave the other player in a game against nobody: the page takes the seat for one from before.
 - A finished game deleted from My games is listed again if its link is opened while the room still exists (an hour).
 - "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
 - A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.

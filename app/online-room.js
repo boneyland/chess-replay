@@ -78,6 +78,7 @@
       seat = null,
       seatKept = null, // whether the key could be stored (false: a reload loses the seat)
       state = null,
+      asked = false, // whether a join of this room has been sent: the server may have it
       offset = 0, // the server's clock less this one's
       conn = null, // the connection: { sock, joined, lastId, ready (the list has all this seat's messages) }
       lateJoin = -Infinity, // until when a join given up may still take the seat from this page's own next connection
@@ -120,7 +121,7 @@
           if (conn === me) fn(...a);
         };
       me.sock.onopen = mine(() => {
-        me.asked = true;
+        me.asked = asked = true;
         send(JSON.stringify({ t: 'join', v: V, key, name, rules: O().RULES, after: state.n }));
       });
       me.sock.onmessage = mine((e) => heard(me, e.data));
@@ -326,6 +327,7 @@
       state = O().empty(room);
       unsent = [];
       topId = tries = offset = 0;
+      asked = false;
       flagAt = lateJoin = -Infinity;
       full = new Set();
       verdicts = new Map();
@@ -362,7 +364,7 @@
     }
 
     // tries: how many connections in a row have failed (while 'joining': the server may not be there)
-    const get = () => ({ code, status, why, tries, seat, seatKept, state, unsent, refused, serverNow });
+    const get = () => ({ code, status, why, tries, asked, seat, seatKept, state, unsent, refused, serverNow });
     return { make, open, send: say, wake, leave, get };
   }
 

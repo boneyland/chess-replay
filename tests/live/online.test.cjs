@@ -439,6 +439,53 @@ for (const name of BROWSERS)
       await says(dialog(c.page), /This invite is open in another tab/);
     });
 
+    // what the page's sockets send and get is late by window.__out and window.__in (ms)
+    const late = () => {
+      const W = window.WebSocket;
+      window.WebSocket = class extends W {
+        send(x) {
+          setTimeout(() => super.send(x), window.__out || 0);
+        }
+        set onmessage(fn) {
+          super.onmessage = (e) => setTimeout(() => fn(e), window.__in || 0);
+        }
+      };
+    };
+    const latePage = async (url = base) => {
+      const g = await open(browser, DESKTOP);
+      await g.page.addInitScript(late);
+      await g.page.goto(url, { waitUntil: 'load' });
+      await loadedOn(g.page);
+      return g.page;
+    };
+    await sub('an invite cancelled as the friend joins brings no game to the board', async () => {
+      const a = await latePage(),
+        b = (await page(await invite(a))).page;
+      await typeName(dialog(b), 'Ben');
+      await btn(dialog(a), 'Cancel invite').click();
+      await a.evaluate(() => (window.__out = 1200));
+      await btn(dialog(a), 'Cancel invite').click();
+      await btn(dialog(b), 'Join game').click();
+      await says(panel(b), /No result.*Game cancelled/is);
+      await a.waitForTimeout(500);
+      assert.equal(await panel(a).count(), 0);
+      assert.equal(await a.getByText(/works until it expires/).count(), 0, 'the server was told');
+      assert.deepEqual(await games(a), []);
+    });
+
+    await sub('a friend who cancels while joining leaves no game behind', async () => {
+      const a = (await page()).page,
+        b = await latePage(await invite(a));
+      await b.evaluate(() => (window.__in = 1500));
+      await join(b);
+      await says(dialog(b), /Joining…/);
+      await btn(dialog(b), 'Cancel').click();
+      await gone(dialog(b));
+      await says(panel(a), /No result.*Game cancelled/is);
+      assert.equal(await panel(b).count(), 0);
+      await leftHash(b);
+    });
+
     await sub('a game that ends while My games is open is listed as it ended', async () => {
       const { a, b } = await pair();
       await play(a, b, ['e2e4', 'e7e5']);
@@ -583,6 +630,19 @@ for (const name of BROWSERS)
       }
       await btn(dialog(a), 'Try again').click();
       await linkOf(a);
+      // and an invite cancelled meanwhile: what is said of it goes with the next one
+      const note = a.getByText(/works until it expires/);
+      await rooms.stop();
+      try {
+        await says(dialog(a), /Reconnecting|can’t be reached/);
+        await btn(dialog(a), 'Cancel invite').click();
+        await btn(dialog(a), 'Cancel invite').click();
+        await note.waitFor({ timeout: WAIT });
+      } finally {
+        await startRooms();
+      }
+      await invite(a);
+      assert.equal(await note.count(), 0);
     });
   });
 

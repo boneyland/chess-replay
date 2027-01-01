@@ -214,7 +214,7 @@
   // { text, link, actions, bad, warn, waiting } while the room is made, the invite waits or a link's room is joined.
   // made: null while the room is asked for, true for an invite made on this page, else left out; err: what make() gave
   // instead ('none': there is no server); online: the browser's word for it; href: the page's address. bad: text is an
-  // error; waiting: closing the dialog would give an invite up, so it asks first
+  // error; waiting: closing the dialog would give up an invite whose link is out, so it asks first
   function invite(r, { made, err = null, online = true, href }) {
     const view = (text, more) => ({ text, link: null, actions: [], bad: false, warn: null, waiting: false, ...more }),
       bad = (text, ...actions) => view(text, { bad: true, actions }),
@@ -230,7 +230,7 @@
     if (err === 'none') return bad(NOT_HERE);
     if (err === 'refused') return bad('The server won’t take this position. Start from another one.');
     if (err) return retry();
-    if (made === null || !r) return view('Creating the invite…', { waiting: true });
+    if (made === null || !r) return view('Creating the invite…');
 
     const s = r.state,
       own = made || r.seat === 0;
@@ -299,8 +299,10 @@
   // What the room's list changes on the page: { board, earlier }. board: the one to show, or null for no change: only
   // the invite's room, or that of the game held (the page's board at this moment), has a say, so a late word never
   // replaces a board just opened. A room that can't be joined any more ends the game held, unless My games (kept: its
-  // entry's board, or null) has its result from another tab. earlier: the room's games before this one, for My games
-  function commits(r, held, { invite: code, kept }) {
+  // entry's board, or null) has its result from another tab. invite: { code, asks: the link's player has yet to say yes,
+  // closing: it was given up }, or null; only one that still stands starts a game. earlier: the room's games before this
+  // one, for My games
+  function commits(r, held, { invite: inv, kept }) {
     const s = r.state,
       o = held && held.game && held.game.online,
       games = s && r.seat != null ? s.games : [],
@@ -310,8 +312,30 @@
       const ends = ours && !isOver(held);
       return { board: !ends ? null : kept && kept.game.result ? kept : P().endOnline(held, 'gone'), earlier };
     }
-    return { board: ours || code === r.code ? roomBoard(r) : null, earlier };
+    const invited = !!inv && !inv.asks && !inv.closing && inv.code === r.code;
+    return { board: ours || invited ? roomBoard(r) : null, earlier };
   }
 
-  window.OnlineView = { NEXT_CAP, link, codeIn, panel, invite, follow, wanted, linkStep, commits };
+  // Whether no game can come any more of a room being given up: it is closed, or its game, which the other player's join
+  // may have started meanwhile, is over (cancelled) or could not start
+  const cancelled = (r) => r.status === 'closed' || (!!r.state && !O().can(r.state, r.seat, r.serverNow()).cancel);
+
+  // Whether a link's player who gives up joining (inv, its fresh: they had no seat there before) may have a game by now:
+  // the server may have their join, and the friend would be left playing against nobody
+  const mayHaveJoined = (r, inv) =>
+    !!inv && !!inv.fresh && !inv.asks && inv.code === r.code && r.asked && !cancelled(r);
+
+  window.OnlineView = {
+    NEXT_CAP,
+    link,
+    codeIn,
+    panel,
+    invite,
+    follow,
+    wanted,
+    linkStep,
+    commits,
+    cancelled,
+    mayHaveJoined,
+  };
 })();

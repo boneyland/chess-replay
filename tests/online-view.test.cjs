@@ -316,7 +316,7 @@ test('every text of the invite dialog', () => {
     expired = 'This invite has expired. Make a new one.';
   // under way or waiting: [the room, the rest, text, link, waiting]
   const fine = [
-    [null, { made: null }, 'Creating the invite…', null, true],
+    [null, { made: null }, 'Creating the invite…', null, false],
     [joining, { made: true }, send, link, true],
     [room(wait), { made: true }, send, link, true],
     [room(wait), {}, send, link, true],
@@ -385,8 +385,10 @@ test('a list changes only its own game on the page', () => {
   assert.deepEqual(ask(room(list), held), { board: boardOf(list), earlier: [] });
   assert.equal(ask(room(list), other).board, null, 'a board opened meanwhile stays');
   assert.equal(ask(room(list), null).board, null);
-  assert.deepEqual(ask(room(list), other, { invite: CODE }).board, boardOf(list), 'the invite’s game starts');
-  assert.equal(ask(room(new Room()), other, { invite: CODE }).board, null, 'nobody has joined');
+  assert.deepEqual(ask(room(list), other, { invite: { code: CODE } }).board, boardOf(list), 'the invite’s game starts');
+  for (const x of [{ closing: true }, { asks: true }])
+    assert.equal(ask(room(list), other, { invite: { code: CODE, ...x } }).board, null, 'one given up starts none');
+  assert.equal(ask(room(new Room()), other, { invite: { code: CODE } }).board, null, 'nobody has joined');
   for (const why of ['gone', 'full']) {
     const r = room(list, closed(why)),
       won = P.resign(boardOf(list), 0, 'b');
@@ -403,6 +405,29 @@ test('a list changes only its own game on the page', () => {
     both = ask(room(again), boardOf(ended()));
   assert.equal(both.board.game.online.g, 1);
   assert.deepEqual(both.earlier, [boardOf(ended())]);
+});
+
+test('an invite given up is done with once no game can come of it', () => {
+  const done = (l, x) => V.cancelled(room(l, x));
+  assert.equal(done(new Room()), false, 'a friend may still join');
+  assert.equal(done(new Room(), { state: O.empty(CODE), seat: null, status: 'joining' }), false);
+  assert.equal(done(new Room(), closed('gone')), true);
+  assert.equal(done(joined()), false, 'a friend joined first: that game is to be cancelled');
+  assert.equal(done(joined().say(0, 'cancel')), true);
+  assert.equal(done(new Room(null, { rules: 'x' }).join()), true, 'no game could start');
+});
+
+test('a friend who gives up joining has a game to cancel once their join is out', () => {
+  const inv = { code: CODE, fresh: true },
+    r = (x) => room(new Room(), { status: 'joining', state: O.empty(CODE), seat: null, asked: true, ...x }),
+    has = (x, i = inv) => V.mayHaveJoined(r(x), i);
+  assert.equal(has({}), true);
+  assert.equal(has({ asked: false }), false, 'the server has not heard of them');
+  assert.equal(has({}, { ...inv, fresh: false }), false, 'a seat from before: its game goes on');
+  assert.equal(has({}, { ...inv, asks: true }), false);
+  assert.equal(has(closed('full')), false);
+  assert.equal(has({ code: '23456789ab' }), false);
+  assert.equal(has({}, null), false);
 });
 
 test('a declined offer is said until something else happens', () => {
@@ -473,7 +498,7 @@ test('what a link does to a page that is busy with something else', () => {
   assert.equal(step({ board: P.endOnline(playing, 'gone') }), 'join', 'it says so again');
   assert.equal(step({ invite: { code: CODE }, waiting: true }), 'stay', 'the invite waiting here');
   assert.equal(step({ invite: { code: other }, waiting: true }), 'cancel first');
-  assert.equal(step({ invite: { code: null }, waiting: true }), 'cancel first', 'one still being made');
+  assert.equal(step({ invite: { code: null }, waiting: false }), 'join', 'one still being made, no link out yet');
   assert.equal(step({ invite: { code: other }, waiting: false }), 'join', 'an invite that has failed');
 });
 test('an offer or a result leaves the step shown, the opponent’s move goes to it', () => {
