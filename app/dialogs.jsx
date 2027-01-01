@@ -226,7 +226,35 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
 // part: the dialog's name, as the class part-<part>-dialog (docs/parts.md)
 // children: a DialogBody, which scrolls when the screen is too short, then the .dlg-btns row, which stays in view
 function DialogBox({ label, part, className, onClose, children }) {
-  const box = React.useRef(null);
+  const box = React.useRef(null),
+    scrim = React.useRef(null);
+  // an on-screen keyboard covers the page without resizing it, so the box keeps to what it leaves (--dlg-top, --dlg-kb), and
+  // the field being typed in stays in view in the smaller box. Class and variables are set here, not rendered: nothing
+  // else needs to know
+  React.useEffect(() => {
+    const view = window.visualViewport,
+      el = scrim.current;
+    if (!view || !el) return;
+    let was = '0 0';
+    const fit = () => {
+      const { top, bottom } = window.LayoutCore.covered({ height: el.clientHeight, view }),
+        now = `${top} ${bottom}`;
+      if (now === was) return;
+      was = now;
+      el.style.setProperty('--dlg-top', top + 'px');
+      el.style.setProperty('--dlg-kb', bottom + 'px');
+      el.classList.toggle('kb', top > 0 || bottom > 0);
+      const at = document.activeElement;
+      if (at && at.matches('input, textarea') && box.current.contains(at)) at.scrollIntoView({ block: 'nearest' });
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+    };
+  }, []);
   React.useEffect(() => {
     const first = box.current && box.current.querySelector('[data-autofocus]');
     // a button leaves the scroller at its top; a field is scrolled to, to be typed in
@@ -264,6 +292,7 @@ function DialogBox({ label, part, className, onClose, children }) {
   }, []);
   return (
     <div
+      ref={scrim}
       className="dlg-scrim"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();

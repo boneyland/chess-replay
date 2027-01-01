@@ -361,7 +361,7 @@ function VisionDialog({ again, onRead, onClose }) {
     </div>
   );
 
-  // the picture's size on screen: the dialog's width, and the window's height less the rest of the dialog
+  // the picture's size on screen: the dialog's width, and its greatest height (its max-height, --dlg-room) less the rest of it
   React.useLayoutEffect(() => {
     if (state !== 'crop' || !pic) return;
     const fit = () => {
@@ -373,7 +373,7 @@ function VisionDialog({ again, onRead, onClose }) {
       const sc = bx.querySelector('.dlg-scroll'),
         rest = bx.offsetHeight - sc.clientHeight + sc.scrollHeight - st.offsetHeight + 2;
       const roomW = st.clientWidth,
-        roomH = Math.max(120, window.innerHeight - 32 - rest);
+        roomH = Math.max(120, parseFloat(getComputedStyle(bx).maxHeight) - rest);
       const k = Math.min(roomW / pic.bitmap.width, roomH / pic.bitmap.height);
       setSize({ w: Math.max(1, Math.floor(pic.bitmap.width * k)), h: Math.max(1, Math.floor(pic.bitmap.height * k)) });
     };

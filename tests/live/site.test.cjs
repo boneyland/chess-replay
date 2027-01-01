@@ -5777,6 +5777,68 @@ for (const name of BROWSERS)
           await g.ctx.close();
         },
       );
+      // No browser driven here has an on-screen keyboard, so the test moves the visual viewport as one does
+      await t.test('phone: Import game stays above the on-screen keyboard', async () => {
+        const g = await open(browser, { width: 390, height: 844 }, phone({ hasTouch: true })),
+          p = g.page;
+        await g.ctx.addInitScript(() => {
+          const view = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+          Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
+          window.__view = (to) => {
+            Object.assign(view, to);
+            view.dispatchEvent(new Event('resize'));
+          };
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d.waitFor({ timeout: 5000 });
+        await animationsDone(p);
+        const measure = () =>
+          d.evaluate((e) => {
+            const r = (x) => {
+              const { top, bottom } = x.getBoundingClientRect();
+              return { top, bottom };
+            };
+            return {
+              box: r(e),
+              open: r([...e.querySelectorAll('.dlg-btns button')].pop()),
+              field: r(document.activeElement),
+              scroller: r(e.querySelector('.dlg-scroll')),
+              focus: document.activeElement.tagName,
+            };
+          });
+        const before = await measure();
+        assert.equal(before.focus, 'TEXTAREA');
+        await p.evaluate(() => window.__view({ height: 480 }));
+        const up = await measure();
+        assert.ok(up.box.top >= 0 && up.box.bottom <= 480, `the box over the keyboard: ${JSON.stringify(up.box)}`);
+        assert.ok(up.open.bottom <= 480, `Open over the keyboard: ${up.open.bottom}`);
+        assert.ok(
+          up.field.top >= up.scroller.top - 1 && up.field.top < up.scroller.bottom,
+          `the field's top in view: ${JSON.stringify(up)}`,
+        );
+        // pinch zoom shrinks the visual viewport too, and moves nothing
+        await p.evaluate(() => window.__view({ height: 422, offsetTop: 50, scale: 2 }));
+        assert.deepEqual((await measure()).box, before.box, 'zoomed in');
+        await p.evaluate(() => window.__view({ height: 844, offsetTop: 0, scale: 1 }));
+        assert.deepEqual((await measure()).box, before.box, 'the keyboard gone');
+        // sideways, the title makes way for the field
+        await p.setViewportSize({ width: 844, height: 390 });
+        await p.evaluate(() => window.__view({ height: 390 }));
+        await p.evaluate(() => window.__view({ height: 190 }));
+        const side = await measure();
+        assert.ok(side.box.top >= 0 && side.box.bottom <= 190, `sideways: ${JSON.stringify(side.box)}`);
+        assert.ok(side.open.bottom <= 190, `sideways, Open: ${side.open.bottom}`);
+        assert.ok(
+          side.scroller.bottom - side.scroller.top > 60,
+          `sideways, room for the field: ${JSON.stringify(side)}`,
+        );
+        assert.equal(await d.locator('.dlg-title').isVisible(), false);
+        await g.ctx.close();
+      });
       // a round's games: the message stands outside what scrolls, so a long list stays where it is
       await t.test('phone, sideways: a Lichess game that can’t be opened is said in view', async () => {
         const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),

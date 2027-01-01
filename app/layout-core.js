@@ -529,6 +529,17 @@
   // the export's canvas size on one side: the page's CSS size at that scale, rounded down to even (video wants even sides)
   const exportPx = (v, scale) => Math.max(2, 2 * Math.floor((v * scale) / 2));
 
+  // What of a full-screen layer, height px tall, is outside the visual viewport (view: { height, offsetTop, scale }, or null
+  // where the browser has none), in px: { top, bottom }. That is an on-screen keyboard over the page, and above it what a
+  // browser pans away to show the field. Under 100 px is a browser bar, and a pinch zoom is neither
+  function covered({ height, view }) {
+    if (!view || view.scale > 1.01 || height - view.height < 100) return { top: 0, bottom: 0 };
+    return {
+      top: Math.round(view.offsetTop),
+      bottom: Math.max(0, Math.round(height - view.height - view.offsetTop)),
+    };
+  }
+
   // DOCK_FULL_H: under this stage height a docked bar (a phone held sideways, its browser's bars showing) also carries
   // the Full screen button (GameApp)
   window.LayoutCore = {
@@ -540,6 +551,7 @@
     compute,
     exportScale,
     exportPx,
+    covered,
     DOCK_FULL_H: PHONE_DOCK.minH,
   };
 })();
