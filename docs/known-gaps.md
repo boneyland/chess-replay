@@ -24,6 +24,9 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A draw can only be claimed in the position on the board, not by announcing the move that would make the repetition or the fiftieth move.
 - Dead positions need chasolver's worker: before its module loads (the first move of a game), offline before it was ever kept, or for a position it gives up on (5 s), only `PlayCore.canMate` and `lockedDead` end a game, and a flag fall against mating material is a loss (the flag rule asks the prover's cache about every position of the game so far, as a side unable to mate stays so: a proof from an earlier move draws though the position now has no answer).
 
+**Clocks of a local game** (2027-01-01, the review of online play's interface)
+- A clocked Play vs human or Play vs computer game left with Settings › Back to the loaded game and brought back with Back to the free board has its clock stopped until the next move, which is then charged nothing; the time used on that move before leaving is lost too. `backToBoard` (`app/game-app.jsx`) commits the restored board without `PlayCore.runClock`, which `resumeGame` and the editor's Cancel call.
+
 **Player names** (2026-12-30, the review of PR 322)
 - Enter in a name field doesn't start the game (nor does it in the Chess960 number field): Start game has to be pressed.
 - A name of only the blank braille character (U+2800) counts as a name, so its bar looks empty: `PlayCore.cleanName` drops only whitespace and default-ignorable characters. Someone would have to paste it.
@@ -42,7 +45,6 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - The Leave dialog says "Your clock keeps running" before the first move too, when no clock runs yet.
 - A link joined while Edit position is open drops the position being set up, without a word, when the game starts.
 - The question about a link pasted over a waiting invite can come back after another tab took that invite and gave it back.
-- A player who reloads their own expired invite reads "Ask for a new one", as a friend would.
 - Rematch shows again for a moment while Play again is on its way, and a late "no" to a takeback that a move already ended is still announced.
 - If storage was full from the start of a game, so that it was never kept, it isn't added to My games once its room is gone.
 - A finished game deleted in one tab can be listed again by another tab that still shows it.

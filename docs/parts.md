@@ -27,10 +27,10 @@ class by hand on anything else.
 | `part-commentary` | Commentary | The notes and the book name (replay) | `Commentary`, `L.comment` |
 | `part-opening-explorer` | Opening explorer | Book moves, or Lichess's explorer when it's on (free board, in Commentary's place) | `OpeningExplorer`, `LichessExplorer` |
 | `part-tablebase` | Endgame tablebase | Tablebase answers (in Commentary's place) | `app/tablebase.jsx` |
-| `part-game-details` | Game details | The panel titled Play vs human / Play vs computer during a game: where it started, the clock, the critique | `GameInfo` (`app/free-board.jsx`) |
+| `part-game-details` | Game details | The panel titled Play vs human / Play vs computer / Play online during a game: where it started, the clock, the critique (none online) | `GameInfo` (`app/free-board.jsx`), `OnlineInfo` (`app/online.jsx`) |
 | `part-analysis` | Analysis | Stockfish's lines, depth and engine options button | `AnalysisPanel`, `L.analysis` |
 | `part-engine-menu` | Engine menu | Analysis's engine options, opened from its ☰ button, inside Analysis | `.an-engine` |
-| `part-game` | Game | The panel titled Game during a game: whose move or the result, and Take back, Offer a draw, Resign (in Analysis's place) | `GameStatus` |
+| `part-game` | Game | The panel titled Game during a game: whose move or the result, and Take back, Offer a draw, Resign; online also the opponent's offers, a lost connection, Cancel game and Rematch (in Analysis's place) | `GameStatus` (`app/free-board.jsx`), `OnlineStatus` (`app/online.jsx`) |
 | `part-eval-graph` | Eval graph | The evaluation over the game (replay, where there's room) | `EvalPlot`, `L.plot` |
 | `part-edit-position` | Edit position | Edit position's panel: side to move, castling, FEN, Done | `EditBoard`, `L.panel` |
 
