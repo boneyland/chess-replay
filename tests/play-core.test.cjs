@@ -1392,3 +1392,45 @@ test('a dead position found after the time ran out leaves no time below zero', (
   assert.ok(online);
   assert.equal(B.restore({ ...B.save(g), game: local }).game.result, null);
 });
+test('an online game that ended without a result is over', () => {
+  const g = moves(onlineGame({}, '5+3'), ['e2e4'], () => 1000);
+  assert.equal(P.inProgress(g), true);
+  const words = {
+    cancelled: ['Game cancelled', 'Cancelled'],
+    mismatch: ['The two pages disagreed about the position', 'Stopped'],
+    gone: ['It can’t be rejoined: its room has closed, or this browser has lost its seat', 'Unfinished'],
+  };
+  for (const why of Object.keys(words)) {
+    const over = P.endOnline(g, why);
+    assert.equal(P.inProgress(over), false);
+    assert.equal(over.game.result, null);
+    assert.equal(over.game.clock.since, null);
+    assert.deepEqual(over.game.clock.left, g.game.clock.left);
+    const back = B.restore(B.save(over), 9000);
+    assert.equal(back.game.online.ended, why);
+    assert.equal(P.inProgress(back), false);
+    assert.equal(P.endOnline(over, 'gone'), over, 'it ends once');
+    assert.deepEqual(P.endedText(why), { score: 'No result', why: words[why][0] });
+    assert.deepEqual(P.ending({ ended: why }), { score: 'No result', why: words[why][1] });
+  }
+  const stepped = P.endOnline({ ...g, upto: -1 }, 'gone');
+  assert.equal(B.restore(B.save(stepped)).upto, -1, 'it opens where it was left, as a finished game does');
+  const odd = { ...B.save(g), game: { ...g.game, online: { ...g.game.online, ended: 'x' } } };
+  assert.equal('ended' in B.restore(odd).game.online, false);
+  const won = P.resign(g, 2000),
+    local = P.start(B.fromFen(), '5+3');
+  assert.equal(P.endOnline(won, 'gone'), won);
+  assert.equal(P.endOnline(local, 'gone'), local);
+});
+test('this page’s clock never runs an online game’s', () => {
+  const g = B.restore(B.save(moves(onlineGame({}, '5+3'), ['e2e4'], () => 1000)));
+  assert.equal(P.runClock(g, 5000), g);
+});
+test('an online game with no result saves as a PGN', () => {
+  const g = moves(onlineGame(), ['e2e4']);
+  for (const x of [g, P.endOnline(g, 'gone')]) {
+    assert.match(P.pgn(x), /\[Event "Play online"\]/);
+    assert.match(P.pgn(x), /\[Result "\*"\]/);
+    assert.match(P.pgn(x), /1\. e4 \*\s*$/);
+  }
+});

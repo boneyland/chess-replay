@@ -180,3 +180,54 @@ test('a kept game keeps its names; stored names are not trusted', () => {
   const back = B.restore({ ...B.save(sf), game: { ...sf.game, names: { w: 'Anna', b: 'X' } } });
   assert.equal(P.playersText(back.game), 'Anna – Stockfish 19');
 });
+const online = (ucis, tc = null) =>
+  playAll(
+    P.start(B.fromFen(), tc, '2026.12.31', {
+      id: 'abcdefghjk-0',
+      online: { code: 'abcdefghjk', g: 0, you: 'w', proven: { w: false, b: false } },
+    }),
+    ucis,
+  );
+test('an online game is kept from its start, and a cancelled one is not', () => {
+  const list = G.keep([], online([]), 1);
+  assert.deepEqual(
+    list.map((e) => e.id),
+    ['abcdefghjk-0'],
+  );
+  assert.ok(G.playable(list[0]), 'it can be rejoined');
+  for (const ucis of [[], ['e2e4']]) {
+    const off = P.endOnline(online(ucis), 'cancelled');
+    assert.deepEqual(G.keep(list, off, 2), []);
+    assert.equal(G.playable({ id: off.game.id, updated: 1, board: B.save(off) }), null);
+  }
+  for (const why of ['gone', 'mismatch']) {
+    const [e] = G.keep(list, P.endOnline(online(['e2e4']), why), 2);
+    assert.equal(G.playable(e).game.online.ended, why);
+  }
+});
+test('an online game that ends before any move is not kept', () => {
+  const list = G.keep([], online([], '5+3'), 1);
+  for (const over of [P.leave(online([], '5+3'), 5, 'b', true), P.endOnline(online([], '5+3'), 'gone')]) {
+    assert.deepEqual(G.keep(list, over, 2), []);
+    assert.equal(G.playable({ id: over.game.id, updated: 1, board: B.save(over) }), null);
+  }
+});
+test('an online game pushes another out of a full list only once both have moved, when it can’t be cancelled any more', () => {
+  let full = [];
+  for (let i = 0; i < G.KEEP; i++) full = G.keep(full, game(['e2e4']), i);
+  const oldest = full[G.KEEP - 1].id,
+    has = (l) => l.some((e) => e.id === oldest);
+  for (const ucis of [[], ['e2e4']]) {
+    const list = G.read(JSON.stringify(G.keep(full, online(ucis), 100)));
+    assert.equal(list.length, G.KEEP + 1);
+    assert.equal(has(list), true);
+    assert.deepEqual(G.keep(list, P.endOnline(online(ucis), 'cancelled'), 101), full);
+    const on = G.keep(list, online(['e2e4', 'e7e5']), 102);
+    assert.equal(on.length, G.KEEP);
+    assert.equal(has(on), false);
+  }
+  // one spare place, however many were left unplayed
+  const other = online([]);
+  other.game = { ...other.game, id: 'bcdefghjkm-0' };
+  assert.equal(G.keep(G.keep(full, online([]), 100), other, 101).length, G.KEEP + 1);
+});

@@ -12,8 +12,10 @@
 // the clocks and critique leave alone, and repetitions count. clk and critique's j still index the game's moves (clk
 // from the first move of the game, j the board's step). names { w, b }, when a player gave one: the players' names, ''
 // for a side without (against Stockfish only the player's). An online game (OnlineCore) is a vs-human one with online
-// { code, g, you, proven: { w, b } }: its room, its number there, this browser's side, and the sides both browsers have
-// proven unable to mate, which is all it knows of the prover (so both end it alike). Like boards, games are never mutated; `now` is a time in ms.
+// { code, g, you, proven: { w, b }, ended }: its room, its number there, this browser's side, the sides both browsers have
+// proven unable to mate, which is all it knows of the prover (so both end it alike), and, when it is over without a
+// result, how: 'cancelled', 'mismatch' (the pages disagreed) or 'gone' (it can't be rejoined). Like boards, games are
+// never mutated; `now` is a time in ms.
 (function () {
   const CC = () => window.ChessCore;
   const sqColor = (i) => ((i % 8) + Math.floor(i / 8)) % 2; // a8 (0) is light: 0 light, 1 dark
@@ -206,7 +208,9 @@
   };
   const B = () => window.BoardCore;
   const other = (side) => (side === 'w' ? 'b' : 'w');
-  const inProgress = (b) => !!(b && b.game && !b.game.result);
+  // how an online game ended without a result (game.online.ended), or undefined
+  const endedOf = (b) => (b.game && b.game.online && b.game.online.ended) || undefined;
+  const inProgress = (b) => !!(b && b.game && !b.game.result && !endedOf(b));
   const withGame = (b, game) => ({ ...b, game: { ...b.game, ...game } });
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const today = () => B().today();
@@ -579,6 +583,14 @@
     return withGame(b, { result: { ...r, result: '1/2-1/2' } });
   }
 
+  // An online game that ends here without a result: 'gone' (it can't be rejoined), or how its room ended it (ENDED).
+  // Its clock stops as it stood; a board without such a game in progress stays as it was
+  function endOnline(b, why) {
+    if (!inProgress(b) || !b.game.online) return b;
+    const clock = b.game.clock && { ...b.game.clock, since: null };
+    return withGame(b, { clock, online: { ...b.game.online, ended: why } });
+  }
+
   // The draw the side to move can claim in a vs-human game in progress: 'repetition' (the position on the board three
   // times) or 'fifty' (fifty moves each without a capture or pawn move); null when there's none
   function claimable(b) {
@@ -657,11 +669,21 @@
     return { score, why };
   }
 
+  // How an online game ended without a result, in full and in short
+  const ENDED = {
+    cancelled: ['Game cancelled', 'Cancelled'],
+    mismatch: ['The two pages disagreed about the position', 'Stopped'],
+    gone: ['It can’t be rejoined: its room has closed, or this browser has lost its seat', 'Unfinished'],
+  };
+  const NO_RESULT = 'No result';
+  const endedText = (ended) => ({ score: NO_RESULT, why: ENDED[ended][0] });
+
   // The Moves list's last word, { score, why } in short, or null while the game goes on. Given a game's result (r), that;
-  // else the final position's own end (pos, its last position; dead: chasolver found it dead): checkmate, stalemate, then
+  // or how an online game ended without one (ended), that; else the final position's own end (pos, its last position; dead: chasolver found it dead): checkmate, stalemate, then
   // a dead position, as FIDE's rules end a game at the first. With pgn (a loaded game's Result and Termination), the
   // position's end where it gives that result, else the Termination's words, else who won
-  function ending({ r, pos, dead, pgn }) {
+  function ending({ r, ended, pos, dead, pgn }) {
+    if (!r && ended) return { score: NO_RESULT, why: ENDED[ended][1] };
     const SHORT = {
       checkmate: 'Checkmate',
       stalemate: 'Stalemate',
@@ -719,7 +741,8 @@
     if (!o || typeof o !== 'object' || typeof o.code !== 'string') return null;
     if (!/^[2-9a-hjkmnp-z]{10}$/.test(o.code) || !Number.isInteger(o.g) || o.g < 0) return null;
     if ((o.you !== 'w' && o.you !== 'b') || !o.proven || typeof o.proven !== 'object') return null;
-    return { code: o.code, g: o.g, you: o.you, proven: { w: o.proven.w === true, b: o.proven.b === true } };
+    const ended = Object.hasOwn(ENDED, o.ended) ? { ended: o.ended } : {};
+    return { code: o.code, g: o.g, you: o.you, proven: { w: o.proven.w === true, b: o.proven.b === true }, ...ended };
   }
 
   // The game as it is left at `now` (for My games): the side to move charged up to then and its clock stopped, or its flag
@@ -731,10 +754,10 @@
   }
 
   // The side to move's clock running from `now` (a game opened from My games), in a game in progress with moves whose
-  // clocks are stopped; the board as it was otherwise
+  // clocks are stopped; the board as it was otherwise. Not an online game's: its room runs that
   function runClock(b, now) {
     const c = b && b.game && b.game.clock;
-    if (!inProgress(b) || !c || c.since != null || !begun(b)) return b;
+    if (!inProgress(b) || b.game.online || !c || c.since != null || !begun(b)) return b;
     return withGame(b, { clock: { ...c, since: now } });
   }
 
@@ -789,7 +812,7 @@
               : null;
     const result = kept || outcome(online ? { ...board, game: { online } } : board, human);
     if (result && clock) clock = { ...clock, since: null };
-    const b = result ? board : B().go(board, n - 1);
+    const b = result || (online && online.ended) ? board : B().go(board, n - 1);
     const id = typeof g.id === 'string' && /^[\w-]{1,40}$/.test(g.id) ? g.id : newId();
     const date = typeof g.date === 'string' && /^\d{4}\.\d\d\.\d\d$/.test(g.date) ? g.date : today();
     if (human) {
@@ -841,7 +864,7 @@
       res = g.result ? g.result.result : '*';
     const sf = g.mode === 'stockfish';
     const tags = [
-      ['Event', sf ? 'Play vs computer' : 'Play vs human'],
+      ['Event', sf ? 'Play vs computer' : g.online ? 'Play online' : 'Play vs human'],
       ['Site', 'chess-replay'],
       ['Date', g.date],
       ['White', playerName(g, 'w')],
@@ -892,6 +915,7 @@
     agreeDraw,
     leave,
     lateDraw,
+    endOnline,
     claimable,
     claimDraw,
     fiftyRule,
@@ -905,6 +929,7 @@
     playerName,
     playersText,
     fromText,
+    endedText,
     ending,
     resume,
     pgn,

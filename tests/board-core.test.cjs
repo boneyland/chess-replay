@@ -34,6 +34,41 @@ test('boards are never mutated', () => {
   B.go(b, -1);
   assert.equal(b.upto, 0);
 });
+// a board with these moves, at its last one, of game `id`
+const played = (moves, id = 'g') => moves.reduce((b, u) => B.play(b, step(b, u)), { ...B.fromFen(), game: { id } });
+const at = (b) => [B.ucis(b, b.steps.length).join(' '), b.upto];
+
+test('a step is taken on the board held now, not on the one drawn before it', () => {
+  const drawn = played(['e2e4']),
+    held = played(['e2e4', 'e7e5']);
+  // the move that came meanwhile stays
+  assert.deepEqual(at(B.step(held, drawn, -1)), ['e2e4 e7e5', -1]);
+  // the drawn board's last move is the last there is
+  assert.deepEqual(at(B.step(held, drawn, 0)), ['e2e4 e7e5', 1]);
+  assert.deepEqual(at(B.step(held, held, 0)), ['e2e4 e7e5', 0]);
+  // a move taken back meanwhile can't be stepped to
+  assert.deepEqual(at(B.step(drawn, played(['e2e4', 'e7e5', 'g1f3']), 1)), ['e2e4', 0]);
+  // another game, or none, has come in its place
+  assert.equal(B.step(played(['e2e4'], 'other'), drawn, -1), null);
+  assert.equal(B.step(null, drawn, -1), null);
+  const free = B.play(B.fromFen(), step(B.fromFen(), 'e2e4'));
+  assert.deepEqual(at(B.step(free, free, -1)), ['e2e4', -1]);
+});
+test('a move on its way is drawn after the last one; a step back from it goes one move', () => {
+  const kept = played(['e2e4']),
+    pending = step(kept, 'e7e5'),
+    drawn = B.withPending(kept, pending);
+  assert.equal(B.withPending(kept, null), kept);
+  assert.deepEqual(at(drawn), ['e2e4 e7e5', 1]);
+  const back = B.step(kept, drawn, 0);
+  assert.deepEqual(at(back), ['e2e4', 0]);
+  assert.deepEqual(at(B.withPending(back, pending)), ['e2e4 e7e5', 0]);
+  const start = B.step(back, B.withPending(back, pending), -1);
+  assert.deepEqual(at(B.withPending(start, pending)), ['e2e4 e7e5', -1]);
+  // and forward to it again
+  assert.deepEqual(at(B.withPending(B.step(back, B.withPending(back, pending), 1), pending)), ['e2e4 e7e5', 1]);
+  assert.equal('stay' in B.save(back), false);
+});
 test('a FEN with Black to move numbers its moves from the FEN', () => {
   let b = B.fromFen('4k3/8/8/8/8/8/4P3/4K3 b - - 0 40');
   b = B.play(b, step(b, 'e8d7'));

@@ -300,7 +300,9 @@ function GameSettings({ M, files, board, status, err, go, commit, commentary }) 
         <div className="twk-note">
           {board.game.mode === 'stockfish'
             ? 'Stockfish 19 plays the other side at full strength (there is no strength setting) and quietly rates your moves; Analyse on the free board shows its eval once the game ends.'
-            : 'Stockfish is off during a game; Analyse on the free board brings it back once the game ends.'}
+            : board.game.online
+              ? 'Play online: Stockfish, the explorer and the tablebase are off until the game ends; Analyse on the free board brings them back.'
+              : 'Stockfish is off during a game; Analyse on the free board brings it back once the game ends.'}
         </div>
       )}
       {!board && (

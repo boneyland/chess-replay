@@ -232,6 +232,11 @@ function StartAnalysis({ board, ev, status, why, onLine, onHover }) {
 const gameTurn = (board) => (board.steps.length ? board.steps[board.steps.length - 1].pos : board.start.pos).turn;
 const sideName = (side) => (side === 'w' ? 'White' : 'Black');
 
+// Whether the page may mark a dead position on the board: not in an online game that goes on, where it would tell the
+// player what only the other page's proof may (a game here ends by it at once)
+const showsProofs = (board) => !(board.game && board.game.online && window.PlayCore.inProgress(board));
+const NO_MOVES = { plies: [] };
+
 // Stockfish's side of the game on the board (EngineOpponent, which holds its rules), told the board before each paint and
 // drawn: { down, hint, retry, ask } (down and hint as its get() has them; retry: Try again; ask: Hint)
 function useEngineOpponent(board, onChange, sf) {
@@ -368,6 +373,15 @@ function GameInfo({ board }) {
   );
 }
 
+// Under a game's buttons, while the viewer looks at an earlier move of it
+const BehindNote = ({ board }) => (
+  <FitOrHide
+    style={{ ...NO_SELECT, display: 'block', marginTop: tx(14), font: `500 ${tx(15)}px ${MONO}`, color: C.dim }}
+  >
+    {`Looking at ${board.upto < 0 ? 'the start' : window.BoardCore.label(board, board.upto)} · End or a press on the board goes back to the game`}
+  </FitOrHide>
+);
+
 // The Analysis box in a game: whose move it is, with Take back, Offer a draw and Resign (the last two asked twice: a draw is
 // offered by the side to move and accepted by the other; against Stockfish there is no draw offer, and the player resigns),
 // and Claim a draw when the side to move can (vs human: a threefold repetition or the fifty-move rule),
@@ -392,13 +406,6 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
     <span style={{ font: `600 ${tx(16)}px ${MONO}`, letterSpacing: '0.08em', textTransform: 'uppercase', color: col }}>
       {txt}
     </span>
-  );
-  const hint = (txt) => (
-    <FitOrHide
-      style={{ ...NO_SELECT, display: 'block', marginTop: tx(14), font: `500 ${tx(15)}px ${MONO}`, color: C.dim }}
-    >
-      {txt}
-    </FitOrHide>
   );
   // the button rows can't be selected: quick clicks on the buttons would otherwise highlight their text and the question's
   const row = (children) => (
@@ -450,11 +457,7 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
   const clockNote = G.clock && !P.begun(board) ? 'The clocks start with the first move' : ' ';
   // stepped back to an earlier move: the game waits at its last move, where End or a press on the board goes
   const behind = board.upto < board.steps.length - 1;
-  const backNote =
-    behind &&
-    hint(
-      `Looking at ${board.upto < 0 ? 'the start' : window.BoardCore.label(board, board.upto)} · End or a press on the board goes back to the game`,
-    );
+  const backNote = behind && <BehindNote board={board} />;
   if (sfGame) {
     const mine = turn === G.you;
     const trouble = down
@@ -596,12 +599,20 @@ function GameStatus({ board, onChange, down, why, retry, tip, onMove }) {
   );
 }
 
-function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, book }) {
+// online: the page's room (useOnlineGame), which an online game's moves go through, never PlayCore's here; its clocks and
+// its end are the room's too
+function FreeBoard({ board: kept, onChange, onStep, tw, setTweak, onLichess, sf, nav, orient, book, online }) {
   const reduced = useReducedMotion();
   const frame = useFrame();
   // a Chess960 board (its start, whatever the rights are now) has no opening names or explorer content (standard chess
   // only); its Commentary box stays, with the tablebase where it applies
-  const std = !window.ChessCore.is960(board.start.pos);
+  const std = !window.ChessCore.is960(kept.start.pos);
+  // an online game, its room's list once there (playing); and the player's move that the list doesn't have yet, drawn
+  // after its last one
+  const net = kept.game && kept.game.online ? online : null,
+    { playing } = net || {},
+    pending = playing ? playing.pending : null;
+  const board = React.useMemo(() => window.BoardCore.withPending(kept, pending), [kept, pending]);
   setLayout(frame, board.game ? 'game' : 'free'); // before the children render, which read the layout
   // a paused one-column page is as tall as its panels; the stage scrolls it
   const flowRef = React.useRef(null);
@@ -612,19 +623,28 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
     { steps, upto } = board,
     last = steps.length - 1;
   // a game: no eval, no hints; vs human the board turned to the side to move in the game's last position, against
-  // Stockfish drawn from the player's side, which Stockfish's moves never change (nor Flip)
+  // Stockfish and online drawn from the player's side, which no move changes (nor Flip)
   const G = board.game || null,
     live = P.inProgress(board),
     sfGame = !!G && G.mode === 'stockfish';
-  setOrient(sfGame ? G.you : G ? gameTurn(board) : orient);
+  setOrient(sfGame ? G.you : net ? G.online.you : G ? gameTurn(board) : orient);
   const opponent = useEngineOpponent(board, onChange, sf);
-  const go = (u) => onChange(B.go(board, u));
-  const play = (step) => onChange(live ? P.move(board, step, Date.now()) : B.play(board, step));
+  // (the page takes the step on the board it holds by then: the room's list, or Stockfish, may have moved since this render)
+  const go = (u) => onStep(board, u);
+  const play = (step) => {
+    if (!net) return onChange(live ? P.move(board, step, Date.now()) : B.play(board, step));
+    // (stepped back from a move that the room then refused: the next one is shown again)
+    if (kept.stay) go(last);
+    return net.play(step);
+  };
   const input = useBoardInput({ pos, onPick: () => {}, onMiss: () => {}, onMove: play });
   // a finished game takes no moves (Analyse on the free board does), nor the board while Stockfish is to move; a game in
   // progress stepped back to an earlier move takes none either, and a press on the board goes back to its last move
   const behind = live && upto < last;
-  const still = G && (!live || behind || (sfGame && gameTurn(board) !== G.you)),
+  // (nor an online one while the other player is to move, the player's own is on its way or the room isn't there)
+  const connected = !!playing && net.r.status !== 'closed',
+    you = sfGame ? G.you : net ? G.online.you : null,
+    still = G && (!live || behind || (you && gameTurn(board) !== you) || (!!net && (!connected || !!playing.pending))),
     NO_INPUT = { onDown: () => {}, onMove: () => {}, onUp: () => {}, onCancel: () => {} };
   const stillInput = behind ? { ...NO_INPUT, onDown: () => go(last) } : NO_INPUT;
   const boardKey = board.fen + '|' + B.ucis(board).join(' ');
@@ -706,7 +726,7 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
   );
   // the move after which the position is first dead, marked with a pill on the Moves list; as in the
   // replay, a position after it is known dead without asking (dead stays dead)
-  const deadAt = useFirstDead(MV);
+  const deadAt = useFirstDead(showsProofs(board) ? MV : NO_MOVES);
   const { tb, dead, fifty, fen } = useBoardFacts({
     pos,
     fen: boardFen,
@@ -720,7 +740,9 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
   const xf = explorerFilters(tw),
     xl = useExplorer(G || tb || !std ? null : fen, tw.explorer === true, xf);
   // the running clock: redrawn ten times a second, and the game ends when it reaches zero
-  const running = live && G.clock && G.clock.since != null;
+  // an online game's runs by its room's time while the page is in the room, and only the room's list ends it
+  const running = live && G.clock && G.clock.since != null && (!net || connected);
+  const local = !net;
   const [, tick] = React.useState(0);
   const latest = React.useRef(null);
   latest.current = { board, onChange };
@@ -731,23 +753,33 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
     deadB = deadNow && deadNow.b;
   React.useEffect(() => {
     const { board: b, onChange: set } = latest.current,
-      r = P.recheck(b, Date.now());
+      r = local ? P.recheck(b, Date.now()) : b;
     if (r !== b) set(r);
-  }, [P, live, boardKey, deadW, deadB]);
+  }, [P, live, boardKey, deadW, deadB, local]);
   const clockSince = G && G.clock && G.clock.since;
   React.useEffect(() => {
     if (!running) return;
     const id = setInterval(() => {
       const { board: b, onChange: set } = latest.current,
-        f = P.flag(b, Date.now());
+        f = local ? P.flag(b, Date.now()) : b;
       if (f !== b) set(f);
       else tick((x) => x + 1);
     }, 100);
     return () => clearInterval(id);
-  }, [P, running, clockSince]);
-  const now = Date.now();
+  }, [P, running, clockSince, local]);
+  // the Game panel's own times: a move being sent, the wait for an opponent who has gone
+  const waits = live && connected && !running && !!(playing.pending || playing.away);
+  React.useEffect(() => {
+    if (!waits) return;
+    const id = setInterval(() => tick((x) => x + 1), 500);
+    return () => clearInterval(id);
+  }, [waits]);
+  // (the list's board, not the one with a move on its way: the player's clock runs until the move counts)
+  const now = net ? net.now() : Date.now(),
+    clock = G && G.clock;
+  const timeOf = (side) => (net && !running ? clock.left[side] : P.timeLeft(kept, side, now));
   const clockOf = (side) =>
-    G && G.clock ? { s: P.timeLeft(board, side, now) / 1000, active: running && gameTurn(board) === side } : null;
+    clock ? { s: Math.max(0, timeOf(side)) / 1000, active: !!running && gameTurn(kept) === side } : null;
   // a move lands with its sound, as a line's moves do in the replay
   const stepKey = upto >= 0 ? upto + ':' + steps[upto].uci : '';
   const prevStep = React.useRef(stepKey);
@@ -804,7 +836,9 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
   const end = G
     ? G.result
       ? P.ending({ r: G.result })
-      : null
+      : G.online && G.online.ended
+        ? P.ending({ ended: G.online.ended })
+        : null
     : steps.length
       ? P.ending({ pos: steps[last].pos, dead: deadAt != null })
       : null;
@@ -919,7 +953,9 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
         end={end}
         startAt={G && G.from}
       />
-      {G ? (
+      {net ? (
+        <OnlineInfo board={board} />
+      ) : G ? (
         <GameInfo board={board} />
       ) : tb ? (
         <TablebaseExplorer t={tb} posKey={boardKey} onPlay={onBook} />
@@ -940,15 +976,19 @@ function FreeBoard({ board, onChange, tw, setTweak, onLichess, sf, nav, orient, 
       )}
       {G ? (
         <Panel box={L.analysis} part="game" a={1} style={NO_SELECT} title="Game">
-          <GameStatus
-            board={board}
-            onChange={onChange}
-            down={opponent.down}
-            why={sf.why}
-            retry={opponent.retry}
-            tip={hintInfo}
-            onMove={play}
-          />
+          {net ? (
+            <OnlineStatus board={kept} drawn={board} online={net} onMove={play} idle={!!still} />
+          ) : (
+            <GameStatus
+              board={board}
+              onChange={onChange}
+              down={opponent.down}
+              why={sf.why}
+              retry={opponent.retry}
+              tip={hintInfo}
+              onMove={play}
+            />
+          )}
         </Panel>
       ) : (
         <AnalysisPanel box={L.analysis} a={1} paused depth={down && !sf.off ? null : searchDepth(ev.after)} deep={ev}>

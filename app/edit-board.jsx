@@ -744,6 +744,13 @@ function EditBoard({
 }
 
 // ---------- Edit position and Position from image: the flow between them ----------
+// The game in progress that the editor covers, to come back to: its clock stopped, or its flag fallen; an online game as it
+// is, for its clock is its room's. null when there is none
+const leftForEditor = (b) => {
+  if (!b || !window.PlayCore.inProgress(b)) return null;
+  return b.game.online ? b : window.PlayCore.pause(b, Date.now());
+};
+
 // GameApp's state for the editor (editing) and the picture's dialog (vision), and the steps between them, the Play
 // dialog and Import game: which one opens what, and what Cancel goes back to. The editor shows in place of the board or
 // the loaded game while editing is set; GameApp's commit clears it.
@@ -766,11 +773,10 @@ function useEditorFlow({ boardRef, nav, commitBoard, focusBack, closeQueen, open
   const openEditor = (play, read) => {
     // the board as it is now: Stockfish may have replied, or a flag fallen, while the Leave dialog was up
     const E = window.EditCore,
-      P = window.PlayCore,
       b = boardRef.current,
       fen = nav.current && nav.current.fen && nav.current.fen();
     const s = (fen && E.fromFen(fen).setup) || E.empty();
-    const resume = editing ? editing.resume : b && P.inProgress(b) ? P.pause(b, Date.now()) : null;
+    const resume = editing ? editing.resume : leftForEditor(b);
     if (resume && !editing) commitBoard(resume);
     const setup = read ? read.setup : s;
     closeQueen();

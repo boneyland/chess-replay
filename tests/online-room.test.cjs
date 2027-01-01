@@ -200,6 +200,19 @@ test('the seats kept are the newest ten, and bad storage does no harm', () => {
   assert.equal(none.put(CODE, KEY), false);
   assert.equal(none.get(CODE), KEY);
 });
+test('a room made here is known as such after a reload, before its server answers', async () => {
+  const p = page({ fetch: async () => ({ status: 201, json: async () => ({ code: CODE }) }) });
+  assert.deepEqual(await p.room.make({ name: 'Ann', setup: {} }), { code: CODE });
+  assert.equal(R.seats(p.storage).made(CODE), true);
+  p.room.open(CODE, { name: 'Ann' });
+  const later = page({ storage: p.storage });
+  later.room.open(CODE, { name: 'Ann' });
+  assert.equal(R.seats(p.storage).made(CODE), true, 'joining it again keeps that');
+  const friend = page();
+  friend.room.open(CODE, { name: 'Ben' });
+  assert.equal(R.seats(friend.storage).made(CODE), false);
+  assert.equal(R.seats(fakeStorage()).made(CODE), false);
+});
 test('a move is sent, and waits until the list has it', () => {
   const p = page().start();
   assert.equal(p.room.get().status, 'live');
@@ -810,4 +823,18 @@ test('the page can tell whether a reload would find the seat again', async () =>
   made.sock.open();
   assert.equal(made.room.get().seatKept, false);
   assert.equal(JSON.parse(made.sock.sent[0]).key, KEY, 'the seat is still its own');
+});
+test('asked: whether the server may have heard this page’s join', () => {
+  const p = page();
+  p.room.open(CODE, { name: 'Ben' });
+  assert.equal(p.room.get().asked, false, 'not connected yet');
+  p.sock.end(1006);
+  p.clock.go(500);
+  assert.equal(p.room.get().asked, false);
+  p.sock.open();
+  assert.equal(p.room.get().asked, true);
+  p.sock.end(1006);
+  assert.equal(p.room.get().asked, true, 'its answer may have been lost');
+  p.room.open('bcdefghjkm', { name: 'Ben' });
+  assert.equal(p.room.get().asked, false, 'another room');
 });

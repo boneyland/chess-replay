@@ -3,7 +3,7 @@
 // Full screen. On the wide layouts its buttons sit at the Transport bar's end with an error above them; on a phone they
 // fold into a menu (the bar's Menu button), which also shows the page's status line. GameApp keeps the state (which
 // menu or panel is open) and the refs it moves the focus and places Queen's panel by.
-// a: the actions ({ importGame, newBoard, editPosition, explore960, playHuman, playSf, myGames, openKeys, askQueen,
+// a: the actions ({ importGame, newBoard, editPosition, explore960, playHuman, playOnline, playSf, myGames, openKeys, askQueen,
 // openShare })
 function Dock({
   a,
@@ -25,8 +25,19 @@ function Dock({
   sound,
   setSound,
 }) {
-  const { importGame, newBoard, editPosition, explore960, playHuman, playSf, myGames, openKeys, askQueen, openShare } =
-    a;
+  const {
+    importGame,
+    newBoard,
+    editPosition,
+    explore960,
+    playHuman,
+    playOnline,
+    playSf,
+    myGames,
+    openKeys,
+    askQueen,
+    openShare,
+  } = a;
   const { newRef, newBtn, menuBtn, dockRef } = refs;
   const newGroups = [
     {
@@ -41,6 +52,7 @@ function Dock({
       label: 'Play',
       items: [
         { label: 'Play vs human', run: playHuman },
+        { label: 'Play online', run: playOnline },
         { label: 'Play vs computer', run: playSf },
         { label: 'My games', run: myGames },
       ],

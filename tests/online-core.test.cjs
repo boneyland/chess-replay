@@ -11,62 +11,18 @@ const O = window.OnlineCore,
   B = window.BoardCore,
   CC = window.ChessCore;
 
-const CODE = 'abcdefghjk',
-  T0 = Date.UTC(2026, 11, 30, 12),
-  MIN = 60000,
-  SHUFFLE = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
-const setup = (x = {}) => ({ tc: null, side: 'w', fen: CC.START_FEN, ...x });
-
-// A room's list as the server would write it. `at` is ms after the room was made; left out, 1 s after the last entry
-class Room {
-  constructor(x, { rules = O.RULES, names = ['Ann', 'Ben'] } = {}) {
-    this.entries = [];
-    this.at = -1000;
-    this.ids = [0, 0];
-    this.sys('create', 0, { setup: x || setup(), name: names[0], rules: O.RULES });
-    this.friend = { name: names[1], rules };
-  }
-  join(at) {
-    return this.sys('join', 1, this.friend, at);
-  }
-  put(kind, seat, id, body, at) {
-    this.at = at == null ? this.at + 1000 : at;
-    this.entries.push({ n: this.entries.length + 1, at: T0 + this.at, seat, id, kind, body });
-    return this;
-  }
-  sys(kind, seat, body, at) {
-    return this.put(kind, seat, null, body, at);
-  }
-  msg(seat, kind, body, at) {
-    return this.put(kind, seat, ++this.ids[seat], body, at);
-  }
-  // as that seat's page sends it, from what it has seen
-  say(seat, kind, x, at) {
-    return this.msg(seat, kind, O.body(this.state, kind, x, seat), at);
-  }
-  // the moves, each by the side to move
-  moves(ucis, at) {
-    for (const u of ucis) {
-      const s = this.state,
-        g = O.game(s),
-        turn = lastPos(g.board).turn;
-      this.say(O.sideOf(s, 0) === turn ? 0 : 1, 'move', u, at);
-    }
-    return this;
-  }
-  get state() {
-    return O.replay(CODE, this.entries);
-  }
-  get board() {
-    return O.game(this.state).board;
-  }
-  get result() {
-    return this.board.game.result;
-  }
-}
-const lastPos = (b) => (b.steps.length ? b.steps[b.steps.length - 1].pos : b.start.pos);
-const sans = (b) => b.steps.map((s) => s.san).join(' ');
-const joined = (x, o) => new Room(x, o).join();
+const {
+  CODE,
+  T0,
+  MIN,
+  SHUFFLE,
+  setup,
+  Room,
+  lastPos,
+  sans,
+  joined,
+  prove,
+} = require('./fixtures/online-room-list.cjs');
 
 // A change that breaks this fixture changes how a list is read: raise OnlineCore.RULES with it, so that a page with the
 // old rules and one with the new say so rather than disagree part-way
@@ -356,13 +312,6 @@ test('what a player can do', () => {
   assert.equal(on(joined().msg(0, 'cancel', { g: 0, why: 'mismatch' }), 0), '');
 });
 
-// a proof as that seat's page sends it: the game's last position (or step j's), from which `side` can't mate
-const prove = (r, seat, side, { g = r.state.games.length - 1, j, at } = {}) => {
-  const b = r.state.games[g].board,
-    k = j == null ? b.steps.length - 1 : j,
-    pos = k < 0 ? b.start.pos : b.steps[k].pos;
-  return r.msg(seat, 'proof', { g, j: k, key: P.positionKey(pos), side }, at);
-};
 const ROOKS = '4k2r/8/8/8/8/8/8/R3K3 w - - 0 1';
 test("one page's proof never ends a game, both do", () => {
   const r = joined(setup({ fen: ROOKS }));
@@ -667,4 +616,18 @@ test('an online list never asks the local prover', () => {
   } finally {
     P.setProver(null);
   }
+});
+test('a stopped or cancelled online game says so on its board', () => {
+  const endedOf = (s, g) => O.boardOf(s, g, 0).game.online.ended;
+  const r = joined().moves(['e2e4']);
+  assert.equal('ended' in O.boardOf(r.state, 0, 0).game.online, false);
+  assert.equal(endedOf(r.say(1, 'cancel').state, 0), 'cancelled');
+  r.say(0, 'over').say(0, 'offer', 'rematch').say(1, 'next').moves(['d2d4', 'd7d5']);
+  assert.equal(endedOf(r.state, 1), undefined);
+  r.msg(1, 'move', { ...O.body(r.state, 'move', 'g1f3', 1), key: 'x' });
+  assert.deepEqual([endedOf(r.state, 0), endedOf(r.state, 1)], ['cancelled', 'mismatch']);
+  assert.equal(P.inProgress(O.boardOf(r.state, 1, 0)), false);
+  // a disagreement after the end leaves the result
+  const won = joined().moves(['e2e4']).say(0, 'resign').msg(1, 'cancel', { g: 0, why: 'mismatch' });
+  assert.equal(endedOf(won.state, 0), undefined);
 });

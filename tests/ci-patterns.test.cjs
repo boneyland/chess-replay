@@ -133,3 +133,18 @@ test('test.yml deploys the room server after its tests, with the token in the de
   assert.match(steps[0], /server\/deploy\.sh/);
   assert.equal(yml.split('secrets.').length, steps[0].split('secrets.').length, 'no secret anywhere else');
 });
+
+// online.test.cjs needs the room server's packages and is a part of its own; the other parts run site.test.cjs
+test("test.yml's online part runs online.test.cjs with the room server installed, and no other part does", () => {
+  const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
+  const job = yml.slice(yml.indexOf('\n  browsers:\n'), yml.indexOf('\n  android:\n'));
+  const parts = job.match(/^ +part: \[(.*)\]$/m)[1].split(', ');
+  assert.ok(parts.includes('online'));
+  const file = job.match(/tests\/live\/\$\{\{ matrix\.part == '(\w+)' && '(\w+)' \|\| '(\w+)' \}\}\.test\.cjs$/m);
+  assert.deepEqual(file && file.slice(1), ['online', 'online', 'site']);
+  for (const f of file.slice(2)) assert.ok(fs.existsSync(path.join(ROOT, 'tests', 'live', f + '.test.cjs')));
+  assert.match(
+    job,
+    /- if: matrix\.part == 'online'\n +run: npm ci --ignore-scripts[^\n]*\n +working-directory: server\n/,
+  );
+});

@@ -24,10 +24,34 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - A draw can only be claimed in the position on the board, not by announcing the move that would make the repetition or the fiftieth move.
 - Dead positions need chasolver's worker: before its module loads (the first move of a game), offline before it was ever kept, or for a position it gives up on (5 s), only `PlayCore.canMate` and `lockedDead` end a game, and a flag fall against mating material is a loss (the flag rule asks the prover's cache about every position of the game so far, as a side unable to mate stays so: a proof from an earlier move draws though the position now has no answer).
 
+**Clocks of a local game** (2027-01-01, the review of online play's interface)
+- A clocked Play vs human or Play vs computer game left with Settings › Back to the loaded game and brought back with Back to the free board has its clock stopped until the next move, which is then charged nothing; the time used on that move before leaving is lost too. `backToBoard` (`app/game-app.jsx`) commits the restored board without `PlayCore.runClock`, which `resumeGame` and the editor's Cancel call.
+
 **Player names** (2026-12-30, the review of PR 322)
 - Enter in a name field doesn't start the game (nor does it in the Chess960 number field): Start game has to be pressed.
 - A name of only the blank braille character (U+2800) counts as a name, so its bar looks empty: `PlayCore.cleanName` drops only whitespace and default-ignorable characters. Someone would have to paste it.
 - No live test checks that Your name is remembered in Play vs computer, that an emptied name is, that Random puts it on the right side, or that names come through From image (read in the code only).
+
+**Online play** (2026-12-31)
+- A loss on time that becomes a draw once both browsers have proved it (a later proof, or during a rematch) isn't seen in the My games of a player who has left the room by then.
+- A move or a resignation made while the connection is down is lost, without a word, if the player leaves the game before it is back.
+- With a move not yet sent, a click on the last listed move in Moves shows the position one move earlier.
+- A new invite made within 2 s of cancelling one, with the server not answering, loses the note that the first link may still work. The same goes for another game or link opened within 10 s of giving up a join.
+- A friend who reloads while it says "Joining…", then cancels, can leave the other player in a game against nobody: the page takes the seat for one from before.
+- A finished game deleted from My games is listed again if its link is opened while the room still exists (an hour).
+- "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
+- A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.
+- A link cut short (`#join=` without a whole code) says nothing about an invite: the friend just sees the sample game.
+- The Leave dialog says "Your clock keeps running" before the first move too, when no clock runs yet.
+- A link joined while Edit position is open drops the position being set up, without a word, when the game starts.
+- The question about a link pasted over a waiting invite can come back after another tab took that invite and gave it back.
+- Rematch shows again for a moment while Play again is on its way, and a late "no" to a takeback that a move already ended is still announced.
+- If storage was full from the start of a game, so that it was never kept, it isn't added to My games once its room is gone.
+- A finished game deleted in one tab can be listed again by another tab that still shows it.
+- No test covers the guards on re-sending next, claim, cancel and resign, the proven check in `canWin`, or an invite's maker being offline.
+- Checked only between browsers on one computer; not yet between two devices over the deployed server.
+
+**Live tests** (2027-01-01): in Firefox "one column: a scroll settles full or pinned" failed once on this laptop (a 6 px step back in a drag's glide), then passed 6 times out of 6, as it did on the code before online play's interface. Not looked into.
 
 **My games** (2026-10-20)
 - A replayed game's Stockfish analysis, Queen answers and commentary stay with the loaded game: opening it from My games again starts without them.

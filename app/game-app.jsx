@@ -99,6 +99,11 @@ function useStoredFiles({ store, setErr, onCommit, clockRef }) {
   // background isn't the viewer leaving it)
   const commit = (next, keep) => told(store.commit(next, at()), keep);
   const commitBoard = (b, { back = false } = {}) => told(store.commitBoard(b, { back, at: at() }));
+  // a step to move `upto` of the board drawn, taken on the one held now
+  const stepBoard = (drawn, upto) => {
+    const b = window.BoardCore.step(store.get().board, drawn, upto);
+    if (b) commitBoard(b);
+  };
   // the list without that game, or null when it couldn't be stored
   const removeGame = (id) => {
     const r = store.removeGame(id);
@@ -109,7 +114,7 @@ function useStoredFiles({ store, setErr, onCommit, clockRef }) {
     window.addEventListener('pagehide', store.keepLeft);
     return () => window.removeEventListener('pagehide', store.keepLeft);
   }, [store]);
-  return { files, board, boardRef, M, commit, commitBoard, removeGame };
+  return { files, board, boardRef, M, commit, commitBoard, stepBoard, removeGame };
 }
 
 // Full screen hides the browser's bars, and the phone layouts grow into the space. The item shows only where the browser
@@ -159,7 +164,8 @@ const GEAR =
   'M13.33 6.27L15.24 6.46L15.24 9.54L13.33 9.73L12.99 10.54L14.21 12.03L12.03 14.21L10.54 12.99L9.73 13.33L9.54 15.24L6.46 15.24L6.27 13.33L5.46 12.99L3.97 14.21L1.79 12.03L3.01 10.54L2.67 9.73L0.76 9.54L0.76 6.46L2.67 6.27L3.01 5.46L1.79 3.97L3.97 1.79L5.46 3.01L6.27 2.67L6.46 0.76L9.54 0.76L9.73 2.67L10.54 3.01L12.03 1.79L14.21 3.97L12.99 5.46Z M10.4 8a2.4 2.4 0 1 0 -4.8 0a2.4 2.4 0 1 0 4.8 0Z';
 // Whether the browser has a connection (navigator.onLine: false means none; true can still be a network that gets
 // nowhere). A change shows a note for a few seconds, and a tag above the frame says Offline for as long as it lasts.
-const OFFLINE_NOTE = 'You’re offline. Replays, Stockfish and exports keep working; Ask Queen needs a connection.';
+const OFFLINE_NOTE =
+  'You’re offline. Replays, Stockfish and exports keep working; Ask Queen and online play need a connection.';
 function useOnline() {
   const [online, setOnline] = React.useState(() => navigator.onLine !== false);
   const [note, setNote] = React.useState(() => (navigator.onLine === false ? OFFLINE_NOTE : null));
@@ -249,7 +255,7 @@ function GameApp() {
   const probe = React.useRef(null);
   const nav = React.useRef(null);
   const clockRef = React.useRef(null); // the stage's { time }, for the playhead a game is left at
-  const { files, board, boardRef, M, commit, commitBoard, removeGame } = useStoredFiles({
+  const { files, board, boardRef, M, commit, commitBoard, stepBoard, removeGame } = useStoredFiles({
     store,
     setErr,
     clockRef,
@@ -315,9 +321,17 @@ function GameApp() {
     },
     startGame: (mode, choice) => startGame(mode, choice),
   });
+  // the room of an online game or an invite (useOnlineGame, online.jsx)
+  const online = useOnlineGame({
+    store,
+    board,
+    editing,
+    commitBoard,
+    name: window.PlayCore.cleanName(t.playName),
+  });
   const [fenNote, setFenNote] = React.useState(null); // { what, fen }: a copy that failed, its text to select; { what, err }: a text that couldn't be made
 
-  // the Play dialog's mode while it is open: 'human' or 'stockfish'
+  // the Play dialog's mode while it is open: 'human', 'online' or 'stockfish'
   const [playOpen, setPlayOpen] = React.useState(null);
   // Explore › Chess960 position's dialog
   const [open960, setOpen960] = React.useState(false);
@@ -332,7 +346,7 @@ function GameApp() {
   }, [onBoard]); // a loaded game's only
   const [shareOpen, setShareOpen] = React.useState(null); // the Share and export dialog: { fen } of the position it opened on
   // leaving a game in progress asks first: { run } is what waits on the answer
-  const [leave, setLeave] = React.useState(null);
+  const [leave, setLeave] = React.useState(null); // (stay: run when the answer is to keep playing)
   const newRef = React.useRef(null);
   useDismiss(newMenu, newRef, () => setNewMenu(false));
   React.useEffect(() => {
@@ -348,10 +362,12 @@ function GameApp() {
   });
   // a game with moves and no result yet is thrown away only after asking (one with every move taken back is kept in My
   // games already, PlayCore.begun)
-  const playing = !!(board && window.PlayCore.inProgress(board) && window.PlayCore.played(board));
+  // an online one from its start: the other player is there
+  const inGame = !!board && window.PlayCore.inProgress(board),
+    playing = inGame && (!!board.game.online || !!window.PlayCore.played(board));
   // (a game left to open the editor was kept then, and isn't asked about again)
-  const guard = (run) => {
-    if (playing && !editing) setLeave({ run });
+  const guard = (run, stay) => {
+    if (playing && !editing) setLeave({ run, stay });
     else run();
   };
   const guardRef = React.useRef(guard);
@@ -532,19 +548,22 @@ function GameApp() {
     });
   };
   const playHuman = playIn('human'),
+    playOnline = playIn('online'),
     playSf = playIn('stockfish');
-  // against Stockfish the side is remembered as picked, and Random resolved here, for this game
+  // against Stockfish or online the side is remembered as picked, and Random resolved here, for this game. Online, the
+  // room's list starts the game once the friend joins: until then a game in progress makes way for a free board
   // This position (here): a game played on after the moves to it, which it keeps. chess960: the Chess960 start's number
   // (pick960 the choice that gave it); a game from the open board's position (Set-up position, This position) keeps that
   // board's Chess960 label, and one from a loaded Chess960 game's moves that game's. names: the dialog's, as typed,
   // remembered as they are kept (an emptied one too)
   const startGame = (mode, { fen, here, chess960, pick960, tc, you, names }) => {
     setTweak('playClock', tc || 'Off');
-    if (mode === 'stockfish') setTweak('playSide', you);
+    const one = mode !== 'human'; // the player has a side
+    if (one) setTweak('playSide', you);
     if (pick960) remember960(pick960);
     const side = you === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : you;
     const { cleanName } = window.PlayCore;
-    if (mode === 'stockfish') setTweak('playName', cleanName(names.you));
+    if (one) setTweak('playName', cleanName(names.you));
     else {
       setTweak('playWhite', cleanName(names.w));
       setTweak('playBlack', cleanName(names.b));
@@ -562,8 +581,16 @@ function GameApp() {
             ? M.chess960
             : undefined;
     const from = here && window.BoardCore.restore({ fen: here.fen, moves: here.moves, chess960: label });
+    const start = from || window.BoardCore.fromFen(fen, { chess960: label });
+    if (mode === 'online') {
+      // (a position from the editor too: kept if the friend never comes)
+      if (inGame || editing) commitBoard(start);
+      setEditing(null);
+      online.make(window.OnlineCore.setupOf(start, tc, side), cleanName(names.you));
+      return;
+    }
     commitBoard(
-      window.PlayCore.start(from || window.BoardCore.fromFen(fen, { chess960: label }), tc, null, {
+      window.PlayCore.start(start, tc, null, {
         ...(mode === 'stockfish' ? { mode, you: side, names: { [side]: names.you } } : { names }),
         keep: !!from,
       }),
@@ -586,12 +613,100 @@ function GameApp() {
     setPlayOpen(null);
     setVision({ play: { mode, tc, you, names }, again: null });
   };
+  // The invite's dialog (InviteDialog): what it says, null while a link's room waits for the player's name; and its
+  // question before it goes, { then } what goes on after (a link opened over it)
+  const { invite } = online,
+    inviteView =
+      invite && !invite.asks
+        ? window.OnlineView.invite(online.r, {
+            made: invite.made,
+            err: invite.err,
+            online: net.online,
+            href: location.href,
+          })
+        : null;
+  const [cancelAsk, setCancelAsk] = React.useState(null);
+  const inviteOpen = !!invite,
+    inviteCode = invite && invite.code;
+  React.useEffect(() => {
+    if (!inviteOpen) setCancelAsk(null);
+  }, [inviteOpen]);
+  // the address has the invite's link (#join=CODE) while its dialog is open, so a reload comes back to it. Written by
+  // replaceState, which fires no hashchange, and taken away after, so that opening the same link again is a change
+  const writeLink = (code) => {
+    const at = location.pathname + location.search;
+    if (code) history.replaceState(history.state, '', `${at}#join=${code}`);
+    else if (window.OnlineView.codeIn(location.hash)) history.replaceState(history.state, '', at);
+  };
+  const linkWritten = React.useRef(false);
+  React.useEffect(() => {
+    if (inviteCode || linkWritten.current) writeLink(inviteCode);
+    linkWritten.current = !!inviteCode;
+  }, [inviteCode]);
+  // the room of a link the page was opened with, or that was put in its address, until it is dealt with
+  const [linkCode, setLinkCode] = React.useState(() => window.OnlineView.codeIn(location.hash));
+  React.useEffect(() => {
+    const read = () => setLinkCode(window.OnlineView.codeIn(location.hash));
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const closeDialogs = React.useCallback(() => {
+    setImportOpen(false);
+    setPlayOpen(null);
+    setOpen960(false);
+    setGamesOpen(null);
+    setKeysOpen(false);
+    setShareOpen(null);
+    setAnalyseOpen(false);
+    setResetOpen(false);
+    setVision(null);
+  }, [setVision]);
+  // an online game that starts by itself (a rematch the friend agreed to) isn't left under a dialog opened meanwhile,
+  // whose Start game or Import would leave it without a question
+  const onlineNow =
+    board && board.game && board.game.online && window.PlayCore.inProgress(board) ? board.game.id : null;
+  React.useEffect(() => {
+    if (onlineNow) closeDialogs();
+  }, [onlineNow, closeDialogs]);
+  // a link opened: the question about a game left comes first, then a seat this browser has is taken at once, and a new
+  // one after the player's name
+  const openLink = (code) => {
+    const join = () =>
+      guardRef.current(
+        () => {
+          closeOverlays();
+          closeDialogs();
+          const b = store.get().board;
+          if (b && window.PlayCore.inProgress(b) && !editing) commitBoard(window.BoardCore.fromFen());
+          online.open(code, { asks: !online.hasSeat(code) });
+        },
+        () => writeLink(null),
+      );
+    const step = window.OnlineView.linkStep({
+      code,
+      invite,
+      waiting: !!inviteView && inviteView.waiting,
+      board,
+      editing: !!editing,
+      hasSeat: online.hasSeat(code),
+    });
+    if (step === 'join') join();
+    else if (step === 'cancel first') setCancelAsk({ then: join });
+    else if (!invite) writeLink(null);
+  };
+  const openLinkRef = React.useRef(null);
+  openLinkRef.current = openLink;
   const closePlay = React.useCallback(() => setPlayOpen(null), []);
   const myGames = () => {
     closeOverlays();
     setGamesOpen(store.games());
   };
   const closeGames = React.useCallback(() => setGamesOpen(null), []);
+  // a game on the board that ends while My games is open (the opponent resigns, a flag falls) is listed as it ended
+  const playingId = inGame ? board.game.id : null;
+  React.useEffect(() => {
+    setGamesOpen((open) => open && store.games());
+  }, [playingId, store]);
   const openKeys = () => {
     closeOverlays();
     setKeysOpen(true);
@@ -616,8 +731,9 @@ function GameApp() {
   const resumeGame = (e) => {
     setGamesOpen(null);
     guard(() => {
-      const b = window.BoardCore.restore(e.board);
-      if (!b) return;
+      const b = store.inProgress(e.id);
+      // over since it was listed, or deleted in another tab: the list shows it
+      if (!b) return setGamesOpen(store.games());
       commitBoard(window.PlayCore.runClock(b, Date.now()));
     });
   };
@@ -724,6 +840,7 @@ function GameApp() {
       resetOpen ||
       !!open960 ||
       !!leave ||
+      !!online.invite ||
       panel;
   React.useEffect(() => {
     const lost = () => (focusLost.current = true);
@@ -935,6 +1052,12 @@ function GameApp() {
       soundVolume,
     }),
     video = X.video;
+  // (a link waits for an export to end)
+  React.useEffect(() => {
+    if (!linkCode || video.busy) return;
+    setLinkCode(null);
+    openLinkRef.current(linkCode);
+  }, [linkCode, video.busy]);
   exportRef.current = !!video.state; // file drops wait for the export (watchFileDrag's block)
   // while exporting, the stage shows the game and timing the export started from (useExportSettings' held), not what
   // an analysis or a Queen answer landing meanwhile makes of them, which would shift every later frame
@@ -1065,11 +1188,19 @@ function GameApp() {
       : null,
   };
 
-  const gameName = (g) =>
-    g.mode === 'stockfish' ? `Play vs computer · you play ${g.you === 'w' ? 'White' : 'Black'}` : 'Play vs human';
+  const gameName = (g) => {
+    const you = g.online ? g.online.you : g.you;
+    return PLAY_MODES[g.online ? 'online' : g.mode] + (you ? ` · you play ${sideName(you)}` : '');
+  };
+  const gameEnd =
+    board && board.game && !inGame
+      ? board.game.result
+        ? window.PlayCore.resultText(board.game.result)
+        : window.PlayCore.endedText(board.game.online.ended)
+      : null;
   const boardStatus =
     board && board.game
-      ? `${gameName(board.game)} · ${board.game.tc || 'no clock'} · ${window.PlayCore.played(board)} move${window.PlayCore.played(board) === 1 ? '' : 's'}${board.game.result ? ' · ' + window.PlayCore.resultText(board.game.result).score : ''}`
+      ? `${gameName(board.game)} · ${board.game.tc || 'no clock'} · ${window.PlayCore.played(board)} move${window.PlayCore.played(board) === 1 ? '' : 's'}${gameEnd ? ' · ' + gameEnd.score : ''}`
       : board &&
         `Free board · ${window.PlayCore.fromText(board)} · ${board.steps.length} move${board.steps.length === 1 ? '' : 's'}`;
   const status = boardStatus || (
@@ -1090,7 +1221,19 @@ function GameApp() {
   const fsOnBar = fullscreen.ok && phone && short && tiny;
   const dock = (
     <Dock
-      a={{ importGame, newBoard, editPosition, explore960, playHuman, playSf, myGames, openKeys, askQueen, openShare }}
+      a={{
+        importGame,
+        newBoard,
+        editPosition,
+        explore960,
+        playHuman,
+        playOnline,
+        playSf,
+        myGames,
+        openKeys,
+        askQueen,
+        openShare,
+      }}
       phone={phone}
       short={short}
       shownErr={err}
@@ -1120,10 +1263,16 @@ function GameApp() {
           forceVideo={video.busy}
           text={LayoutCore.textScale(t.textSize)}
           top={
-            !net.online && (
+            !net.online ? (
               <span className="net-chip" role="status" title={OFFLINE_NOTE}>
                 Offline
               </span>
+            ) : (
+              online.r.status === 'reconnecting' && (
+                <span className="net-chip" role="status" title="The connection to the game server was lost">
+                  Reconnecting
+                </span>
+              )
             )
           }
           menu={
@@ -1161,7 +1310,7 @@ function GameApp() {
               fenText={editing.text}
               onFenText={editText}
               fenMsg={editing.msg}
-              doneLabel={editing.play ? 'Start game' : 'Done'}
+              doneLabel={editing.play ? startLabel(editing.play.mode) : 'Done'}
               orient={t.flip ? 'b' : 'w'}
               nav={nav}
               overlay={panel || newMenu || menu || queenOpen}
@@ -1173,6 +1322,7 @@ function GameApp() {
             <FreeBoard
               board={board}
               onChange={commitBoard}
+              onStep={stepBoard}
               tw={t}
               setTweak={setTweak}
               onLichess={openLichess}
@@ -1180,6 +1330,7 @@ function GameApp() {
               nav={nav}
               orient={t.flip ? 'b' : 'w'}
               book={book && !board.game ? window.Openings.book() : null}
+              online={online}
             />
           ) : (
             <GameVideo
@@ -1246,6 +1397,14 @@ function GameApp() {
         <div className={'signin-note net-note ' + (net.online ? 'net-note-on' : 'net-note-off')} role="status">
           {net.note}
           <button type="button" className="twk-x" aria-label="Dismiss" onClick={net.clearNote}>
+            ✕
+          </button>
+        </div>
+      )}
+      {online.note && !hf.note && !fenNote && !net.note && (
+        <div className="signin-note net-note" role="status">
+          {online.note}
+          <button type="button" className="twk-x" aria-label="Dismiss" onClick={online.clearNote}>
             ✕
           </button>
         </div>
@@ -1371,7 +1530,7 @@ function GameApp() {
       {gamesOpen && (
         <MyGamesDialog
           games={gamesOpen}
-          current={board && window.PlayCore.inProgress(board) ? board.game.id : null}
+          current={playingId}
           onReplay={replayGame}
           onResume={resumeGame}
           onDelete={deleteGame}
@@ -1379,9 +1538,38 @@ function GameApp() {
         />
       )}
       {open960 && <Chess960Dialog pick={pick960Of(t)} onOpen={open960Board} onClose={close960} />}
+      {online.invite && (
+        <InviteDialog
+          key={online.invite.asks ? 'join' : 'invite'}
+          view={inviteView}
+          name={window.PlayCore.cleanName(t.playName)}
+          onJoin={(name) => {
+            setTweak('playName', window.PlayCore.cleanName(name));
+            online.open(online.invite.code);
+          }}
+          asking={!!cancelAsk && !!inviteView && inviteView.waiting}
+          onAsk={(on) => {
+            setCancelAsk(on ? {} : null);
+            // the link that asked is dropped for the invite's own
+            if (!on) writeLink(online.invite.code);
+          }}
+          onCancel={() => {
+            const { then } = cancelAsk;
+            setCancelAsk(null);
+            online.cancel(then);
+          }}
+          onClose={online.leave}
+          onAct={online.act}
+        />
+      )}
       {leave && (
         <LeaveDialog
-          onStay={() => setLeave(null)}
+          online={!!board && !!board.game && !!board.game.online}
+          clock={!!board && !!board.game && !!board.game.clock}
+          onStay={() => {
+            setLeave(null);
+            if (leave.stay) leave.stay();
+          }}
           onLeave={() => {
             const run = leave.run;
             setLeave(null);
