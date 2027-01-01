@@ -344,11 +344,12 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .dock-menu-label { padding: 6px 4px 0; font: 600 0.875rem/1.3 var(--sans); letter-spacing: 0.005em; color: var(--accent); }
 /* the dialogs (Import game, Play, My games): a centred box over a scrim, which also keeps taps off the board, 16 px
    from the screen's edges or their insets. --dlg-room: the height left for a box, its cap. --dlg-top, --dlg-kb: what an
-   on-screen keyboard covers, set by DialogBox; the scrim itself stays full-screen, as its height is what that is worked out from */
-.dlg-scrim { --dlg-room: calc(100dvh - max(16px, var(--safe-t)) - max(16px, var(--safe-b)) - var(--dlg-top, 0px) - var(--dlg-kb, 0px)); position: fixed; inset: 0; z-index: 85; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: calc(max(16px, var(--safe-t)) + var(--dlg-top, 0px)) max(16px, var(--safe-r)) calc(max(16px, var(--safe-b)) + var(--dlg-kb, 0px)) max(16px, var(--safe-l)); background: var(--scrim); }
+   on-screen keyboard covers, set by DialogBox; the scrim itself stays full-screen, as its height is what that is worked out from
+   (so they are the box's margins: as the scrim's padding they held its height up when the phone was turned) */
+.dlg-scrim { --dlg-edge-t: max(16px, var(--safe-t)); --dlg-edge-b: max(16px, var(--safe-b)); --dlg-room: calc(100dvh - var(--dlg-edge-t) - var(--dlg-edge-b) - var(--dlg-top, 0px) - var(--dlg-kb, 0px)); position: fixed; inset: 0; z-index: 85; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--dlg-edge-t) max(16px, var(--safe-r)) var(--dlg-edge-b) max(16px, var(--safe-l)); background: var(--scrim); }
 .dlg-box {
   --dlg-px: 18px; --dlg-gap: 12px; --dlg-bleed: 4px;
-  width: min(560px, 100%); max-height: var(--dlg-room); display: flex; flex-direction: column; gap: var(--dlg-gap); padding: 16px 0 18px; border-radius: 6px;
+  width: min(560px, 100%); max-height: var(--dlg-room); margin-block: var(--dlg-top, 0px) var(--dlg-kb, 0px); display: flex; flex-direction: column; gap: var(--dlg-gap); padding: 16px 0 18px; border-radius: 6px;
   background: var(--panel-glass); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 16px 48px var(--shadow), var(--halo);
 }
 /* a long list (My games, a Lichess round) doesn't fill a desktop screen */
@@ -487,8 +488,13 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
    held sideways) less room round them and more for the middle */
 @media (pointer: coarse) { .dlg-btns .twk-btn, .vision-box .dlg-btns .twk-btn, .vision-box .dlg-btns .vision-remove { min-height: 44px; } }
 @media (max-height: 480px) { .dlg-box, .dlg-box.vision-box, .dlg-box.xfer-box { --dlg-gap: 10px; padding-block: 10px; } }
-/* sideways with the keyboard up there is room for the field and the buttons only (the box keeps its name, its aria-label) */
-@media (max-height: 480px) { .dlg-scrim.kb .dlg-title { display: none; } }
+/* sideways with the keyboard up, a browser's bars leave some 125 px: room for the field and the buttons only. The title goes
+   (the box keeps its name, its aria-label) and the margins shrink; the keyboard covers the bottom inset */
+@media (max-height: 480px) {
+  .dlg-scrim.kb { --dlg-edge-t: max(4px, var(--safe-t)); --dlg-edge-b: 4px; }
+  .dlg-scrim.kb .dlg-box { --dlg-gap: 6px; padding-block: 6px; }
+  .dlg-scrim.kb .dlg-title { display: none; }
+}
 
 .drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--scrim); pointer-events: none; }
 .drop-box { padding: 40px 60px; margin: 0 16px; border: 2px dashed var(--accent); border-radius: 6px; text-align: center; font: 500 1.25rem/1.6 var(--mono); color: var(--ink);

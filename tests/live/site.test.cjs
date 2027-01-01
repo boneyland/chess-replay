@@ -5820,22 +5820,42 @@ for (const name of BROWSERS)
           up.field.top >= up.scroller.top - 1 && up.field.top < up.scroller.bottom,
           `the field's top in view: ${JSON.stringify(up)}`,
         );
-        // pinch zoom shrinks the visual viewport too, and moves nothing
+        // pinch zoom shrinks the visual viewport too: the dialog stays where it was, over the keyboard or without one
+        await p.evaluate(() => window.__view({ height: 240, offsetTop: 50, scale: 2 }));
+        assert.deepEqual((await measure()).box, up.box, 'zoomed in over the keyboard');
+        // iOS pans the page up to the field
+        await p.evaluate(() => window.__view({ height: 480, offsetTop: 100, scale: 1 }));
+        const panned = await measure();
+        assert.ok(panned.box.top >= 100 && panned.box.bottom <= 580, `panned: ${JSON.stringify(panned.box)}`);
+        // the keyboard put away after scrolling on from the field leaves the scroller where it is
+        await d.locator('.dlg-scroll').evaluate((e) => {
+          e.querySelector('.dlg-body').style.paddingBottom = '900px';
+          e.scrollTop = 600;
+        });
+        await p.evaluate(() => window.__view({ height: 844, offsetTop: 0, scale: 1 }));
+        assert.equal(
+          await d.locator('.dlg-scroll').evaluate((e) => e.scrollTop),
+          600,
+          'not scrolled back to the field',
+        );
+        await d.locator('.dlg-scroll').evaluate((e) => {
+          e.querySelector('.dlg-body').style.paddingBottom = '';
+        });
+        assert.deepEqual((await measure()).box, before.box, 'the keyboard gone');
         await p.evaluate(() => window.__view({ height: 422, offsetTop: 50, scale: 2 }));
         assert.deepEqual((await measure()).box, before.box, 'zoomed in');
-        await p.evaluate(() => window.__view({ height: 844, offsetTop: 0, scale: 1 }));
-        assert.deepEqual((await measure()).box, before.box, 'the keyboard gone');
-        // sideways, the title makes way for the field
-        await p.setViewportSize({ width: 844, height: 390 });
-        await p.evaluate(() => window.__view({ height: 390 }));
-        await p.evaluate(() => window.__view({ height: 190 }));
+        // sideways, a browser's bars and the keyboard leave some 125 px: the title and margins make way for the field. The
+        // page's own size changes here after the visual viewport has said its piece, and counts as well
+        await p.evaluate(() => window.__view({ height: 125, offsetTop: 0, scale: 1 }));
+        await p.setViewportSize({ width: 844, height: 330 });
+        await p.waitForFunction(() => document.querySelector('.dlg-box').getBoundingClientRect().bottom <= 125, null, {
+          timeout: 3000,
+        });
         const side = await measure();
-        assert.ok(side.box.top >= 0 && side.box.bottom <= 190, `sideways: ${JSON.stringify(side.box)}`);
-        assert.ok(side.open.bottom <= 190, `sideways, Open: ${side.open.bottom}`);
-        assert.ok(
-          side.scroller.bottom - side.scroller.top > 60,
-          `sideways, room for the field: ${JSON.stringify(side)}`,
-        );
+        assert.ok(side.box.top >= 0, `sideways: ${JSON.stringify(side.box)}`);
+        assert.ok(side.open.bottom <= 125, `sideways, Open: ${side.open.bottom}`);
+        const line = Math.min(side.field.bottom, side.scroller.bottom) - Math.max(side.field.top, side.scroller.top);
+        assert.ok(line >= 44, `sideways, a line of the field and more: ${line} px`);
         assert.equal(await d.locator('.dlg-title').isVisible(), false);
         await g.ctx.close();
       });

@@ -534,10 +534,8 @@
   // browser pans away to show the field. Under 100 px is a browser bar, and a pinch zoom is neither
   function covered({ height, view }) {
     if (!view || view.scale > 1.01 || height - view.height < 100) return { top: 0, bottom: 0 };
-    return {
-      top: Math.round(view.offsetTop),
-      bottom: Math.max(0, Math.round(height - view.height - view.offsetTop)),
-    };
+    const top = Math.max(0, Math.round(view.offsetTop)); // (under 0 while iOS bounces past the page's top)
+    return { top, bottom: Math.max(0, Math.round(height - view.height - top)) };
   }
 
   // DOCK_FULL_H: under this stage height a docked bar (a phone held sideways, its browser's bars showing) also carries

@@ -235,24 +235,40 @@ function DialogBox({ label, part, className, onClose, children }) {
     const view = window.visualViewport,
       el = scrim.current;
     if (!view || !el) return;
-    let was = '0 0';
+    let was = { top: 0, bottom: 0, room: el.clientHeight, page: `${el.clientWidth} ${el.clientHeight}` };
     const fit = () => {
+      if (view.scale > 1.01) return; // pinched: what was covered before still is, and the box stays under the fingers
       const { top, bottom } = window.LayoutCore.covered({ height: el.clientHeight, view }),
-        now = `${top} ${bottom}`;
-      if (now === was) return;
+        now = { top, bottom, room: el.clientHeight - top - bottom, page: `${el.clientWidth} ${el.clientHeight}` },
+        before = was;
       was = now;
-      el.style.setProperty('--dlg-top', top + 'px');
-      el.style.setProperty('--dlg-kb', bottom + 'px');
-      el.classList.toggle('kb', top > 0 || bottom > 0);
+      if (top !== before.top || bottom !== before.bottom) {
+        el.style.setProperty('--dlg-top', top + 'px');
+        el.style.setProperty('--dlg-kb', bottom + 'px');
+        el.classList.toggle('kb', top > 0 || bottom > 0);
+      }
+      // as the keyboard opens or the phone is turned under it; not as it is put away, or as iOS pans, which would take the
+      // viewer back to the field after scrolling on
       const at = document.activeElement;
-      if (at && at.matches('input, textarea') && box.current.contains(at)) at.scrollIntoView({ block: 'nearest' });
+      if (
+        top + bottom > 0 &&
+        (now.room < before.room || now.page !== before.page) &&
+        at &&
+        at.matches('input, textarea') &&
+        box.current.contains(at)
+      )
+        at.scrollIntoView({ block: 'nearest' });
     };
     fit();
     view.addEventListener('resize', fit);
     view.addEventListener('scroll', fit);
+    // turning the phone may resize the page after the visual viewport has said so
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
     return () => {
       view.removeEventListener('resize', fit);
       view.removeEventListener('scroll', fit);
+      ro.disconnect();
     };
   }, []);
   React.useEffect(() => {
@@ -351,9 +367,9 @@ function DialogBody({ children }) {
     </div>
   );
 }
-// A ref for a message, a question or a progress line inside a DialogBody: scrolled into view when shown turns into something truthy, or is
-// there as the dialog opens, as the button that caused it is in reach wherever the middle is scrolled to. Compared by
-// identity: a message that can come twice in a row is kept as a new { text } each time. where: the dialog's state, if the
+// A ref for a message, a question or a progress line inside a DialogBody: scrolled into view when shown turns into
+// something truthy, or is there as the dialog opens, as the button that caused it is in reach wherever the middle is
+// scrolled to. Compared by identity: a message that can come twice in a row is kept as a new { text } each time. where: the dialog's state, if the
 // message can stand in several, each with a DialogBody of its own that starts at its top
 function useIntoView(shown, where) {
   const ref = React.useRef(null);

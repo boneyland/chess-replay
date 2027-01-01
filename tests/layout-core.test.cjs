@@ -753,6 +753,7 @@ test('covered: what the on-screen keyboard hides of a full-screen layer', () => 
   assert.deepEqual(c(844), { top: 0, bottom: 0 });
   assert.deepEqual(c(480), { top: 0, bottom: 364 });
   assert.deepEqual(c(480, 100), { top: 100, bottom: 264 }, 'iOS pans the page up to the field');
+  assert.deepEqual(c(480, -20), { top: 0, bottom: 364 }, 'iOS bounces past the top');
   assert.deepEqual(c(790), { top: 0, bottom: 0 }, 'under 100 px is a browser bar, not a keyboard');
   assert.deepEqual(c(422, 50, 2), { top: 0, bottom: 0 }, 'pinch zoom is no keyboard');
   assert.deepEqual(LC.covered({ height: 844, view: null }), { top: 0, bottom: 0 });
