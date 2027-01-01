@@ -9,6 +9,8 @@
 
   // a move not on the list after this long says that it is being sent
   const SENDING_MS = 600;
+  // once either player has sent this many messages in a room, its server starts no new game there (server/room-core.js)
+  const NEXT_CAP = 500;
   const UNREACHABLE = 'The game server can’t be reached. Trying again…',
     NOT_HERE = 'Online play isn’t available on this copy of the page.',
     NO_SEAT = 'This browser can’t store your place in the game: if you reload this page, you lose it.';
@@ -101,7 +103,7 @@
         talk = live && isOver(listed);
       let notice = null,
         rematch = talk && can.rematch && !mine && !theirs;
-      if (talk && full && (full.kind === 'next' || full.body.what === 'rematch')) {
+      if (talk && (noMore(s) || (full && (full.kind === 'next' || full.body.what === 'rematch')))) {
         notice = say('This room is full. Make a new invite to play again.');
         rematch = false;
       } else if (talk && away) {
@@ -191,13 +193,17 @@
   // have been away long enough)
   const canWin = (b, you) => P().canMate(lastPos(b), you) && !b.game.online.proven[you];
 
+  // whether the room takes no new game: the server refuses one to whoever agrees to it, and doesn't tell the other
+  const noMore = (s) =>
+    [0, 1].some((seat) => s.entries.filter((e) => e.seat === seat && e.id != null).length >= NEXT_CAP);
+
   // The last thing that happened, when it was the opponent declining an offer of this seat's; what says nothing to the
   // players (a connection, a proof) is passed over. Once the game is over, only a rematch's: a draw declined before the
   // flag fell is no news under the result
   const QUIET = ['away', 'back', 'proof', 'over', 'flag'];
   const WHAT = { draw: 'the draw', takeback: 'the takeback', rematch: 'the rematch' };
   function declined(s, seat, say, over) {
-    const e = s.entries.findLast((x) => !QUIET.includes(x.kind)),
+    const e = [...s.entries].reverse().find((x) => !QUIET.includes(x.kind)),
       no = e && e.kind === 'answer' && e.seat === 1 - seat && e.body && e.body.yes === false,
       offer = no && s.entries.find((x) => x.n === e.body.to && x.kind === 'offer' && x.seat === seat),
       what = offer && offer.body && Object.hasOwn(WHAT, offer.body.what) && WHAT[offer.body.what];
@@ -307,5 +313,5 @@
     return { board: ours || code === r.code ? roomBoard(r) : null, earlier };
   }
 
-  window.OnlineView = { link, codeIn, panel, invite, follow, wanted, linkStep, commits };
+  window.OnlineView = { NEXT_CAP, link, codeIn, panel, invite, follow, wanted, linkStep, commits };
 })();

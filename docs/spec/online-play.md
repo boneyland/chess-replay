@@ -12,7 +12,7 @@
 - **Stepping back**: the player's move is on their board from the drop, before the room has counted it. A step back meanwhile goes one move, as at any other time, and stays when the room's list arrives; only the opponent's next move brings the board back to the last one. A step is taken on the board the page holds then, never on the one last drawn (`BoardCore.step`).
 - **Two tabs**: the last one opened has the seat; the other says "This game is open in another tab" with Play here.
 - **Leaving** a running game asks, and says that the clock keeps running and that the opponent may claim the win after 5 minutes. My games has Rejoin. Edit position closes the room's connection while it is open; Cancel there comes back to the game.
-- **Not available**: offline, without the server, or on a copy of the page that has none, the dialog says so and the rest of the page is untouched. A room refuses a rematch once too many messages have gone through it ("This room is full").
+- **Not available**: offline, without the server, or on a copy of the page that has none, the dialog says so and the rest of the page is untouched. A room takes no rematch once either player has sent 500 messages in it: both pages count them (`OnlineView.NEXT_CAP`, the server's own number) and say "This room is full" in place of Rematch.
 
 The server (`server/`) keeps score for two players and knows no chess: it gives out the two seats of a room, then numbers, timestamps, stores and passes on their messages, never reading a message's `body`. The two pages play the game from that list.
 

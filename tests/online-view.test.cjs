@@ -193,9 +193,41 @@ test('every notice of a game', () => {
   // an answer on its way isn't given twice, and a seat has one open offer
   assert.equal(said(room(draw, waiting('answer', {}))).notice, null);
   assert.deepEqual(over(room(begun().say(0, 'offer', 'draw'))), ['resign']);
+  // the server starts no new game once either player has sent NEXT_CAP messages, and tells only the one who asks
+  const long = (seat, n) => {
+    const l = ended().say(0, 'offer', 'rematch');
+    while (l.state.entries.filter((e) => e.seat === seat && e.id != null).length < n) l.msg(seat, 'flag', { g: 0 });
+    return room(l, { seat: 0 });
+  };
+  for (const seat of [0, 1]) {
+    assert.equal(said(long(seat, V.NEXT_CAP - 1)).notice, 'Rematch offered. Waiting for Ben.');
+    const r = long(seat, V.NEXT_CAP);
+    for (const mine of [0, 1]) {
+      const s = said({ ...r, seat: mine });
+      assert.deepEqual(
+        [s.notice, s.on, s.actions],
+        ['This room is full. Make a new invite to play again.', [], ['analyse']],
+      );
+    }
+  }
   // what ticks is told apart from what is announced
   assert.equal(V.panel(rows[2][0], NOW).notice.said, 'Ben has lost the connection.');
   assert.equal(V.panel(rows[3][0], NOW).notice.said, rows[3][1]);
+});
+
+test('the page and the server agree on when a room is full', async () => {
+  assert.equal(V.NEXT_CAP, (await import('../server/room-core.js')).NEXT_CAP);
+});
+
+test('the panel needs no findLast (Firefox before 104, Chrome before 97)', () => {
+  const kept = Object.getOwnPropertyDescriptor(Array.prototype, 'findLast');
+  delete Array.prototype.findLast;
+  try {
+    const list = begun().say(0, 'offer', 'draw').say(1, 'answer', false);
+    assert.equal(said(room(list)).notice, 'Ben declined the draw.');
+  } finally {
+    Object.defineProperty(Array.prototype, 'findLast', kept);
+  }
 });
 
 test('a name in the text is marked, so it can be shown as one', () => {
