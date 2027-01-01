@@ -12,9 +12,9 @@ as evidence; read `tests/live/site.test.cjs` only to learn flows and helpers.
 
 - `node build.cjs`, then a driver script in the scratchpad that `require`s `tests/live/serve.cjs` (`serve(dir)` → `{ url, close }`)
   and `tests/live/board.cjs` (`loadedOn`, `settled`, `square`); 1440×900 for desktop, 390×844 for the phone layout
-- Launch the browsers the way `LAUNCH` and `open()` in `tests/live/site.test.cjs` do (copy them): they pick this laptop's
+- Launch the browsers with `LAUNCH` and `open()` from `tests/live/browser.cjs` (`require` it too): they pick this laptop's
   browsers when present and Playwright's own otherwise, and handle a cloud machine's proxy. One browser at a time
-- Find Playwright with `require('playwright')`, falling back to `npm root -g` (as site.test.cjs does)
+- `tests/live/browser.cjs` finds Playwright with `require('playwright')`, falling back to `npm root -g`
 
 ### On the user's laptop
 

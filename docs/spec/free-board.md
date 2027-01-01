@@ -4,7 +4,7 @@
 
 ## Free board and explorer
 
-A plain board with Stockfish, separate from the replay (`app/free-board.jsx`, state in `BoardCore`), reached from the dock's **Menu** (the Dock menu; on a phone the folded menu), in labelled groups: Explore (Starting position, Edit position), Play (Play vs human, Play vs computer, My games) and More (Keyboard shortcuts, Ask Queen). The button was Play/Explore until 2026-10-29.
+A plain board with Stockfish, separate from the replay (`app/free-board.jsx`, state in `BoardCore`), reached from the dock's **Menu** (the Dock menu; on a phone the folded menu), in labelled groups: Explore (Starting position, Edit position), Play (Play vs human, Play online, Play vs computer, My games) and More (Keyboard shortcuts, Ask Queen). The button was Play/Explore until 2026-10-29.
 
 - **Explore**: with the Analysis panel's Stockfish switch on (off for a new viewer since 2026-11-11), every move by either side gets Stockfish's verdict, as own moves do; the eval bar follows; Stockfish's eval and best line show before the first move too. Switched off, nothing is searched (Lichess's cloud evaluation, when on, still answers). Moves are numbered correctly from a FEN. Undo/redo with ← →. While a move of a line is under the mouse the eval bar shows that line's eval, and a move picked from a line keeps it until its own search answers, or for good with Stockfish off (until a reload, which doesn't keep it), as [in the replay](replay.md) (2026-12-29).
 - **Edit position** (below; it replaced Paste FEN on 2026-10-25).
