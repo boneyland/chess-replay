@@ -17,6 +17,13 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - Chromium's MP4s and WebMs are full-range colour (frames come from a canvas), where most video is limited-range. They're tagged as such and decode to the right colours in FFmpeg; a player that ignores the tag would show the wrong contrast (none seen yet). Firefox's are limited-range. Measured 2026-12-27, Chromium 159 and Firefox 163 on Linux.
 - A WebM export is about eight times slower to encode in Fedora's own Firefox package (162.0.2: ~510 ms a 1920×912 VP9 frame, against ~70 ms in Mozilla's build of the same version and in Developer Edition 163; measured 2026-12-27). The package uses the system's libvpx; the page can't change that. MP4 isn't affected.
 
+**Dialogs** (2027-01-01, pinned buttons)
+- **Verify** on a real phone (Chrome and Firefox for Android, an iPhone) that a dialog stays above the on-screen keyboard, upright and sideways, as it opens and closes and with a pinch zoom: it was checked only with a stand-in for `visualViewport`, sideways at the sizes measured on the user's phone in Firefox.
+- The keyboard put away, or the phone turned, while the page is pinched in: the dialog keeps the room it had until the zoom ends.
+- On a 320 px wide screen at Text size Larger, Analyse the game's three buttons are wider than the dialog: Remove analysis runs 12 px off the screen's left edge (it did before the buttons were pinned too).
+- No live test checks that an iOS pan leaves the scrolled middle alone, or that Analyse the game's error, the Invite dialog's question and warning, and the board reader's download progress are scrolled into view (they use `useIntoView`, tested elsewhere).
+- The README's demo video (`media/demo.mp4`) still shows Export in its old place. `media/record-demo.cjs` has the button's new name, but hasn't been run since; its zoom on Export as may leave the button out of the picture.
+
 **Free board** (2026-10-19)
 - Playwright's Firefox drops mouse drags when `hasTouch` is on, so the phone parts of the free-board live tests tap or check layout only.
 

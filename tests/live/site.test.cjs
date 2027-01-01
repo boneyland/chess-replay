@@ -57,6 +57,23 @@ async function openShare(p) {
   await btn.click();
   return p.getByRole('dialog', { name: 'Share and export' });
 }
+// what keeps a dialog's title and button row from being in reach: each button off the screen, covered or (on a touch
+// screen) under 44 px tall, the title out of the box or covered, and the box off the screen
+const rowProblems = (dialog) =>
+  dialog.evaluate((e) => {
+    const r = e.getBoundingClientRect(),
+      out = r.top < 0 || r.bottom > innerHeight ? [`box ${r.top}..${r.bottom}`] : [];
+    for (const b of e.querySelectorAll('.dlg-btns button')) {
+      const q = b.getBoundingClientRect(),
+        at = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      if (q.bottom > r.bottom || !b.contains(at)) out.push(b.textContent);
+      if (matchMedia('(pointer: coarse)').matches && q.height < 44) out.push(`${b.textContent} ${q.height} px tall`);
+    }
+    const t = e.querySelector('.dlg-title'),
+      q = t.getBoundingClientRect();
+    if (q.top < r.top || document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2) !== t) out.push('title');
+    return out;
+  });
 // the FEN Share and export shows, with the dialog closed again
 async function shareFen(p) {
   const dialog = await openShare(p),
@@ -2623,7 +2640,7 @@ for (const name of BROWSERS)
             .locator('#tw-webp-width')
             .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
           const download = p.waitForEvent('download', { timeout: 150000 });
-          await p.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await p.getByRole('button', { name: /^Export WebP/ }).click();
           const line = p.getByRole('dialog', { name: 'Exporting' }).locator('.export-line');
           await p.waitForFunction(
             () => {
@@ -2737,7 +2754,7 @@ for (const name of BROWSERS)
               .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
             await p.locator('#tw-clip-from').selectOption({ index: 1 });
             await p.locator('#tw-clip-to').selectOption({ index: 1 });
-            await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+            await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           };
           const overlay = p.getByRole('dialog', { name: 'Exporting' });
           const inert = () =>
@@ -2807,7 +2824,7 @@ for (const name of BROWSERS)
         const dialog = await openShare(p);
         await p.getByRole('radio', { name: 'WebP' }).click();
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
-        await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+        await dialog.getByRole('button', { name: /^Export WebP/ }).click();
         await p.waitForFunction(() => window.__waiting, null, { timeout: 60000 });
         const overlay = p.getByRole('dialog', { name: 'Exporting' });
         await overlay.getByRole('button', { name: 'Cancel' }).click();
@@ -2839,7 +2856,7 @@ for (const name of BROWSERS)
         for (const kind of kinds) {
           const dialog = await openShare(p);
           await p.getByRole('radio', { name: kind === 'webp' ? 'WebP' : 'MP4' }).click();
-          const go = dialog.getByRole('button', { name: /^Export (animated WebP|video)/ });
+          const go = dialog.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ });
           await go.waitFor({ timeout: 5000 });
           if (kind === 'video') await p.evaluate(() => window.__holdVideo());
           await go.click();
@@ -2891,7 +2908,7 @@ for (const name of BROWSERS)
               .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
             await p.locator('#tw-clip-from').selectOption({ index: 1 });
             await p.locator('#tw-clip-to').selectOption({ index: 1 });
-            await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+            await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           };
           const failed = p.getByRole('alertdialog', { name: 'Export failed' }),
             running = p.getByRole('dialog', { name: 'Exporting' });
@@ -2959,7 +2976,7 @@ for (const name of BROWSERS)
           await p
             .locator('#tw-webp-width')
             .selectOption(await p.locator('#tw-webp-width option', { hasText: 'half' }).getAttribute('value'));
-          await dialog.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await dialog.getByRole('button', { name: /^Export WebP/ }).click();
           const overlay = p.getByRole('dialog', { name: 'Exporting' });
           await p.waitForFunction(
             () =>
@@ -3029,7 +3046,7 @@ for (const name of BROWSERS)
         assert.equal(await p.getByRole('button', { name: 'Ask Queen' }).count(), 0, 'no Ask Queen over the editor');
         await p.keyboard.press('Escape');
         const dialog = await openShare(p);
-        assert.equal(await dialog.getByRole('button', { name: /^Export (video|animated WebP)/ }).count(), 0);
+        assert.equal(await dialog.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).count(), 0);
         await assert.doesNotReject(dialog.getByText(/Edit position is open over the game/).waitFor({ timeout: 3000 }));
         assert.deepEqual(fx.errors, []);
         await fx.ctx.close();
@@ -3067,7 +3084,7 @@ for (const name of BROWSERS)
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 150000 }),
-          p.getByRole('button', { name: /^Export animated WebP/ }).click(),
+          p.getByRole('button', { name: /^Export WebP/ }).click(),
         ]);
         const file = path.join(OUT, `${host}-flipped-setup-export.webp`);
         await dl.saveAs(file);
@@ -3161,7 +3178,7 @@ for (const name of BROWSERS)
           // during an export: the whole sample game, cancelled once F has been tried
           await openShare(p);
           await p.getByRole('radio', { name: 'WebP' }).click();
-          await p.getByRole('button', { name: /^Export animated WebP/ }).click();
+          await p.getByRole('button', { name: /^Export WebP/ }).click();
           const exporting = p.getByRole('dialog', { name: 'Exporting' });
           // drawing frames (Cancel shows from the click, while the playhead is still where the viewer left it)
           await p.waitForFunction(
@@ -5356,8 +5373,8 @@ for (const name of BROWSERS)
         await ep.ctx.close();
       });
       // The players' names, asked in the Play dialogs: on the bars, remembered, and kept through the editor and Play again
-      const namesPage = async (viewport = { width: 1440, height: 900 }) => {
-        const ep = await open(browser, viewport);
+      const namesPage = async (viewport = { width: 1440, height: 900 }, opts) => {
+        const ep = await open(browser, viewport, opts);
         const p = ep.page;
         await p.goto(base, { waitUntil: 'load' });
         await loadedOn(p);
@@ -5550,7 +5567,7 @@ for (const name of BROWSERS)
           const { p, ctx, openPlay, field } = await namesPage({ width: 844, height: 390 });
           const d = await openPlay('Play vs computer');
           await field(d, 'Your name').waitFor({ timeout: 3000 });
-          assert.equal(await d.evaluate((e) => e.scrollTop), 0);
+          assert.equal(await d.locator('.dlg-scroll').evaluate((e) => e.scrollTop), 0);
           assert.equal(await d.evaluate((e) => document.activeElement.textContent), 'Start game');
           await p.keyboard.press('Enter');
           const kept = (name) => p.locator(`.part-player-bar [title="${name}"]`).first().getAttribute('translate');
@@ -5559,6 +5576,391 @@ for (const name of BROWSERS)
           await ctx.close();
         },
       );
+      // Only a dialog's middle scrolls: its title and buttons stay, whatever the screen's height and however far it is scrolled
+      await t.test("phone: a dialog's buttons stay in view, upright and sideways", async () => {
+        for (const [width, height] of [
+          [844, 390],
+          [390, 844],
+        ]) {
+          const g = await open(browser, { width, height }, phone({ hasTouch: true })),
+            p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          // ten kept games, for My games
+          await p.evaluate(() => {
+            const B = window.BoardCore,
+              P = window.PlayCore,
+              G = window.GamesCore,
+              C = window.ChessCore;
+            let list = [];
+            for (let i = 0; i < 10; i++) {
+              let g = P.start(B.fromFen(), null, '2026.12.' + (10 + i), { names: { w: 'Ann', b: 'Ben' } });
+              for (const u of ['e2e4', 'e7e5']) g = P.move(g, C.stepFromUci(B.pos(g), u), 0);
+              list = G.keep(list, P.resign(g, 0), i + 1);
+            }
+            localStorage.setItem('chess-video.games.v1', JSON.stringify(list));
+          });
+          await p.reload({ waitUntil: 'load' });
+          await loadedOn(p);
+          // from the dock, or the phone's folded menu
+          const fromMenu = async (name) => {
+            const btn = p.getByRole('button', { name, exact: true });
+            if (!(await btn.isVisible())) await p.getByRole('button', { name: 'Menu', exact: true }).click();
+            await btn.click();
+          };
+          for (const name of [
+            'Share and export',
+            'Import game',
+            'Play vs human',
+            'Play online',
+            'Play vs computer',
+            'Chess960 position',
+            'My games',
+            'Analyse the game',
+          ]) {
+            if (name === 'Analyse the game') {
+              // (one column: it can be scrolled out of the page)
+              const btn = p.locator('button[title="Analyse the game"]');
+              await btn.scrollIntoViewIfNeeded();
+              await btn.click();
+            } else await fromMenu(name);
+            const d = p.getByRole('dialog', { name, exact: true });
+            await d.waitFor({ timeout: 5000 });
+            await animationsDone(p);
+            const at = `${name}, ${width}×${height}`;
+            if (name === 'Share and export')
+              assert.equal(
+                await d
+                  .locator('.dlg-btns')
+                  .getByRole('button', { name: /^Export (MP4|WebM|WebP) · / })
+                  .count(),
+                1,
+                at,
+              );
+            assert.deepEqual(await rowProblems(d), [], at);
+            // one that fits says nothing of scrolling
+            if (name === 'Chess960 position' && height > width)
+              assert.deepEqual(
+                await d.locator('.dlg-scroll').evaluate((e) => [e.className, e.hasAttribute('tabindex')]),
+                ['dlg-scroll', false],
+              );
+            await d.locator('.dlg-scroll').evaluate((e) => {
+              e.scrollTop = e.scrollHeight;
+            });
+            assert.deepEqual(await rowProblems(d), [], `${at}, scrolled to its end`);
+            await p.keyboard.press('Escape');
+            await d.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          await g.ctx.close();
+        }
+      });
+      // The focus starts on a button outside the scroller, so the scroller is a Tab stop while there is something to scroll;
+      // the line over the buttons says that there is. Chess960's fields come in after the dialog opened, with no resize of the page
+      await t.test('phone, sideways: a dialog that scrolls says so and scrolls by keyboard', async () => {
+        const { p, ctx, openPlay } = await namesPage({ width: 844, height: 390 }, phone({ hasTouch: true }));
+        const d = await openPlay('Play vs human'),
+          scroller = d.locator('.dlg-scroll');
+        await animationsDone(p);
+        await d.getByRole('radio', { name: 'Chess960' }).click();
+        await p.waitForFunction(() => document.querySelector('.dlg-scroll').classList.contains('more'), null, {
+          timeout: 3000,
+        });
+        assert.deepEqual(await rowProblems(d), []);
+        await d.getByRole('button', { name: 'Start game' }).focus();
+        const onScroller = () => scroller.evaluate((e) => document.activeElement === e);
+        for (let i = 0; i < 20 && !(await onScroller()); i++) await p.keyboard.press('Shift+Tab');
+        assert.ok(await onScroller(), 'the scroller is a Tab stop');
+        await p.keyboard.press('End');
+        await p.waitForFunction(
+          () => {
+            const e = document.querySelector('.dlg-scroll');
+            return e.scrollHeight - e.clientHeight - e.scrollTop <= 1 && !e.classList.contains('more');
+          },
+          null,
+          { timeout: 3000 },
+        );
+        await ctx.close();
+      });
+      // The button that fails is always in reach, and what it says stands at the end of what scrolls: it is scrolled to,
+      // also when the same press fails again in the same words
+      const inScroller = (msg) =>
+        msg.evaluate((e) => {
+          const r = e.getBoundingClientRect(),
+            s = e.closest('.dlg-scroll').getBoundingClientRect();
+          return e.textContent !== '' && r.top >= s.top - 1 && r.bottom <= s.bottom + 1;
+        });
+      const toTop = (d) =>
+        d.locator('.dlg-scroll').evaluate((e) => {
+          e.scrollTop = 0;
+        });
+      await t.test('phone, sideways: what Import game can’t open is said in view', async () => {
+        const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+          p = g.page;
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d.getByRole('textbox', { name: 'PGN, FEN or Lichess link' }).pressSequentially('nonsense');
+        await animationsDone(p);
+        for (const time of ['first', 'second']) {
+          await toTop(d);
+          await d.getByRole('button', { name: 'Open', exact: true }).click();
+          await d.locator('#import-msg').filter({ hasText: /./ }).waitFor({ timeout: 3000 });
+          assert.ok(await inScroller(d.locator('#import-msg')), `the ${time} time`);
+          // (the message is the last thing there is)
+          await p.waitForFunction(() => !document.querySelector('.dlg-scroll').classList.contains('more'), null, {
+            timeout: 3000,
+          });
+        }
+        // a link's fetch, here one that never ends, says that it is under way
+        await p.evaluate(() => {
+          window.fetch = () => new Promise(() => {});
+        });
+        const field = d.getByRole('textbox', { name: 'PGN, FEN or Lichess link' });
+        await field.press('ControlOrMeta+a');
+        await field.pressSequentially('https://lichess.org/Fin1shed');
+        await toTop(d);
+        await d.getByRole('button', { name: 'Open', exact: true }).click();
+        const busy = d.getByRole('status').filter({ hasText: 'Fetching from Lichess' });
+        await busy.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(busy), 'Fetching from Lichess…');
+        await g.ctx.close();
+      });
+      // the picture is sized to leave the buttons in view with nothing to scroll; a read that fails as its kept files turn
+      // out incomplete goes back to the download step, which says why
+      await t.test(
+        'phone, sideways: Position from image fits its picture, and a failed read is said in view',
+        async () => {
+          const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+            p = g.page;
+          await p.goto(base, { waitUntil: 'load' });
+          await loadedOn(p);
+          await p.evaluate(() => {
+            window.__has = true;
+            // (as slow as a look in the cache: the failure shows over the picture first)
+            window.Vision.kept.present = async () => {
+              await new Promise((ok) => setTimeout(ok, 200));
+              return window.__has;
+            };
+            window.Vision.read = async () => {
+              window.__has = false;
+              throw new Error('The board reader’s files are incomplete');
+            };
+          });
+          await p.getByRole('button', { name: 'Menu', exact: true }).click();
+          await p.getByRole('button', { name: 'Import game' }).click();
+          await p.getByRole('button', { name: /^Position from image/ }).click();
+          const d = p.getByRole('dialog', { name: 'Position from image' });
+          await d.getByRole('button', { name: 'Choose image' }).waitFor({ timeout: 5000 });
+          await p.evaluate(async () => {
+            const cv = new OffscreenCanvas(1600, 1200);
+            cv.getContext('2d').fillRect(0, 0, 1600, 1200);
+            const dt = new DataTransfer();
+            dt.items.add(new File([await cv.convertToBlob({ type: 'image/png' })], 'a.png', { type: 'image/png' }));
+            const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+            if (e.clipboardData.items.length !== 1) Object.defineProperty(e, 'clipboardData', { value: dt });
+            document.dispatchEvent(e);
+          });
+          const canvas = d.getByRole('group').locator('canvas');
+          await canvas.waitFor({ timeout: 10000 });
+          await animationsDone(p);
+          const size = await canvas.boundingBox();
+          assert.ok(size.height > 150, `the picture is ${size.height} px tall`);
+          assert.deepEqual(await rowProblems(d), []);
+          assert.equal(await d.locator('.dlg-scroll').evaluate((e) => e.scrollHeight - e.clientHeight), 0);
+          // (an iPhone SE sideways, under Safari's bars)
+          await p.setViewportSize({ width: 568, height: 260 });
+          await d.getByRole('button', { name: 'Read board' }).click();
+          await d.getByRole('button', { name: /^Download board reader/ }).waitFor({ timeout: 5000 });
+          assert.ok(await inScroller(d.getByRole('alert').filter({ hasText: 'incomplete' })));
+          await g.ctx.close();
+        },
+      );
+      // No browser driven here has an on-screen keyboard, so the test moves the visual viewport as one does
+      await t.test('phone: Import game stays above the on-screen keyboard', async () => {
+        const g = await open(browser, { width: 390, height: 844 }, phone({ hasTouch: true })),
+          p = g.page;
+        await g.ctx.addInitScript(() => {
+          const view = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+          Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
+          window.__view = (to) => {
+            Object.assign(view, to);
+            view.dispatchEvent(new Event('resize'));
+          };
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d.waitFor({ timeout: 5000 });
+        await animationsDone(p);
+        const measure = () =>
+          d.evaluate((e) => {
+            const r = (x) => {
+              const { top, bottom } = x.getBoundingClientRect();
+              return { top, bottom };
+            };
+            return {
+              box: r(e),
+              open: r([...e.querySelectorAll('.dlg-btns button')].pop()),
+              field: r(document.activeElement),
+              scroller: r(e.querySelector('.dlg-scroll')),
+              focus: document.activeElement.tagName,
+            };
+          });
+        const before = await measure();
+        assert.equal(before.focus, 'TEXTAREA');
+        await p.evaluate(() => window.__view({ height: 480 }));
+        const up = await measure();
+        assert.ok(up.box.top >= 0 && up.box.bottom <= 480, `the box over the keyboard: ${JSON.stringify(up.box)}`);
+        assert.ok(up.open.bottom <= 480, `Open over the keyboard: ${up.open.bottom}`);
+        assert.ok(
+          up.field.top >= up.scroller.top - 1 && up.field.top < up.scroller.bottom,
+          `the field's top in view: ${JSON.stringify(up)}`,
+        );
+        // pinch zoom shrinks the visual viewport too: the dialog stays where it was, over the keyboard or without one
+        await p.evaluate(() => window.__view({ height: 240, offsetTop: 50, scale: 2 }));
+        assert.deepEqual((await measure()).box, up.box, 'zoomed in over the keyboard');
+        // iOS pans the page up to the field
+        await p.evaluate(() => window.__view({ height: 480, offsetTop: 100, scale: 1 }));
+        const panned = await measure();
+        assert.ok(panned.box.top >= 100 && panned.box.bottom <= 580, `panned: ${JSON.stringify(panned.box)}`);
+        // the keyboard put away after scrolling on from the field leaves the scroller where it is
+        await d.locator('.dlg-scroll').evaluate((e) => {
+          e.querySelector('.dlg-body').style.paddingBottom = '900px';
+          e.scrollTop = 600;
+        });
+        await p.evaluate(() => window.__view({ height: 844, offsetTop: 0, scale: 1 }));
+        assert.equal(
+          await d.locator('.dlg-scroll').evaluate((e) => e.scrollTop),
+          600,
+          'not scrolled back to the field',
+        );
+        await d.locator('.dlg-scroll').evaluate((e) => {
+          e.querySelector('.dlg-body').style.paddingBottom = '';
+        });
+        assert.deepEqual((await measure()).box, before.box, 'the keyboard gone');
+        await p.evaluate(() => window.__view({ height: 422, offsetTop: 50, scale: 2 }));
+        assert.deepEqual((await measure()).box, before.box, 'zoomed in');
+        // sideways the title goes and the buttons stand beside the field. 863x286 and the 43 px left of it are a real phone's:
+        // Firefox for Android with its bars, over Gboard with its number row and suggestions (2027-01-01). The page's own size
+        // changes here after the visual viewport has said its piece, and counts as well
+        const sideways = async (width, height, left) => {
+          await p.evaluate((h) => window.__view({ height: h, offsetTop: 0, scale: 1 }), left);
+          await p.setViewportSize({ width, height });
+          // wait for the dialog to have read the new page, not for where its box is: until then the old page's keyboard
+          // squeezes the box to nothing, which is above the keyboard too (WebKit in CI)
+          await p.waitForFunction(
+            (kb) => (document.querySelector('.dlg-scrim').style.getPropertyValue('--dlg-kb') || '0px') === kb,
+            height - left + 'px',
+            { timeout: 3000 },
+          );
+          const at = `${width}x${height}, ${left} px left`,
+            m = await d.evaluate((e) => {
+              const r = (x) => x.getBoundingClientRect().toJSON(),
+                sc = r(e.querySelector('.dlg-scroll')),
+                f = r(document.activeElement);
+              return {
+                btns: [...e.querySelectorAll('.dlg-btns button')].map(r),
+                seen: Math.min(f.bottom, sc.bottom) - Math.max(f.top, sc.top, 0),
+                field: f,
+              };
+            });
+          for (const b of m.btns) {
+            assert.ok(b.top >= 0 && b.bottom <= left, `${at}: a button in view: ${b.top}-${b.bottom}`);
+            assert.ok(b.height >= Math.min(44, left), `${at}: a finger's height: ${b.height}`);
+            assert.ok(b.left >= m.field.right && b.right <= width, `${at}: beside the field`);
+          }
+          assert.ok(m.seen >= left - 10 && m.field.bottom <= left, `${at}: the field has the height: ${m.seen} px`);
+          assert.ok(m.field.width >= 400, `${at}: and the width: ${m.field.width} px`);
+          assert.equal(await d.locator('.dlg-title').isVisible(), false);
+        };
+        await sideways(844, 330, 125);
+        await sideways(863, 286, 43);
+        // a browser that makes the page itself smaller instead
+        await sideways(863, 43, 43);
+        // the keyboard put away: the dialog as it is without one
+        await p.evaluate(() => window.__view({ height: 286 }));
+        await p.setViewportSize({ width: 863, height: 286 });
+        await d.locator('.dlg-title').waitFor({ timeout: 3000 });
+        await g.ctx.close();
+      });
+      // a round's games: the message stands outside what scrolls, so a long list stays where it is
+      await t.test('phone, sideways: a Lichess game that can’t be opened is said in view', async () => {
+        const g = await open(browser, { width: 844, height: 390 }, phone({ hasTouch: true })),
+          p = g.page;
+        await g.ctx.addInitScript(() => {
+          const f = window.fetch,
+            pgn = (i, moves) =>
+              `[Event "Test"]\n[Round "1.${i}"]\n[White "White ${i}"]\n[Black "Black ${i}"]\n[Result "1-0"]\n\n${moves} 1-0\n\n`;
+          const round = Array.from({ length: 30 }, (_, i) => pgn(i + 1, i ? '1. e4 e5' : '1. e4 e5 2. Ke3')).join('');
+          window.fetch = function (u) {
+            return String(u).startsWith('https://lichess.org/')
+              ? Promise.resolve(new Response(round, { status: 200 }))
+              : f.apply(this, arguments);
+          };
+        });
+        await p.goto(base, { waitUntil: 'load' });
+        await loadedOn(p);
+        await p.getByRole('button', { name: 'Menu', exact: true }).click();
+        await p.getByRole('button', { name: 'Import game' }).click();
+        const d = p.getByRole('dialog', { name: 'Import game' });
+        await d
+          .getByRole('textbox', { name: 'PGN, FEN or Lichess link' })
+          .pressSequentially('https://lichess.org/broadcast/test-tour/round-1/R0und123');
+        await d.getByRole('button', { name: 'Open', exact: true }).click();
+        const first = d.getByRole('button', { name: /White 1 – Black 1/ });
+        await first.waitFor({ timeout: 5000 });
+        await animationsDone(p);
+        const top = () => d.locator('.dlg-scroll').evaluate((e) => e.scrollTop),
+          was = await top();
+        await first.click();
+        const msg = d.getByRole('alert').filter({ hasText: /Ke3/ });
+        await msg.waitFor({ timeout: 3000 });
+        const at = await msg.evaluate((e) => {
+          const r = e.getBoundingClientRect(),
+            box = e.closest('.dlg-box');
+          return {
+            top: r.top,
+            bottom: r.bottom,
+            list: box.querySelector('.dlg-scroll').getBoundingClientRect().bottom,
+            row: box.querySelector('.dlg-btns').getBoundingClientRect().top,
+          };
+        });
+        assert.ok(
+          at.top >= at.list - 4 && at.bottom <= at.row,
+          `between the list and the buttons: ${JSON.stringify(at)}`,
+        );
+        assert.deepEqual(await rowProblems(d), []);
+        assert.equal(await top(), was, 'the list stays where it was');
+        await g.ctx.close();
+      });
+      // the number is wrong as soon as Random is off (the field is empty), and says why Start game is disabled
+      await t.test('phone, sideways: a wrong Chess960 number is said in view', async () => {
+        const { p, ctx, openPlay } = await namesPage({ width: 568, height: 320 }, phone({ hasTouch: true }));
+        const d = await openPlay('Play vs human');
+        await animationsDone(p);
+        await d.getByRole('radio', { name: 'Chess960' }).click();
+        await d.getByRole('checkbox', { name: 'Random' }).click();
+        const alert = d.getByRole('alert').filter({ hasText: /from 0 to 959/ });
+        await alert.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(alert), 'with the field empty');
+        const no = d.getByRole('textbox', { name: 'Position number' });
+        await no.pressSequentially('5');
+        await alert.waitFor({ state: 'detached', timeout: 3000 });
+        await p.keyboard.press('Backspace');
+        await alert.waitFor({ timeout: 3000 });
+        await p.keyboard.type('5');
+        await alert.waitFor({ state: 'detached', timeout: 3000 });
+        await no.evaluate((e) => e.focus({ preventScroll: true }));
+        await toTop(d);
+        await p.keyboard.type('999');
+        await alert.waitFor({ timeout: 3000 });
+        assert.ok(await inScroller(alert), 'with 5999 typed');
+        await ctx.close();
+      });
       // The Lichess explorer's panel, opening names and Ask Queen are standard chess only (design: Features in a 960 game):
       // a Chess960 free board (its start, not the current rights) lists no book moves or names (its Commentary slot stays, for the tablebase), a loaded
       // 960 game has no Ask Queen, and position 518, which plays as standard chess, keeps all of them
@@ -8165,7 +8567,7 @@ for (const name of BROWSERS)
           await assert.doesNotReject(p.getByRole('button', { name: 'Play (space)' }).waitFor({ timeout: 5000 }));
           const share = await openShare(p);
           await assert.doesNotReject(
-            share.getByRole('button', { name: /^Export (video|animated WebP)/ }).waitFor({ timeout: 5000 }),
+            share.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).waitFor({ timeout: 5000 }),
           );
           await share.getByRole('button', { name: 'Close' }).click();
           await p.getByRole('button', { name: 'Settings' }).click();
@@ -9094,7 +9496,7 @@ for (const name of BROWSERS)
             'no notes, no Notes section',
           );
           await assert.doesNotReject(
-            share.getByRole('button', { name: /^Export (video|animated WebP)/ }).waitFor({ timeout: 5000 }),
+            share.getByRole('button', { name: /^Export (MP4|WebM|WebP)/ }).waitFor({ timeout: 5000 }),
           );
           // a drop-down opens to the real mouse: the dialog keeps a press on its text from taking focus, never one on a select
           // (it did, and the export's drop-downs wouldn't open, 2026-11-04)
@@ -9423,7 +9825,7 @@ for (const name of BROWSERS)
           frames = await framesOf(p);
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 120000 }),
-          p.getByRole('button', { name: /^Export animated WebP/ }).click(),
+          p.getByRole('button', { name: /^Export WebP/ }).click(),
         ]);
         const file = path.join(OUT, `${tag}-export.webp`);
         await dl.saveAs(file);
@@ -9478,10 +9880,8 @@ for (const name of BROWSERS)
         );
         assert.equal(await dialog.getByRole('radio', { name: 'MP4' }).count(), 0, 'no MP4 to choose');
         assert.equal(await dialog.getByRole('radio', { name: 'WebM' }).count(), 0, 'no WebM to choose');
-        assert.equal(await dialog.getByRole('button', { name: /^Export video \(MP4/ }).count(), 0);
-        await assert.doesNotReject(
-          dialog.getByRole('button', { name: /^Export animated WebP/ }).waitFor({ timeout: 3000 }),
-        );
+        assert.equal(await dialog.getByRole('button', { name: /^Export MP4/ }).count(), 0);
+        await assert.doesNotReject(dialog.getByRole('button', { name: /^Export WebP/ }).waitFor({ timeout: 3000 }));
         await assert.doesNotReject(dialog.locator('#tw-webp-width').waitFor({ timeout: 3000 }));
         assert.deepEqual(ne.errors, []);
         await ne.ctx.close();
@@ -9525,7 +9925,7 @@ for (const name of BROWSERS)
           await loadedOn(ns.page);
           const dialog = await openShare(ns.page);
           assert.equal(await dialog.getByRole('radio', { name: 'WebP' }).count(), 0, 'no WebP to choose');
-          assert.equal(await dialog.getByRole('button', { name: /^Export animated WebP/ }).count(), 0);
+          assert.equal(await dialog.getByRole('button', { name: /^Export WebP/ }).count(), 0);
           if (noVideo) {
             await assert.doesNotReject(
               dialog
@@ -9534,14 +9934,12 @@ for (const name of BROWSERS)
                 )
                 .waitFor({ timeout: 3000 }),
             );
-            assert.equal(await dialog.getByRole('button', { name: /^Export video/ }).count(), 0);
+            assert.equal(await dialog.getByRole('button', { name: /^Export (MP4|WebM)/ }).count(), 0);
           } else {
             await assert.doesNotReject(
               dialog.getByText(/^No animated WebP here: its encoder needs WebAssembly SIMD/).waitFor({ timeout: 3000 }),
             );
-            await assert.doesNotReject(
-              dialog.getByRole('button', { name: /^Export video \(MP4/ }).waitFor({ timeout: 3000 }),
-            );
+            await assert.doesNotReject(dialog.getByRole('button', { name: /^Export MP4/ }).waitFor({ timeout: 3000 }));
           }
           assert.deepEqual(ns.errors, []);
           await ns.ctx.close();
@@ -9634,7 +10032,7 @@ for (const name of BROWSERS)
           const frames = await framesOf(p);
           const [dl] = await Promise.all([
             p.waitForEvent('download', { timeout: 200000 }),
-            p.getByRole('button', { name: /^Export video \(MP4/ }).click(),
+            p.getByRole('button', { name: /^Export MP4/ }).click(),
           ]);
           const file = path.join(OUT, `${host}-${tag}.mp4`);
           await dl.saveAs(file);
@@ -9688,7 +10086,7 @@ for (const name of BROWSERS)
         }
         await openShare(p); // the export closed the dialog
         await p.getByRole('switch', { name: 'Variable frame rate' }).click();
-        assert.ok(await p.getByRole('button', { name: /^Export video \(MP4, up to 8 fps, variable/ }).isVisible());
+        assert.ok(await p.getByRole('combobox', { name: 'Export frame rate (at most)' }).isVisible());
         const vfr = await exportMp4('vfr');
         assert.equal(!!vfr.vide, !!cfr.vide, 'both files are the same container');
         if (vfr.vide) {
@@ -9737,7 +10135,7 @@ for (const name of BROWSERS)
         await p.locator('#tw-clip-to').selectOption({ index: 1 });
         const [dl] = await Promise.all([
           p.waitForEvent('download', { timeout: 200000 }),
-          p.getByRole('button', { name: /^Export video \(WebM, 8 fps/ }).click(),
+          p.getByRole('button', { name: /^Export WebM/ }).click(),
         ]);
         assert.match(dl.suggestedFilename(), /\.webm$/);
         const file = path.join(OUT, `${host}-export.webm`);

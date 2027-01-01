@@ -421,6 +421,8 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
   const [who, setWho] = React.useState(name),
     field = React.useRef(null);
   const { link, waiting, warn } = view || {};
+  const warnRef = useIntoView(warn),
+    askRef = useIntoView(asking);
   // the link comes once the dialog is open: ready to be copied, as if it had been there; and again after Keep waiting
   React.useEffect(() => {
     if (link && !asking && field.current) field.current.focus();
@@ -473,41 +475,43 @@ function InviteDialog({ view, name, onJoin, asking, onAsk, onCancel, onClose, on
   );
   const body = (
     <React.Fragment>
-      {view ? (
-        <div className={view.bad ? 'dlg-msg' : 'dlg-note'} role={view.bad ? 'alert' : 'status'}>
-          {view.text}
-        </div>
-      ) : (
-        <React.Fragment>
-          <div className="dlg-note">A friend has invited you to a game of chess. It starts when you join.</div>
-          <div className="play-row play-names">
-            <NameField label="Your name" none="White or Black" value={who} onChange={setWho} focus />
+      <DialogBody>
+        {view ? (
+          <div className={view.bad ? 'dlg-msg' : 'dlg-note'} role={view.bad ? 'alert' : 'status'}>
+            {view.text}
           </div>
-          <div className="dlg-note">Either of you can cancel the game until both have moved.</div>
-        </React.Fragment>
-      )}
-      {link && (
-        <div className="xfer-row">
-          <input
-            ref={field}
-            className="xfer-field"
-            readOnly
-            aria-label="Invite link"
-            translate="no"
-            value={link}
-            onFocus={(e) => e.target.select()}
-          />
-          <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
+        ) : (
+          <React.Fragment>
+            <div className="dlg-note">A friend has invited you to a game of chess. It starts when you join.</div>
+            <div className="play-row play-names">
+              <NameField label="Your name" none="White or Black" value={who} onChange={setWho} focus />
+            </div>
+            <div className="dlg-note">Either of you can cancel the game until both have moved.</div>
+          </React.Fragment>
+        )}
+        {link && (
+          <div className="xfer-row">
+            <input
+              ref={field}
+              className="xfer-field"
+              readOnly
+              aria-label="Invite link"
+              translate="no"
+              value={link}
+              onFocus={(e) => e.target.select()}
+            />
+            <CopyButton label="Copy link" text={() => link} onFail={() => field.current && field.current.focus()} />
+          </div>
+        )}
+        <div ref={warnRef} className="invite-warn dlg-msg" role="status">
+          {warn}
         </div>
-      )}
-      <div className="invite-warn dlg-msg" role="status">
-        {warn}
-      </div>
-      {asking && (
-        <div className="invite-ask" role="alert">
-          Cancel this invite? The link will stop working.
-        </div>
-      )}
+        {asking && (
+          <div ref={askRef} className="invite-ask" role="alert">
+            Cancel this invite? The link will stop working.
+          </div>
+        )}
+      </DialogBody>
       <div className="dlg-btns">{buttons}</div>
     </React.Fragment>
   );

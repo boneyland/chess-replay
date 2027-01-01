@@ -37,7 +37,7 @@ html { height: 100%; box-sizing: border-box; font-size: calc(16px * var(--text, 
    sideways the stage's side padding (--safe-l, --safe-r) is at least that side's inset. A screen without a cut-out
    reports 0 and gets no gap. --safe-t: the top inset, for what is fixed to the screen's top (Settings on a phone,
    Queen, the dialogs), which the page's padding doesn't move */
-:root { --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-t: env(safe-area-inset-top, 0px); --dlg-room: calc(100dvh - max(16px, var(--safe-t)) - max(16px, var(--safe-b))); }
+:root { --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-t: env(safe-area-inset-top, 0px); }
 *, *::before, *::after { box-sizing: inherit; }
 body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font: 0.875rem/1.4 var(--sans); overflow: hidden; }
 #root { position: relative; height: 100%; }
@@ -343,12 +343,26 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 }
 .dock-menu-label { padding: 6px 4px 0; font: 600 0.875rem/1.3 var(--sans); letter-spacing: 0.005em; color: var(--accent); }
 /* the dialogs (Import game, Play, My games): a centred box over a scrim, which also keeps taps off the board, 16 px
-   from the screen's edges or their insets (--dlg-room: the height left for a box that scrolls) */
-.dlg-scrim { position: fixed; inset: 0; z-index: 85; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: max(16px, var(--safe-t)) max(16px, var(--safe-r)) max(16px, var(--safe-b)) max(16px, var(--safe-l)); background: var(--scrim); }
+   from the screen's edges or their insets. --dlg-room: the height left for a box, its cap. --dlg-top, --dlg-kb: what an
+   on-screen keyboard covers, set by DialogBox; the scrim itself stays full-screen, as its height is what that is worked out from
+   (so they are the box's margins: as the scrim's padding they held its height up when the phone was turned) */
+.dlg-scrim { --dlg-edge-t: max(16px, var(--safe-t)); --dlg-edge-b: max(16px, var(--safe-b)); --dlg-room: calc(100dvh - var(--dlg-edge-t) - var(--dlg-edge-b) - var(--dlg-top, 0px) - var(--dlg-kb, 0px)); position: fixed; inset: 0; z-index: 85; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--dlg-edge-t) max(16px, var(--safe-r)) var(--dlg-edge-b) max(16px, var(--safe-l)); background: var(--scrim); }
 .dlg-box {
-  width: min(560px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; border-radius: 6px;
+  --dlg-px: 18px; --dlg-gap: 12px; --dlg-bleed: 4px;
+  width: min(560px, 100%); max-height: var(--dlg-room); margin-block: var(--dlg-top, 0px) var(--dlg-kb, 0px); display: flex; flex-direction: column; gap: var(--dlg-gap); padding: 16px 0 18px; border-radius: 6px;
   background: var(--panel-glass); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 16px 48px var(--shadow), var(--halo);
 }
+/* a long list (My games, a Lichess round) doesn't fill a desktop screen */
+@media (min-width: 521px) { .part-my-games-dialog, .import-box:has(.import-list) { max-height: min(var(--dlg-room), 640px); } }
+/* the title, the buttons and Import's message on a game stay; the middle (DialogBody) scrolls when the screen is too short.
+   The sides' padding is theirs, not the box's, so the scroller reaches the box's edges */
+.dlg-title, .dlg-btns, .dlg-box > .dlg-msg { flex: none; padding-inline: var(--dlg-px); }
+.dlg-box > .dlg-msg:empty { position: absolute; } /* (no gap for it; still there, so its alert is announced) */
+/* --dlg-bleed above and below, taken back by the margin, so the scroller doesn't cut off a focus ring */
+.dlg-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-block: calc(-1 * var(--dlg-bleed)); padding: var(--dlg-bleed) var(--dlg-px); scroll-padding-block: var(--dlg-bleed); }
+.dlg-scroll.more { box-shadow: 0 1px 0 var(--line-strong); } /* there is more below */
+.dlg-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dlg-body { display: flex; flex-direction: column; gap: var(--dlg-gap); }
 .dlg-title { font: 600 0.875rem/1.3 var(--sans); letter-spacing: 0.005em; color: var(--dim); }
 .dlg-box .dlg-field { height: 38px; padding: 0 10px; font: 500 0.875rem var(--mono); }
 .dlg-box .pgn-field { height: min(40vh, 280px); padding: 8px 10px; resize: vertical; line-height: 1.45; }
@@ -359,10 +373,10 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .dlg-note { font: 0.875rem/1.45 var(--sans); color: var(--dim); }
 .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
 .dlg-btns .twk-btn { min-height: 34px; padding: 4px 16px; }
-/* Keyboard shortcuts: groups of keys and what they do, scrolling inside the dialog */
 /* Position from image: a wider dialog with larger text; its pick step's tiles, and the drop area over them (or the
    picture) while an image is held over them */
-.dlg-box.vision-box { width: min(760px, 100%); max-height: var(--dlg-room); overflow-y: auto; gap: 16px; padding: 22px 26px 24px; }
+/* (--dlg-bleed: the crop box's handles reach 7 px outside the picture, and the scroller would cut them) */
+.dlg-box.vision-box { --dlg-px: 26px; --dlg-gap: 16px; --dlg-bleed: 8px; width: min(760px, 100%); padding: 22px 0 24px; }
 .vision-box .dlg-title { font-size: 0.875rem; }
 .vision-box .dlg-note, .vision-box .twk-note { font-size: 0.9375rem; line-height: 1.5; }
 .vision-box .dlg-msg { font-size: 0.875rem; }
@@ -383,17 +397,18 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .vision-drop b { font: 600 1.125rem var(--sans); color: var(--ink); }
 .vision-drop span { font: 0.875rem var(--sans); color: var(--dim); }
 @media (max-width: 520px) {
-  .dlg-box.vision-box { padding: 16px 16px 18px; gap: 12px; }
+  .dlg-box.vision-box { --dlg-px: 16px; --dlg-gap: 12px; padding: 16px 0 18px; }
   .vision-tile { min-height: 128px; font-size: 1rem; }
 }
-.dlg-box:has(.keys-body) { width: min(640px, 100%); max-height: var(--dlg-room); }
+/* Keyboard shortcuts: groups of keys and what they do */
+.dlg-box:has(.keys-body) { width: min(640px, 100%); }
 /* Import game: the file and picture tiles (vision-tile) over the paste box; the page's drop overlay shows over it */
-.dlg-box.import-box { width: min(640px, 100%); max-height: var(--dlg-room); overflow-y: auto; }
+.dlg-box.import-box { width: min(640px, 100%); }
 .import-box .vision-tile { min-height: 120px; }
 /* Share and export: Settings' controls in sections (FEN, PGN, Export video), scrolling inside the dialog. Its classes are
    xfer-*, never share-*: content blockers' social lists (Fanboy's, in uBlock Origin) hide .share-row, .share-box and the like,
    which hid the whole box in a Firefox with one (2026-11-04) */
-.dlg-box.xfer-box { width: min(520px, 100%); max-height: var(--dlg-room); overflow-y: auto; gap: 18px; font: 0.875rem/1.4 var(--sans); scrollbar-width: thin; }
+.dlg-box.xfer-box { width: min(520px, 100%); --dlg-gap: 18px; font: 0.875rem/1.4 var(--sans); }
 /* a row: the FEN's field or a Download button, and a square copy button on its right */
 .xfer-row { display: flex; gap: 8px; }
 .xfer-row > .twk-btn:not(.xfer-copy) { flex: 1; min-height: 34px; }
@@ -410,7 +425,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .import-box .pgn-field { height: min(28vh, 200px); }
 .drop.drop-top { z-index: 95; }
 /* a Lichess round's or study's games: one button each, the unfinished greyed */
-.import-list { display: flex; flex-direction: column; gap: 4px; max-height: min(52vh, 420px); overflow-y: auto; }
+.import-list { display: flex; flex-direction: column; gap: 4px; }
 .import-game { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--raise); color: var(--ink); font: 500 0.9375rem var(--sans); text-align: left; cursor: pointer; }
 @media (hover: hover) { .import-game:not(:disabled):hover { background: var(--btn-hover); border-color: var(--line-strong); } }
 .import-game:disabled { cursor: default; opacity: 0.5; }
@@ -422,7 +437,7 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .expl-open-btn { padding: 2px 8px; border: 1px solid var(--line); border-radius: 2px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .expl-open-btn.on { background: var(--raise); color: var(--ink); border-color: var(--line-strong); }
 @media (max-width: 520px) { .import-box .vision-tile { min-height: 96px; font-size: 0.9375rem; } .import-box .vision-tile small { display: none; } }
-.keys-body { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-height: 0; }
+.keys-body { display: flex; flex-direction: column; gap: 14px; }
 .keys-title { margin: 0 0 6px; font: 600 0.875rem/1.3 var(--sans); letter-spacing: 0.005em; color: var(--accent); }
 .keys-list { display: grid; grid-template-columns: minmax(max-content, 11rem) 1fr; gap: 6px 14px; margin: 0; align-items: baseline; }
 .keys-list dt { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
@@ -451,7 +466,6 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .invite-form { display: contents; }
 .invite-warn:empty { position: absolute; } /* (no gap for it) */
 .invite-ask { font: 600 0.875rem/1.45 var(--sans); color: var(--ink); }
-.part-play-dialog { max-height: var(--dlg-room); overflow-y: auto; }
 /* Chess960's Random box and Position number field, in one row (wrapping on a narrow dialog) */
 .pick-960-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .pick-960-row label { display: flex; align-items: center; gap: 8px; font: 500 0.875rem var(--sans); color: var(--ink); cursor: pointer; }
@@ -461,8 +475,8 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .pick-960-no .dlg-field:disabled { opacity: 0.55; }
 .pick-960-no .dlg-field[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 .part-play-dialog .twk-btn:disabled, .part-chess960-dialog .twk-btn:disabled { cursor: default; }
-/* My games: a scrolling list, each row's text on the left and its buttons on the right (below it on a phone) */
-.games-list { list-style: none; margin: 0; padding: 0; max-height: min(56vh, 460px); overflow-y: auto; border-top: 1px solid var(--line); }
+/* My games: a list, each row's text on the left and its buttons on the right (below it on a phone) */
+.games-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .games-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .games-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .games-head { font: 600 0.9375rem var(--sans); color: var(--ink); }
@@ -470,6 +484,24 @@ body:has(.stage) .twk-panel { bottom: calc(var(--pbar-total) + 10px + var(--safe
 .games-btns { flex: none; display: flex; align-items: center; gap: 6px; }
 .games-ask { font: 500 0.875rem var(--sans); color: var(--dim); }
 @media (max-width: 480px) { .games-row { flex-wrap: wrap; gap: 8px; } .games-text { flex-basis: 100%; } .games-btns { margin-left: auto; } }
+/* every dialog, after the rules of the single ones: a finger's height for its buttons, and on a short screen (a phone
+   held sideways) less room round them and more for the middle */
+@media (pointer: coarse) { .dlg-btns .twk-btn, .vision-box .dlg-btns .twk-btn, .vision-box .dlg-btns .vision-remove { min-height: 44px; } }
+@media (max-height: 480px) { .dlg-box, .dlg-box.vision-box, .dlg-box.xfer-box { --dlg-gap: 10px; padding-block: 10px; } }
+/* sideways with the keyboard up (LayoutCore.dialogStrip): 43 px are left on a real phone, less than a button's 44. The dialog
+   is then a strip from edge to edge, its buttons beside its middle; the title goes (the box keeps its name, its aria-label), and
+   the keyboard covers the bottom inset. A paste box is as tall as the strip, so it scrolls to its own caret */
+.dlg-scrim.strip { --dlg-edge-t: var(--safe-t); --dlg-edge-b: 0px; padding-inline: var(--safe-l) var(--safe-r); }
+.dlg-scrim.strip .dlg-box { --dlg-px: 8px; --dlg-gap: 6px; --dlg-bleed: 2px; flex-direction: row; align-items: center; gap: 0; width: 100%; max-height: var(--dlg-room); padding: 0; border: 0; border-radius: 0; }
+.dlg-scrim.strip .dlg-title { display: none; }
+.dlg-scrim.strip .dlg-scroll { flex: 1 1 0; min-width: 0; align-self: stretch; margin: 0; }
+.dlg-scrim.strip .dlg-scroll.more { box-shadow: none; }
+.dlg-scrim.strip .dlg-btns { padding-inline: 0 var(--dlg-px); }
+.dlg-scrim.strip .dlg-btns .twk-btn { min-height: min(44px, var(--dlg-room)); padding-block: 0; }
+.dlg-scrim.strip .pgn-field { height: calc(var(--dlg-room) - 2 * var(--dlg-bleed)); min-height: 0; padding-block: 6px; resize: none; }
+/* a label, and what is wrong with a number, beside the field: over and under it they would be out of view */
+.dlg-scrim.strip :is(.play-name, .pick-960) { flex-direction: row; align-items: center; gap: 10px; }
+.dlg-scrim.strip :is(.play-label, .pick-960-row) { flex: none; }
 
 .drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--scrim); pointer-events: none; }
 .drop-box { padding: 40px 60px; margin: 0 16px; border: 2px dashed var(--accent); border-radius: 6px; text-align: center; font: 500 1.25rem/1.6 var(--mono); color: var(--ink);
@@ -895,6 +927,7 @@ body:has(.stage:not(.stage-one)) .net-note { top: calc(64px + env(safe-area-inse
   .twk-toggle[data-on="1"] i { background: HighlightText; }
   .mv[aria-current] { outline: 3px solid Highlight; outline-offset: 1px; }
   .pbar::before { box-shadow: none; border-top: 1px solid CanvasText; }
+  .dlg-scroll.more { border-bottom: 1px solid CanvasText; padding-bottom: calc(var(--dlg-bleed) - 1px); }
 }
 </style>
 <h1 class="sr-only">Chess Replay</h1>

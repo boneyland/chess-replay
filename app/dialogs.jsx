@@ -10,9 +10,13 @@
 // back with. auto: fetch text (a link) at once, as the explorer asks
 function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onClose }) {
   const [text, setText] = React.useState(text0 || ''),
-    [msg, setMsg] = React.useState('');
+    [msg, putMsg] = React.useState(null);
+  // (a new object each time, so that the same words said again are scrolled to again: useIntoView)
+  const setMsg = (text) => putMsg(text ? { text } : null);
+  const msgRef = useIntoView(msg);
   const [busy, setBusy] = React.useState(false),
     [list, setList] = React.useState(null); // list: { games, link }
+  const busyRef = useIntoView(busy);
   const ctl = React.useRef(null),
     body = React.useRef(null),
     shown = React.useRef(false);
@@ -27,7 +31,7 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
       body.current &&
       body.current
         .closest('[role="dialog"]')
-        .querySelector(list ? '.import-game:not(:disabled), .import-list ~ .dlg-btns button' : 'textarea');
+        .querySelector(list ? '.import-game:not(:disabled), .dlg-btns button' : 'textarea');
     if (el) el.focus();
   }, [list]);
   const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); // a touch screen: nothing to drag from
@@ -91,34 +95,37 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
     <DialogBox label="Import game" part="import-game" className="import-box" onClose={close}>
       {list ? (
         <>
-          <div ref={body} className="dlg-note">
-            {done
-              ? `${list.games.length} game${list.games.length === 1 ? '' : 's'}; pick one to open${done < list.games.length ? ` (the greyed ones ${greyed})` : ''}.`
-              : odd
-                ? `None of these games can be opened here: they ${greyed}.`
-                : 'No game here has finished yet: they can be opened once they end.'}
-          </div>
-          <div className="import-list">
-            {list.games.map((g, i) => (
-              <button
-                key={i}
-                type="button"
-                className="import-game"
-                disabled={!can(g)}
-                onClick={() =>
-                  pick(g.pgn, { ...list.link, kind: 'game', id: list.link.id + '-' + (i + 1), side: null, ply: null })
-                }
-              >
-                {g.board != null && <span className="import-board">{g.board}</span>}
-                <span className="import-players">
-                  {g.white} – {g.black}
-                </span>
-                <span className="import-result">{g.result ? g.variant || g.result : 'playing'}</span>
-              </button>
-            ))}
-          </div>
+          <DialogBody key="list">
+            <div ref={body} className="dlg-note">
+              {done
+                ? `${list.games.length} game${list.games.length === 1 ? '' : 's'}; pick one to open${done < list.games.length ? ` (the greyed ones ${greyed})` : ''}.`
+                : odd
+                  ? `None of these games can be opened here: they ${greyed}.`
+                  : 'No game here has finished yet: they can be opened once they end.'}
+            </div>
+            <div className="import-list">
+              {list.games.map((g, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="import-game"
+                  disabled={!can(g)}
+                  onClick={() =>
+                    pick(g.pgn, { ...list.link, kind: 'game', id: list.link.id + '-' + (i + 1), side: null, ply: null })
+                  }
+                >
+                  {g.board != null && <span className="import-board">{g.board}</span>}
+                  <span className="import-players">
+                    {g.white} – {g.black}
+                  </span>
+                  <span className="import-result">{g.result ? g.variant || g.result : 'playing'}</span>
+                </button>
+              ))}
+            </div>
+          </DialogBody>
+          {/* outside the scroller: a game that can't be opened says so wherever a long round is scrolled to */}
           <div className="dlg-msg" role="alert">
-            {msg}
+            {msg && msg.text}
           </div>
           <div className="dlg-btns">
             <button type="button" className="twk-btn secondary" onClick={back}>
@@ -131,73 +138,75 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
         </>
       ) : (
         <>
-          <div ref={body} className={onImage ? 'vision-tiles' : 'vision-tiles import-one'}>
-            <button
-              type="button"
-              className="vision-tile vision-tile-drop"
-              aria-label="Choose a file, or drop one here"
-              onClick={onChoose}
-            >
-              <VisionUpIcon />
-              <span>
-                {coarse ? (
-                  <u>Choose a file</u>
-                ) : (
-                  <>
-                    Drop a PGN or <u>choose a file</u>
-                  </>
-                )}
-              </span>
-              <small>with this page’s analysis or notes files too, if you have them</small>
-            </button>
-            {onImage && (
-              <button type="button" className="vision-tile" onClick={() => onImage(text)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-                  <path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5" />
-                  <circle cx="15.5" cy="9" r="1.5" />
-                </svg>
-                <span>Position from image</span>
-                <small>a screenshot, diagram or photo of a board</small>
+          <DialogBody key="box">
+            <div ref={body} className={onImage ? 'vision-tiles' : 'vision-tiles import-one'}>
+              <button
+                type="button"
+                className="vision-tile vision-tile-drop"
+                aria-label="Choose a file, or drop one here"
+                onClick={onChoose}
+              >
+                <VisionUpIcon />
+                <span>
+                  {coarse ? (
+                    <u>Choose a file</u>
+                  ) : (
+                    <>
+                      Drop a PGN or <u>choose a file</u>
+                    </>
+                  )}
+                </span>
+                <small>with this page’s analysis or notes files too, if you have them</small>
               </button>
-            )}
-          </div>
-          <textarea
-            className="twk-field dlg-field pgn-field"
-            aria-label="PGN, FEN or Lichess link"
-            aria-describedby="import-msg"
-            data-autofocus
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            placeholder={'Or paste a PGN, a FEN or a Lichess link\n\n1. e4 e5 2. Nf3 Nc6 …\nhttps://lichess.org/…'}
-            value={text}
-            readOnly={busy}
-            onKeyDown={onKey}
-            onChange={(e) => {
-              setText(e.target.value);
-              setMsg('');
-            }}
-          />
-          <div className="dlg-info">
-            <div id="import-msg" className="dlg-msg" role="alert">
-              {msg}
+              {onImage && (
+                <button type="button" className="vision-tile" onClick={() => onImage(text)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+                    <path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5" />
+                    <circle cx="15.5" cy="9" r="1.5" />
+                  </svg>
+                  <span>Position from image</span>
+                  <small>a screenshot, diagram or photo of a board</small>
+                </button>
+              )}
             </div>
-            {busy ? (
-              <div className="dlg-note" role="status">
-                Fetching from Lichess…
+            <textarea
+              className="twk-field dlg-field pgn-field"
+              aria-label="PGN, FEN or Lichess link"
+              aria-describedby="import-msg"
+              data-autofocus
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              placeholder={'Or paste a PGN, a FEN or a Lichess link\n\n1. e4 e5 2. Nf3 Nc6 …\nhttps://lichess.org/…'}
+              value={text}
+              readOnly={busy}
+              onKeyDown={onKey}
+              onChange={(e) => {
+                setText(e.target.value);
+                setMsg('');
+              }}
+            />
+            <div className="dlg-info">
+              <div ref={msgRef} id="import-msg" className="dlg-msg" role="alert">
+                {msg && msg.text}
               </div>
-            ) : (
-              !msg && (
-                <div className="dlg-note">
-                  A PGN opens as a loaded game (tags, comments, evals and a [FEN] start are read; the first game of
-                  several), a FEN on the free board, or in Edit position when it isn’t legal. A Lichess link (a finished
-                  game, a broadcast or a study) is fetched from Lichess. Ctrl+Enter opens it.
+              {busy ? (
+                <div ref={busyRef} className="dlg-note" role="status">
+                  Fetching from Lichess…
                 </div>
-              )
-            )}
-          </div>
+              ) : (
+                !msg && (
+                  <div className="dlg-note">
+                    A PGN opens as a loaded game (tags, comments, evals and a [FEN] start are read; the first game of
+                    several), a FEN on the free board, or in Edit position when it isn’t legal. A Lichess link (a
+                    finished game, a broadcast or a study) is fetched from Lichess. Ctrl+Enter opens it.
+                  </div>
+                )
+              )}
+            </div>
+          </DialogBody>
           <div className="dlg-btns">
             <button type="button" className="twk-btn secondary" onClick={close}>
               Cancel
@@ -215,11 +224,59 @@ function ImportDialog({ text: text0, auto, onChoose, onPgn, onFen, onImage, onCl
 // A small dialog over a scrim: Esc or a press on the scrim closes it, Enter on `enter` runs onEnter,
 // and Tab goes round its controls; keys stop here, so the board's keys never see them
 // part: the dialog's name, as the class part-<part>-dialog (docs/parts.md)
+// children: a DialogBody, which scrolls when the screen is too short, then the .dlg-btns row, which stays in view
 function DialogBox({ label, part, className, onClose, children }) {
-  const box = React.useRef(null);
+  const box = React.useRef(null),
+    scrim = React.useRef(null);
+  // an on-screen keyboard covers the page without resizing it, so the box keeps to what it leaves (--dlg-top, --dlg-kb), and
+  // the field being typed in stays in view in the smaller box. Class and variables are set here, not rendered: nothing
+  // else needs to know
+  React.useEffect(() => {
+    const view = window.visualViewport,
+      el = scrim.current;
+    if (!view || !el) return;
+    let was = { top: 0, bottom: 0, room: el.clientHeight, page: `${el.clientWidth} ${el.clientHeight}` };
+    const fit = () => {
+      if (view.scale > 1.01) return; // pinched: what was covered before still is, and the box stays under the fingers
+      const { top, bottom } = window.LayoutCore.covered({ height: el.clientHeight, view }),
+        now = { top, bottom, room: el.clientHeight - top - bottom, page: `${el.clientWidth} ${el.clientHeight}` },
+        before = was;
+      was = now;
+      if (top !== before.top || bottom !== before.bottom) {
+        el.style.setProperty('--dlg-top', top + 'px');
+        el.style.setProperty('--dlg-kb', bottom + 'px');
+      }
+      // (by the room, not the keyboard: a browser may make the page itself smaller)
+      const strip = window.LayoutCore.dialogStrip({ width: el.clientWidth, room: now.room });
+      el.classList.toggle('strip', strip);
+      // as the keyboard opens or the phone is turned under it; not as it is put away, or as iOS pans, which would take the
+      // viewer back to the field after scrolling on
+      const at = document.activeElement;
+      if (
+        (strip || top + bottom > 0) &&
+        (now.room < before.room || now.page !== before.page) &&
+        at &&
+        at.matches('input, textarea') &&
+        box.current.contains(at)
+      )
+        at.scrollIntoView({ block: 'nearest' });
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    // turning the phone may resize the page after the visual viewport has said so. The border box: a strip has other padding
+    // than a box, so fit changes the content box, which would call it again ("ResizeObserver loop" in WebKit)
+    const ro = new ResizeObserver(fit);
+    ro.observe(el, { box: 'border-box' });
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+      ro.disconnect();
+    };
+  }, []);
   React.useEffect(() => {
     const first = box.current && box.current.querySelector('[data-autofocus]');
-    // a button at the foot of a box taller than the screen leaves it at its top; a field is scrolled to, to be typed in
+    // a button leaves the scroller at its top; a field is scrolled to, to be typed in
     if (first) first.focus({ preventScroll: first.tagName === 'BUTTON' });
   }, []);
   const onKey = (e, root = e.currentTarget) => {
@@ -254,6 +311,7 @@ function DialogBox({ label, part, className, onClose, children }) {
   }, []);
   return (
     <div
+      ref={scrim}
       className="dlg-scrim"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -276,6 +334,52 @@ function DialogBox({ label, part, className, onClose, children }) {
       </div>
     </div>
   );
+}
+// A dialog's middle: all but its title and buttons, scrolling when the screen is too short for the whole dialog. more:
+// there is something below, which the line over the buttons says. over: it scrolls, so it is a Tab stop for the arrows
+// and PageDown, as the focus often starts on a button outside it
+function DialogBody({ children }) {
+  const outer = React.useRef(null),
+    inner = React.useRef(null);
+  const [over, setOver] = React.useState(false),
+    [more, setMore] = React.useState(false);
+  const measure = () => {
+    const el = outer.current;
+    if (!el) return;
+    setOver(el.scrollHeight > el.clientHeight + 1);
+    setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+  };
+  React.useLayoutEffect(() => {
+    measure();
+    // both: content that grows in a box already at its cap changes only the inner one's height
+    const ro = new ResizeObserver(measure);
+    ro.observe(outer.current);
+    ro.observe(inner.current);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div
+      ref={outer}
+      className={'dlg-scroll' + (more ? ' more' : '')}
+      onScroll={measure}
+      {...(over ? { tabIndex: 0, role: 'region', 'aria-label': 'Dialog content' } : {})}
+    >
+      <div ref={inner} className="dlg-body">
+        {children}
+      </div>
+    </div>
+  );
+}
+// A ref for a message, a question or a progress line inside a DialogBody: scrolled into view when shown turns into
+// something truthy, or is there as the dialog opens, as the button that caused it is in reach wherever the middle is
+// scrolled to. Compared by identity: a message that can come twice in a row is kept as a new { text } each time. where: the dialog's state, if the
+// message can stand in several, each with a DialogBody of its own that starts at its top
+function useIntoView(shown, where) {
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (shown && ref.current) ref.current.scrollIntoView({ block: 'nearest' });
+  }, [shown, where]);
+  return ref;
 }
 // a row of choices drawn as Settings' segmented control
 function DialogChoice({ label, value, options, onChange }) {
@@ -348,7 +452,8 @@ function start960(pick) {
 // focus: the number field takes the dialog's first focus (when the dialog opens with Start disabled)
 function Chess960Pick({ random, no, onChange, focus }) {
   const bad = !random && no960(no) == null,
-    id = React.useId();
+    id = React.useId(),
+    badRef = useIntoView(bad);
   return (
     <div className="play-row pick-960">
       <div className="pick-960-row">
@@ -376,7 +481,7 @@ function Chess960Pick({ random, no, onChange, focus }) {
         </label>
       </div>
       {bad ? (
-        <div id={id} className="dlg-msg" role="alert">
+        <div ref={badRef} id={id} className="dlg-msg" role="alert">
           Enter a number from 0 to 959.
         </div>
       ) : (
@@ -399,8 +504,10 @@ function Chess960Dialog({ pick, onOpen, onClose }) {
   const [focusNo] = React.useState(!at);
   return (
     <DialogBox label="Chess960 position" part="chess960" onClose={onClose}>
-      <Chess960Pick random={c.random} no={c.no} onChange={setC} focus={focusNo} />
-      <div className="dlg-note">It opens on the free board, where you play both sides.</div>
+      <DialogBody>
+        <Chess960Pick random={c.random} no={c.no} onChange={setC} focus={focusNo} />
+        <div className="dlg-note">It opens on the free board, where you play both sides.</div>
+      </DialogBody>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" onClick={onClose}>
           Cancel
@@ -494,66 +601,68 @@ function PlayDialog({
   const n = at ? at.moves.length : 0;
   return (
     <DialogBox label={PLAY_MODES[mode]} part="play" onClose={onClose}>
-      <div className="play-row play-names">
-        {one ? (
-          <NameField
-            label="Your name"
-            none={online ? 'White or Black' : 'You'}
-            value={who.you}
-            onChange={(you) => setWho({ ...who, you })}
-          />
-        ) : (
-          <React.Fragment>
-            <NameField label="White" none="White" value={who.w} onChange={(w) => setWho({ ...who, w })} />
-            <NameField label="Black" none="Black" value={who.b} onChange={(b) => setWho({ ...who, b })} />
-            <button
-              type="button"
-              className="twk-btn secondary"
-              aria-label="Swap names"
-              title="Swap names"
-              onClick={() => setWho({ ...who, w: who.b, b: who.w })}
-            >
-              Swap
-            </button>
-          </React.Fragment>
-        )}
-      </div>
-      <DialogChoice label="Start from" value={from} options={froms} onChange={setFrom} />
-      {is960 && <Chess960Pick random={c960.random} no={c960.no} onChange={setC960} focus={focusNo} />}
-      {one && (
-        <DialogChoice
-          label="You play"
-          value={you}
-          options={[
-            { label: 'White', value: 'w' },
-            { label: 'Black', value: 'b' },
-            { label: 'Random', value: 'random' },
-          ]}
-          onChange={setYou}
-        />
-      )}
-      <DialogChoice
-        label="Time control"
-        value={tc}
-        options={[{ label: 'Off', value: null }].concat(
-          window.PlayCore.TIME_CONTROLS.map((x) => ({ label: x, value: x })),
-        )}
-        onChange={setTc}
-      />
-      {from === 'here' && at && (
-        <div className="dlg-note play-here-note">
-          {n
-            ? `The game goes on from the position on the board, keeping the ${n} move${n === 1 ? '' : 's'} before it; ${online ? 'a takeback' : 'Take back'} stops there.`
-            : 'The game starts from the position on the board.'}
+      <DialogBody>
+        <div className="play-row play-names">
+          {one ? (
+            <NameField
+              label="Your name"
+              none={online ? 'White or Black' : 'You'}
+              value={who.you}
+              onChange={(you) => setWho({ ...who, you })}
+            />
+          ) : (
+            <React.Fragment>
+              <NameField label="White" none="White" value={who.w} onChange={(w) => setWho({ ...who, w })} />
+              <NameField label="Black" none="Black" value={who.b} onChange={(b) => setWho({ ...who, b })} />
+              <button
+                type="button"
+                className="twk-btn secondary"
+                aria-label="Swap names"
+                title="Swap names"
+                onClick={() => setWho({ ...who, w: who.b, b: who.w })}
+              >
+                Swap
+              </button>
+            </React.Fragment>
+          )}
         </div>
-      )}
-      <div className="dlg-note">
-        {sfGame
-          ? `The computer, Stockfish 19 (a chess engine), plays at full strength and replies after a short pause; the board stays on your side. It says when one of your moves is an inaccuracy, a mistake or a blunder, and Hint shows its best move, ${window.PlayCore.HINTS} times a game. Take back is a button by Resign.`
-          : online
-            ? 'You get a link to send to a friend, and the game starts when they open it. The board stays on your side. Stockfish, the explorer and the tablebase stay off until the game ends.'
-            : 'Two players at this screen. The board turns after each move, so the side to move plays from the bottom; Take back is a button by Resign. Stockfish stays off until the game ends.'}
-      </div>
+        <DialogChoice label="Start from" value={from} options={froms} onChange={setFrom} />
+        {is960 && <Chess960Pick random={c960.random} no={c960.no} onChange={setC960} focus={focusNo} />}
+        {one && (
+          <DialogChoice
+            label="You play"
+            value={you}
+            options={[
+              { label: 'White', value: 'w' },
+              { label: 'Black', value: 'b' },
+              { label: 'Random', value: 'random' },
+            ]}
+            onChange={setYou}
+          />
+        )}
+        <DialogChoice
+          label="Time control"
+          value={tc}
+          options={[{ label: 'Off', value: null }].concat(
+            window.PlayCore.TIME_CONTROLS.map((x) => ({ label: x, value: x })),
+          )}
+          onChange={setTc}
+        />
+        {from === 'here' && at && (
+          <div className="dlg-note play-here-note">
+            {n
+              ? `The game goes on from the position on the board, keeping the ${n} move${n === 1 ? '' : 's'} before it; ${online ? 'a takeback' : 'Take back'} stops there.`
+              : 'The game starts from the position on the board.'}
+          </div>
+        )}
+        <div className="dlg-note">
+          {sfGame
+            ? `The computer, Stockfish 19 (a chess engine), plays at full strength and replies after a short pause; the board stays on your side. It says when one of your moves is an inaccuracy, a mistake or a blunder, and Hint shows its best move, ${window.PlayCore.HINTS} times a game. Take back is a button by Resign.`
+            : online
+              ? 'You get a link to send to a friend, and the game starts when they open it. The board stays on your side. Stockfish, the explorer and the tablebase stay off until the game ends.'
+              : 'Two players at this screen. The board turns after each move, so the side to move plays from the bottom; Take back is a button by Resign. Stockfish stays off until the game ends.'}
+        </div>
+      </DialogBody>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" onClick={onClose}>
           Cancel
@@ -577,11 +686,13 @@ function PlayDialog({
 function LeaveDialog({ online, clock, onLeave, onStay }) {
   return (
     <DialogBox label="Leave this game?" part="leave-game" onClose={onStay}>
-      <div className="dlg-note">
-        {online
-          ? `${clock ? 'Your clock keeps running, and after' : 'After'} 5 minutes your opponent may claim the win. You can rejoin from My games until then.`
-          : 'It stays in My games, its clocks stopped until you resume it there.'}
-      </div>
+      <DialogBody>
+        <div className="dlg-note">
+          {online
+            ? `${clock ? 'Your clock keeps running, and after' : 'After'} 5 minutes your opponent may claim the win. You can rejoin from My games until then.`
+            : 'It stays in My games, its clocks stopped until you resume it there.'}
+        </div>
+      </DialogBody>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" data-autofocus onClick={onStay}>
           Keep playing
@@ -618,108 +729,110 @@ function MyGamesDialog({ games, current, onReplay, onResume, onDelete, onClose }
   );
   return (
     <DialogBox label="My games" part="my-games" onClose={onClose}>
-      {rows.length ? (
-        <ul className="games-list">
-          {rows.map(({ e, b, why }) => {
-            const g = b ? b.game : e.board.game,
-              own = b ? P.played(b) : 0,
-              ended = b && g.online && g.online.ended,
-              r = b && (g.result ? P.resultText(g.result) : ended && P.endedText(ended)),
-              turn = b && gameTurn(b) === 'w' ? 'White' : 'Black';
-            const head = !b ? 'Can’t be opened' : r ? `${r.score} · ${r.why}` : `In progress · ${turn} to move`;
-            const meta = (
-              b
-                ? [
-                    g.online && `online · you played ${sideName(g.online.you)}`,
-                    g.mode === 'stockfish' && `vs computer · you played ${sideName(g.you)}`,
-                    window.ChessCore.fmtDate(g.date),
-                    g.tc || 'no clock',
-                    `${own} move${own === 1 ? '' : 's'}`,
-                    window.PlayCore.fromText(b),
-                  ]
-                : [typeof g.date === 'string' && window.ChessCore.fmtDate(g.date), why]
-            )
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <li key={e.id} className="games-row">
-                <div className="games-text">
-                  <span className="games-head">{head}</span>
-                  <span className="games-meta">
-                    {/* each name on its own, so one written right to left doesn't swap the two. (A game that can't be
+      <DialogBody>
+        {rows.length ? (
+          <ul className="games-list">
+            {rows.map(({ e, b, why }) => {
+              const g = b ? b.game : e.board.game,
+                own = b ? P.played(b) : 0,
+                ended = b && g.online && g.online.ended,
+                r = b && (g.result ? P.resultText(g.result) : ended && P.endedText(ended)),
+                turn = b && gameTurn(b) === 'w' ? 'White' : 'Black';
+              const head = !b ? 'Can’t be opened' : r ? `${r.score} · ${r.why}` : `In progress · ${turn} to move`;
+              const meta = (
+                b
+                  ? [
+                      g.online && `online · you played ${sideName(g.online.you)}`,
+                      g.mode === 'stockfish' && `vs computer · you played ${sideName(g.you)}`,
+                      window.ChessCore.fmtDate(g.date),
+                      g.tc || 'no clock',
+                      `${own} move${own === 1 ? '' : 's'}`,
+                      window.PlayCore.fromText(b),
+                    ]
+                  : [typeof g.date === 'string' && window.ChessCore.fmtDate(g.date), why]
+              )
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <li key={e.id} className="games-row">
+                  <div className="games-text">
+                    <span className="games-head">{head}</span>
+                    <span className="games-meta">
+                      {/* each name on its own, so one written right to left doesn't swap the two. (A game that can't be
                         opened has only its raw record, whose names nothing has checked) */}
-                    {b && P.playersText(g) && (
-                      <React.Fragment>
-                        <PlayerBdi name={P.playerName(g, 'w')} /> – <PlayerBdi name={P.playerName(g, 'b')} />
-                        {' · '}
-                      </React.Fragment>
-                    )}
-                    {meta}
-                  </span>
-                </div>
-                {ask === e.id ? (
-                  <div className="games-btns">
-                    <span className="games-ask">Delete this game?</span>
-                    <button
-                      type="button"
-                      className="twk-btn"
-                      onClick={() => {
-                        setAsk(null);
-                        onDelete(e.id);
-                        setFocus({});
-                      }}
-                    >
-                      Delete
-                    </button>
-                    <button
-                      type="button"
-                      className="twk-btn secondary"
-                      autoFocus
-                      onClick={() => {
-                        setAsk(null);
-                        setFocus({ id: e.id });
-                      }}
-                    >
-                      Keep
-                    </button>
+                      {b && P.playersText(g) && (
+                        <React.Fragment>
+                          <PlayerBdi name={P.playerName(g, 'w')} /> – <PlayerBdi name={P.playerName(g, 'b')} />
+                          {' · '}
+                        </React.Fragment>
+                      )}
+                      {meta}
+                    </span>
                   </div>
-                ) : e.id === current ? (
-                  <div className="games-btns">
-                    <span className="games-ask">Playing now</span>
-                  </div>
-                ) : (
-                  <div className="games-btns">
-                    {b && (
-                      <button type="button" className="twk-btn" onClick={() => (r ? onReplay(e) : onResume(e))}>
-                        {r ? 'Replay' : g.online ? 'Rejoin' : 'Resume'}
+                  {ask === e.id ? (
+                    <div className="games-btns">
+                      <span className="games-ask">Delete this game?</span>
+                      <button
+                        type="button"
+                        className="twk-btn"
+                        onClick={() => {
+                          setAsk(null);
+                          onDelete(e.id);
+                          setFocus({});
+                        }}
+                      >
+                        Delete
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="twk-btn secondary"
-                      ref={(el) => {
-                        delBtns.current[e.id] = el;
-                      }}
-                      onClick={() => setAsk(e.id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
+                      <button
+                        type="button"
+                        className="twk-btn secondary"
+                        autoFocus
+                        onClick={() => {
+                          setAsk(null);
+                          setFocus({ id: e.id });
+                        }}
+                      >
+                        Keep
+                      </button>
+                    </div>
+                  ) : e.id === current ? (
+                    <div className="games-btns">
+                      <span className="games-ask">Playing now</span>
+                    </div>
+                  ) : (
+                    <div className="games-btns">
+                      {b && (
+                        <button type="button" className="twk-btn" onClick={() => (r ? onReplay(e) : onResume(e))}>
+                          {r ? 'Replay' : g.online ? 'Rejoin' : 'Resume'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="twk-btn secondary"
+                        ref={(el) => {
+                          delBtns.current[e.id] = el;
+                        }}
+                        onClick={() => setAsk(e.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="dlg-note">
+            No games yet. A game of Play vs human or Play vs computer is kept here from its first move, one of Play
+            online from its start.
+          </div>
+        )}
         <div className="dlg-note">
-          No games yet. A game of Play vs human or Play vs computer is kept here from its first move, one of Play online
-          from its start.
+          A finished game replays like a loaded one: analyse it with Stockfish, ask Queen, save it as a PGN or export a
+          video. The 50 most recent games are kept, in this browser only.
         </div>
-      )}
-      <div className="dlg-note">
-        A finished game replays like a loaded one: analyse it with Stockfish, ask Queen, save it as a PGN or export a
-        video. The 50 most recent games are kept, in this browser only.
-      </div>
+      </DialogBody>
       <div className="dlg-btns">
         <button ref={closeBtn} type="button" className="twk-btn secondary" data-autofocus onClick={onClose}>
           Close
@@ -797,25 +910,27 @@ const SHORTCUTS = [
 function ShortcutsDialog({ onClose }) {
   return (
     <DialogBox label="Keyboard shortcuts" part="shortcuts" onClose={onClose}>
-      <div className="keys-body">
-        {SHORTCUTS.map((g) => (
-          <section key={g.title} className="keys-group" aria-label={g.title}>
-            <h3 className="keys-title">{g.title}</h3>
-            <dl className="keys-list">
-              {g.rows.map(([k, d]) => (
-                <React.Fragment key={k + d}>
-                  <dt>
-                    {k.split('  ').map((c) => (
-                      <kbd key={c}>{c}</kbd>
-                    ))}
-                  </dt>
-                  <dd>{d}</dd>
-                </React.Fragment>
-              ))}
-            </dl>
-          </section>
-        ))}
-      </div>
+      <DialogBody>
+        <div className="keys-body">
+          {SHORTCUTS.map((g) => (
+            <section key={g.title} className="keys-group" aria-label={g.title}>
+              <h3 className="keys-title">{g.title}</h3>
+              <dl className="keys-list">
+                {g.rows.map(([k, d]) => (
+                  <React.Fragment key={k + d}>
+                    <dt>
+                      {k.split('  ').map((c) => (
+                        <kbd key={c}>{c}</kbd>
+                      ))}
+                    </dt>
+                    <dd>{d}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      </DialogBody>
       <div className="dlg-btns">
         <button type="button" className="twk-btn secondary" data-autofocus onClick={onClose}>
           Close

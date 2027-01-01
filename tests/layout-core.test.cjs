@@ -747,3 +747,20 @@ test("the export's scale and size: the screen's density, the longer side at most
   assert.equal(LC.exportPx(390.9, 1.5), 586);
   assert.equal(LC.exportPx(0, 1), 2, 'never nothing');
 });
+
+test('dialogStrip: a wide, very short room puts a dialog’s buttons beside its middle', () => {
+  assert.equal(LC.dialogStrip({ width: 863, room: 43 }), true, 'Firefox for Android sideways, over Gboard');
+  assert.equal(LC.dialogStrip({ width: 844, room: 125 }), true);
+  assert.equal(LC.dialogStrip({ width: 863, room: 286 }), false, 'the same phone without its keyboard');
+  assert.equal(LC.dialogStrip({ width: 390, room: 150 }), false, 'too narrow for both side by side');
+});
+test('covered: what the on-screen keyboard hides of a full-screen layer', () => {
+  const c = (height, offsetTop = 0, scale = 1) => LC.covered({ height: 844, view: { height, offsetTop, scale } });
+  assert.deepEqual(c(844), { top: 0, bottom: 0 });
+  assert.deepEqual(c(480), { top: 0, bottom: 364 });
+  assert.deepEqual(c(480, 100), { top: 100, bottom: 264 }, 'iOS pans the page up to the field');
+  assert.deepEqual(c(480, -20), { top: 0, bottom: 364 }, 'iOS bounces past the top');
+  assert.deepEqual(c(790), { top: 0, bottom: 0 }, 'under 100 px is a browser bar, not a keyboard');
+  assert.deepEqual(c(422, 50, 2), { top: 0, bottom: 0 }, 'pinch zoom is no keyboard');
+  assert.deepEqual(LC.covered({ height: 844, view: null }), { top: 0, bottom: 0 });
+});

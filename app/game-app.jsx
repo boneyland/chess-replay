@@ -1435,10 +1435,12 @@ function GameApp() {
       )}
       {resetOpen && (
         <DialogBox label="Reset all settings" part="reset-settings" onClose={() => setResetOpen(false)}>
-          <div className="dlg-note">
-            Every setting goes back to its default, and the player names filled in for new games are cleared. Your saved
-            games and the downloaded engine are kept.
-          </div>
+          <DialogBody>
+            <div className="dlg-note">
+              Every setting goes back to its default, and the player names filled in for new games are cleared. Your
+              saved games and the downloaded engine are kept.
+            </div>
+          </DialogBody>
           <div className="dlg-btns">
             <button type="button" className="twk-btn secondary" data-autofocus onClick={() => setResetOpen(false)}>
               Cancel
