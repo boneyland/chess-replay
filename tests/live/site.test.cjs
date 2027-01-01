@@ -5848,9 +5848,13 @@ for (const name of BROWSERS)
         // page's own size changes here after the visual viewport has said its piece, and counts as well
         await p.evaluate(() => window.__view({ height: 125, offsetTop: 0, scale: 1 }));
         await p.setViewportSize({ width: 844, height: 330 });
-        await p.waitForFunction(() => document.querySelector('.dlg-box').getBoundingClientRect().bottom <= 125, null, {
-          timeout: 3000,
-        });
+        // wait for what the keyboard covers of the new page (330 - 125), not for where the box is: until the dialog has read
+        // the new size, the old page's keyboard squeezes the box to nothing, which is above 125 px too (WebKit in CI)
+        await p.waitForFunction(
+          () => document.querySelector('.dlg-scrim').style.getPropertyValue('--dlg-kb') === '205px',
+          null,
+          { timeout: 3000 },
+        );
         const side = await measure();
         assert.ok(side.box.top >= 0, `sideways: ${JSON.stringify(side.box)}`);
         assert.ok(side.open.bottom <= 125, `sideways, Open: ${side.open.bottom}`);
