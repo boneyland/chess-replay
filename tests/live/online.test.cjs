@@ -486,6 +486,35 @@ for (const name of BROWSERS)
       await leftHash(b);
     });
 
+    await sub('a game rejoined just after giving up a join connects at once', async () => {
+      const a = (await page()).page,
+        b = await latePage(await invite(a, { tc: '5+3' })),
+        c = (await page()).page;
+      await join(b);
+      await play(a, b, ['e2e4', 'e7e5']);
+      await menu(b, 'Starting position');
+      await btn(b.locator('.part-leave-game-dialog'), 'Leave the game').click();
+      await gone(panel(b));
+      const link = await invite(c, { name: 'Cat' });
+      // the answer to this join never comes
+      await b.evaluate(() => (window.__in = 600e3));
+      await b.evaluate((h) => void (location.hash = h), new URL(link).hash);
+      await join(b);
+      await says(dialog(b), /Joining…/);
+      await btn(dialog(b), 'Cancel').click();
+      await gone(dialog(b));
+      await b.evaluate(() => (window.__in = 0));
+      await menu(b, 'My games');
+      const t0 = Date.now();
+      await btn(b.locator('.part-my-games-dialog'), 'Rejoin').click();
+      await says(panel(b), /Ann to move/);
+      const ms = Date.now() - t0;
+      assert.ok(ms < 5000, `connected after ${ms} ms, without waiting for the join given up`);
+      await play(a, b, ['g1f3', 'b8c6'], 2);
+      await b.getByText(/the game may have started without you/).waitFor({ timeout: WAIT });
+      await says(panel(b), /Ann to move/);
+    });
+
     await sub('a game that ends while My games is open is listed as it ended', async () => {
       const { a, b } = await pair();
       await play(a, b, ['e2e4', 'e7e5']);
@@ -641,8 +670,21 @@ for (const name of BROWSERS)
       } finally {
         await startRooms();
       }
-      await invite(a);
+      const link = await invite(a);
       assert.equal(await note.count(), 0);
+      // reloaded with no server there, the invite is still its maker's
+      await rooms.stop();
+      try {
+        await a.reload({ waitUntil: 'load' });
+        await says(dialog(a), /can’t be reached/);
+        assert.equal(await dialog(a).getByLabel('Invite link').inputValue(), link);
+        await btn(dialog(a), 'Cancel invite').click();
+        await says(dialog(a), /Cancel this invite\?/);
+        await btn(dialog(a), 'Cancel invite').click();
+        await note.waitFor({ timeout: WAIT });
+      } finally {
+        await startRooms();
+      }
     });
   });
 

@@ -119,6 +119,7 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
     hasSeat = (code) => !!seats.get(code);
   const want = V.wanted({
     invite: invite && !invite.asks ? invite.code : null,
+    closing: !!invite && !!invite.closing,
     board,
     editing: !!editing,
     hasSeat: !!online && !window.PlayCore.inProgress(board) && hasSeat(online.code),
@@ -153,8 +154,8 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
     } else if (got.err) setInvite({ made: null, code: null, setup, err: got.err });
     else setInvite({ made: true, code: got.code });
   };
-  // (the room of the last render may be another one)
-  const wantedNow = invite ? invite.code : online && online.code,
+  // (the room of the last render may be another one, or that of an invite being given up, which has nothing to show)
+  const wantedNow = invite && !invite.closing ? invite.code : online && online.code,
     here =
       r.code && r.code === wantedNow ? r : { ...NO_ROOM, code: wantedNow || null, status: want ? 'joining' : 'idle' };
   const retry = () => {
@@ -164,7 +165,7 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
   const open = (code, { asks = false } = {}) => {
     makes.current++;
     clearTimeout(cancelling.current);
-    setInvite({ code, asks, fresh: !hasSeat(code) });
+    setInvite({ code, asks, made: seats.made(code), fresh: !hasSeat(code) });
   };
   const leave = () => {
     makes.current++;
@@ -221,7 +222,7 @@ function useOnlineGame({ store, board, editing, commitBoard, name }) {
   };
 
   const { state, seat, unsent } = here,
-    mine = !!online && !!state && seat != null && state.games.length - 1 === online.g;
+    mine = V.isBoards(here, board);
   const playing = React.useMemo(() => {
     if (!mine) return null;
     const p = O.preview(state, seat, unsent);

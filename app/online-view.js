@@ -212,9 +212,9 @@
 
   // ---------- the invite dialog ----------
   // { text, link, actions, bad, warn, waiting } while the room is made, the invite waits or a link's room is joined.
-  // made: null while the room is asked for, true for an invite made on this page, else left out; err: what make() gave
-  // instead ('none': there is no server); online: the browser's word for it; href: the page's address. bad: text is an
-  // error; waiting: closing the dialog would give up an invite whose link is out, so it asks first
+  // made: null while the room is asked for, true for an invite this browser made, else false or left out; err: what
+  // make() gave instead ('none': there is no server); online: the browser's word for it; href: the page's address. bad:
+  // text is an error; waiting: closing the dialog would give up an invite whose link is out, so it asks first
   function invite(r, { made, err = null, online = true, href }) {
     const view = (text, more) => ({ text, link: null, actions: [], bad: false, warn: null, waiting: false, ...more }),
       bad = (text, ...actions) => view(text, { bad: true, actions }),
@@ -280,12 +280,19 @@
   }
 
   // The room this page should be in, or null: the invite's (or a link's being joined), else that of the game on the
-  // board, unless the editor covers it or it can't go on. One that is over only with its seat: for a rematch
-  function wanted({ invite: code, board, editing, hasSeat }) {
-    if (code) return code;
+  // board, unless the editor covers it or it can't go on. One that is over only with its seat: for a rematch. An invite
+  // being given up (closing) doesn't keep a game in progress, whose clock may be running, waiting for its room
+  function wanted({ invite: code, closing = false, board, editing, hasSeat }) {
     const o = board && board.game && board.game.online;
+    if (code && !(closing && o && !editing && !isOver(board))) return code;
     if (!o || editing || o.ended === 'gone' || o.ended === 'mismatch') return null;
     return isOver(board) && !hasSeat ? null : o.code;
+  }
+
+  // Whether the room has the game on the board as its last one: two rooms' games can have the same number
+  function isBoards(r, board) {
+    const o = board && board.game && board.game.online;
+    return !!o && !!r.state && r.seat != null && r.code === o.code && r.state.games.length - 1 === o.g;
   }
 
   // What the page does with an invite's link (code): 'stay' when it is in that room already, 'cancel first' when an invite
@@ -299,7 +306,7 @@
   // What the room's list changes on the page: { board, earlier }. board: the one to show, or null for no change: only
   // the invite's room, or that of the game held (the page's board at this moment), has a say, so a late word never
   // replaces a board just opened. A room that can't be joined any more ends the game held, unless My games (kept: its
-  // entry's board, or null) has its result from another tab. invite: { code, asks: the link's player has yet to say yes,
+  // entry's board, or null) has its end from another tab. invite: { code, asks: the link's player has yet to say yes,
   // closing: it was given up }, or null; only one that still stands starts a game. earlier: the room's games before this
   // one, for My games
   function commits(r, held, { invite: inv, kept }) {
@@ -310,7 +317,7 @@
     const ours = !!o && o.code === r.code;
     if (dead(r)) {
       const ends = ours && !isOver(held);
-      return { board: !ends ? null : kept && kept.game.result ? kept : P().endOnline(held, 'gone'), earlier };
+      return { board: !ends ? null : kept && isOver(kept) ? kept : P().endOnline(held, 'gone'), earlier };
     }
     const invited = !!inv && !inv.asks && !inv.closing && inv.code === r.code;
     return { board: ours || invited ? roomBoard(r) : null, earlier };
@@ -333,6 +340,7 @@
     invite,
     follow,
     wanted,
+    isBoards,
     linkStep,
     commits,
     cancelled,

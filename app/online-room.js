@@ -25,7 +25,7 @@
   const CODE_RE = /^[2-9a-hjkmnp-z]{10}$/;
 
   // The secret keys that give this browser its seats back, by room: the newest SEATS of them, kept for as long as the
-  // page is open where they can't be stored
+  // page is open where they can't be stored. made: this browser made the room, which its server says only once joined
   const STORE = 'chess-video.rooms.v1',
     SEATS = 10;
   function seats(storage) {
@@ -48,15 +48,21 @@
         return false;
       }
     };
+    const find = (code) => read().find((x) => x.code === code) || here.get(code) || null;
     return {
       get(code) {
-        const kept = read().find((x) => x.code === code);
-        return kept ? kept.key : here.get(code) || null;
+        const kept = find(code);
+        return kept && kept.key;
+      },
+      made(code) {
+        const kept = find(code);
+        return !!kept && !!kept.made;
       },
       // false when it couldn't be stored: a reload loses the seat
-      put(code, key) {
-        here.set(code, key);
-        return write([{ code, key }, ...read().filter((x) => x.code !== code)]);
+      put(code, key, made = false) {
+        const seat = made ? { code, key, made } : { code, key };
+        here.set(code, seat);
+        return write([seat, ...read().filter((x) => x.code !== code)]);
       },
       remove(code) {
         here.delete(code);
@@ -312,7 +318,7 @@
       ctl.abort();
       if (r && (r.status === 400 || r.status === 413)) return { err: 'refused' };
       if (!r || !r.body || !CODE_RE.test(r.body.code)) return { err: 'unavailable' };
-      seats.put(r.body.code, k);
+      seats.put(r.body.code, k, true);
       return { code: r.body.code };
     }
 
@@ -338,7 +344,7 @@
       }
       key = seats.get(room) || newKey();
       // stored again even if it was before: the room in use is the last to be dropped for newer ones
-      seatKept = seats.put(room, key);
+      seatKept = seats.put(room, key, seats.made(room));
       connect();
       onChange();
     }

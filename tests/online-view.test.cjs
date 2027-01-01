@@ -367,6 +367,11 @@ test('which room the page should be in', () => {
   assert.equal(want({ invite: 'bcdefghjkm' }), 'bcdefghjkm');
   assert.equal(want({ invite: 'bcdefghjkm', board: on }), 'bcdefghjkm');
   assert.equal(want({ board: on }), CODE, 'a reload');
+  const closing = { invite: 'bcdefghjkm', closing: true };
+  assert.equal(want({ ...closing, board: on }), CODE, 'a game rejoined while an invite is given up');
+  for (const board of [null, free, done, off('gone')])
+    assert.equal(want({ ...closing, board }), 'bcdefghjkm', 'nothing else hurries it');
+  assert.equal(want({ ...closing, board: on, editing: true }), 'bcdefghjkm');
   assert.equal(want({ board: on, hasSeat: false }), CODE, 'the room says that the seat is lost');
   assert.equal(want({ board: on, editing: true }), null);
   assert.equal(want({ board: done }), CODE, 'for a rematch');
@@ -375,6 +380,18 @@ test('which room the page should be in', () => {
   assert.equal(want({ board: off('cancelled'), hasSeat: false }), null);
   assert.equal(want({ board: off('gone') }), null);
   assert.equal(want({ board: off('mismatch') }), null);
+});
+
+test('a room is the board’s only with its code, its seat and its last game', () => {
+  const list = begun(),
+    on = boardOf(list);
+  assert.equal(V.isBoards(room(list), on), true);
+  assert.equal(V.isBoards(room(list, { code: '23456789ab' }), on), false, 'another room’s first game');
+  assert.equal(V.isBoards(room(list, { seat: null }), on), false);
+  assert.equal(V.isBoards(room(list, { state: O.empty(CODE) }), on), false, 'before the list');
+  assert.equal(V.isBoards(room(ended().say(0, 'offer', 'rematch').say(1, 'next')), on), false, 'the game before');
+  assert.equal(V.isBoards(room(list), B.fromFen()), false);
+  assert.equal(V.isBoards(room(list), null), false);
 });
 
 test('a list changes only its own game on the page', () => {
@@ -395,6 +412,8 @@ test('a list changes only its own game on the page', () => {
     assert.equal(ask(r, held).board.game.online.ended, 'gone');
     assert.equal(ask(r, held, { kept: won }).board, won);
     assert.equal(ask(r, held, { kept: held }).board.game.online.ended, 'gone');
+    const split = P.endOnline(boardOf(list), 'mismatch');
+    assert.equal(ask(r, held, { kept: split }).board, split, 'My games knows why it ended without a result');
     assert.equal(ask(r, won).board, null, 'one that is over stays as it is');
     assert.equal(ask(r, other).board, null);
     // before any list came

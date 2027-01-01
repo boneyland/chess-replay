@@ -200,6 +200,19 @@ test('the seats kept are the newest ten, and bad storage does no harm', () => {
   assert.equal(none.put(CODE, KEY), false);
   assert.equal(none.get(CODE), KEY);
 });
+test('a room made here is known as such after a reload, before its server answers', async () => {
+  const p = page({ fetch: async () => ({ status: 201, json: async () => ({ code: CODE }) }) });
+  assert.deepEqual(await p.room.make({ name: 'Ann', setup: {} }), { code: CODE });
+  assert.equal(R.seats(p.storage).made(CODE), true);
+  p.room.open(CODE, { name: 'Ann' });
+  const later = page({ storage: p.storage });
+  later.room.open(CODE, { name: 'Ann' });
+  assert.equal(R.seats(p.storage).made(CODE), true, 'joining it again keeps that');
+  const friend = page();
+  friend.room.open(CODE, { name: 'Ben' });
+  assert.equal(R.seats(friend.storage).made(CODE), false);
+  assert.equal(R.seats(fakeStorage()).made(CODE), false);
+});
 test('a move is sent, and waits until the list has it', () => {
   const p = page().start();
   assert.equal(p.room.get().status, 'live');
