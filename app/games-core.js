@@ -5,8 +5,24 @@
   const KEEP = 50;
   const B = () => window.BoardCore;
 
+  // An online game that may yet be cancelled, and leave the list: both sides haven't moved
+  function open({ board: { game: g, moves } }) {
+    return !!g.online && !g.online.ended && !g.result && moves.length - (g.from || 0) < 2;
+  }
+  // The newest KEEP of a list (newest first), and one open game beside them, so that one that comes to nothing doesn't
+  // cost the oldest its place
+  function cut(list) {
+    let spare = true,
+      n = 0;
+    return list.filter((e) => {
+      if (!spare || !open(e)) return ++n <= KEEP;
+      spare = false;
+      return true;
+    });
+  }
+
   // The stored list back (a JSON string, or null): entries shaped like a kept game (an id, a time, a board whose game
-  // has that id), the first of each id, the newest KEEP. Never throws, whatever localStorage held. Only the shape is
+  // has that id), the first of each id, the newest (cut). Never throws, whatever localStorage held. Only the shape is
   // checked, as this runs on every move: whether a board still restores is the list's reader's business (playable), so a
   // game a later version can't read isn't dropped from storage by the next write.
   function read(raw) {
@@ -24,7 +40,7 @@
       seen.add(e.id);
       out.push({ id: e.id, updated: e.updated, board: b });
     }
-    return out.sort((a, b) => b.updated - a.updated).slice(0, KEEP);
+    return cut(out.sort((a, b) => b.updated - a.updated));
   }
 
   // The stored text as an array, or null when there is text that isn't one (a write would replace every game in it)
@@ -63,7 +79,7 @@
     if (!g || !g.id) return list;
     const rest = list.filter((e) => e.id !== g.id);
     if (!belongs(board)) return rest;
-    return [{ id: g.id, updated: now, board: B().save(board) }].concat(rest).slice(0, KEEP);
+    return cut([{ id: g.id, updated: now, board: B().save(board) }].concat(rest));
   }
 
   // The list with this game's entry brought up to date where it stands, its time unchanged; the same list when it has no
