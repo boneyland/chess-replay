@@ -145,6 +145,13 @@
         return [];
       }
     };
+    // The board of a game in progress in My games, as it is there now (a list shown may be older, and the game over since);
+    // null when it isn't there or is over
+    function inProgress(id) {
+      const e = games().find((x) => x.id === id),
+        b = e && window.BoardCore.restore(e.board);
+      return b && window.PlayCore.inProgress(b) ? b : null;
+    }
     // My games changed by fn, read afresh so games kept by another tab stay: the new list, or null when it couldn't be
     // stored. Nothing is written when fn gives the list back as it was
     function changeGames(fn) {
@@ -205,7 +212,7 @@
       return { games: list, err: list ? '' : 'The game couldn’t be deleted: the browser’s storage is full.' };
     }
 
-    return { note, get: () => held, commit, commitBoard, keepGame, keepLeft, games, removeGame };
+    return { note, get: () => held, commit, commitBoard, keepGame, keepLeft, games, inProgress, removeGame };
   }
 
   // Why these picked or dropped files (File, or { name, size }) aren't read at all, or ''

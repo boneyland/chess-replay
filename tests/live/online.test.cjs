@@ -439,6 +439,19 @@ for (const name of BROWSERS)
       await says(dialog(c.page), /This invite is open in another tab/);
     });
 
+    await sub('a game that ends while My games is open is listed as it ended', async () => {
+      const { a, b } = await pair();
+      await play(a, b, ['e2e4', 'e7e5']);
+      await menu(a, 'My games');
+      const list = a.locator('.part-my-games-dialog');
+      await says(list, /Playing now/);
+      await btn(panel(b), 'Resign').click();
+      await btn(panel(b), 'Resign').click();
+      await says(list, /1–0 · Black resigned/);
+      assert.equal(await btn(list, 'Rejoin').count(), 0);
+      assert.equal(await btn(list, 'Replay').count(), 1);
+    });
+
     await sub('a friend’s link pasted while an invite waits asks to cancel it', async () => {
       const a = (await page()).page,
         mine = await invite(a),

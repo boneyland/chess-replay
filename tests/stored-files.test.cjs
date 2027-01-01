@@ -498,3 +498,18 @@ test('a draw proven after a rematch reaches the game before', () => {
   o.s.keepGame(lost);
   assert.equal(o.s.games().length, 1, 'one that was deleted isn’t added');
 });
+test('a game is resumed as My games has it now, not as it was listed, and not once it is over', () => {
+  for (const g of [play(onlineStart(), ['e2e4', 'e7e5'], 1e6), play(P.start(B.fromFen(), '5+0'), ['e2e4'], 1e6)]) {
+    const o = fresh();
+    o.s.commitBoard(g);
+    const { id } = g.game;
+    assert.equal(o.s.inProgress(id).steps.length, g.steps.length);
+    const on = play(g, [g.steps.length === 2 ? 'g1f3' : 'e7e5'], o.t.now);
+    o.s.commitBoard(on);
+    assert.equal(o.s.inProgress(id).steps.length, on.steps.length);
+    o.s.commitBoard(P.resign(on, o.t.now));
+    assert.equal(o.s.inProgress(id), null);
+    o.s.removeGame(id);
+    assert.equal(o.s.inProgress(id), null);
+  }
+});

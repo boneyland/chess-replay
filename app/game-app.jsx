@@ -331,7 +331,7 @@ function GameApp() {
   });
   const [fenNote, setFenNote] = React.useState(null); // { what, fen }: a copy that failed, its text to select; { what, err }: a text that couldn't be made
 
-  // the Play dialog's mode while it is open: 'human' or 'stockfish'
+  // the Play dialog's mode while it is open: 'human', 'online' or 'stockfish'
   const [playOpen, setPlayOpen] = React.useState(null);
   // Explore › Chess960 position's dialog
   const [open960, setOpen960] = React.useState(false);
@@ -702,6 +702,11 @@ function GameApp() {
     setGamesOpen(store.games());
   };
   const closeGames = React.useCallback(() => setGamesOpen(null), []);
+  // a game on the board that ends while My games is open (the opponent resigns, a flag falls) is listed as it ended
+  const playingId = inGame ? board.game.id : null;
+  React.useEffect(() => {
+    setGamesOpen((open) => open && store.games());
+  }, [playingId, store]);
   const openKeys = () => {
     closeOverlays();
     setKeysOpen(true);
@@ -726,8 +731,9 @@ function GameApp() {
   const resumeGame = (e) => {
     setGamesOpen(null);
     guard(() => {
-      const b = window.BoardCore.restore(e.board);
-      if (!b) return;
+      const b = store.inProgress(e.id);
+      // over since it was listed, or deleted in another tab: the list shows it
+      if (!b) return setGamesOpen(store.games());
       commitBoard(window.PlayCore.runClock(b, Date.now()));
     });
   };
@@ -1524,7 +1530,7 @@ function GameApp() {
       {gamesOpen && (
         <MyGamesDialog
           games={gamesOpen}
-          current={board && window.PlayCore.inProgress(board) ? board.game.id : null}
+          current={playingId}
           onReplay={replayGame}
           onResume={resumeGame}
           onDelete={deleteGame}
