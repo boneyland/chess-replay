@@ -120,6 +120,9 @@ function useStoredFiles({ store, setErr, onCommit, clockRef }) {
 // Full screen hides the browser's bars, and the phone layouts grow into the space. The item shows only where the browser
 // says it works: older iPhone Safari had no element full screen (only <video>), iOS 26.5's has it (seen in the Simulator).
 // An installed copy opened full screen (the manifest) has no bars to hide
+// the Leave dialog's "Your clock keeps running": a clocked game whose clocks have started (they start with the first move)
+const clockRuns = (b) => !!b && !!b.game && !!b.game.clock && window.PlayCore.begun(b);
+
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 const FS_OK =
   !!(document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
@@ -1567,7 +1570,7 @@ function GameApp() {
       {leave && (
         <LeaveDialog
           online={!!board && !!board.game && !!board.game.online}
-          clock={!!board && !!board.game && !!board.game.clock}
+          clock={clockRuns(board)}
           onStay={() => {
             setLeave(null);
             if (leave.stay) leave.stay();

@@ -363,3 +363,18 @@ test('the editor leaves an online game’s clock alone', () => {
   assert.equal(left(null), null);
   assert.match(source('edit-board.jsx', 'function useEditorFlow('), /leftForEditor\(b\)/);
 });
+
+test('clockRuns: the Leave dialog speaks of a running clock only once the game has begun', () => {
+  loadUnit('board-core.js');
+  loadUnit('play-core.js');
+  const clockRuns = rule('clockRuns', [line('game-app.jsx', 'const clockRuns =')]),
+    B = window.BoardCore,
+    P = window.PlayCore;
+  const fresh = P.start(B.fromFen(), '5+0');
+  assert.ok(fresh.game.clock, 'a clocked game');
+  assert.equal(clockRuns(fresh), false, 'no move played yet');
+  const moved = P.move(fresh, CC.stepFromUci(B.pos(fresh), 'e2e4'), 1000);
+  assert.equal(clockRuns(moved), true, 'after the first move');
+  assert.equal(clockRuns(P.start(B.fromFen(), null)), false, 'no clock');
+  assert.equal(clockRuns(null), false);
+});

@@ -49,7 +49,6 @@ Deferred by the per-plan reviews; each was true when recorded and may since have
 - "The other page says this game has ended" (only pages with different rules) hides Claim win when the opponent has also gone.
 - A phone woken in the middle of a stuck connection attempt can take up to 20 s to connect.
 - A link cut short (`#join=` without a whole code) says nothing about an invite: the friend just sees the sample game.
-- The Leave dialog says "Your clock keeps running" before the first move too, when no clock runs yet.
 - A link joined while Edit position is open drops the position being set up, without a word, when the game starts.
 - The question about a link pasted over a waiting invite can come back after another tab took that invite and gave it back.
 - Rematch shows again for a moment while Play again is on its way, and a late "no" to a takeback that a move already ended is still announced.
