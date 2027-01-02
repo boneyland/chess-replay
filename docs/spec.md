@@ -19,7 +19,7 @@ The one spec for the app: what it does now, what is planned, and the decisions b
   - [Responsive layout](spec/layout.md)
   - [Background music](spec/music.md): bundled tracks, the viewer's own files, the playlist
   - [Online play](spec/online-play.md): a game between two devices by an invite link, and the room server behind it
-- [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; more of online play; app walk-through
+- [Roadmap](roadmap.md): square layouts and breakpoints; typed commentary; Maia3; more of online play; chess variants; app walk-through
 - [Known gaps](known-gaps.md)
 - [Decisions log](decisions.md)
 
